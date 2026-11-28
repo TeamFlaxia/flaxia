@@ -207,14 +207,15 @@ feed.get('/posts', async (c) => {
         params = [username, ...visibility.params, limit];
       }
     } else {
-      // Global timeline
+      // Global timeline. Federated posts belong to the Federated tab and to
+      // the Following tab (when the viewer follows that actor), never here.
       if (cursor) {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.created_at < ? ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL AND p.created_at < ? ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
         params = [cursor, ...blockParam, ...visibility.params, limit];
       } else {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, p.status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
         params = [...blockParam, ...visibility.params, limit];
       }
     }

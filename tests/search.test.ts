@@ -238,15 +238,23 @@ describe('GET /api/search/v2 visibility (real D1)', () => {
     return app;
   }
 
-  async function seedPost(id: string, visibility: string, createdAt: string, mentions: string): Promise<void> {
+  async function seedPost(
+    id: string,
+    visibility: string,
+    createdAt: string,
+    mentions: string,
+    actorId?: string,
+  ): Promise<void> {
     // The migration triggers index each post in search_documents, so the real
     // search query runs against the same data it sees in production.
     await db
       .prepare(
-        `INSERT INTO posts (id, user_id, username, text, hashtags, mentions, status, visibility, created_at)
-         VALUES (?, ?, 'alice', ?, '[]', ?, 'published', ?, ?)`,
+        `INSERT INTO posts (id, user_id, username, text, hashtags, mentions, status, visibility, created_at${
+          actorId ? ', actor_id' : ''
+        })
+         VALUES (?, ?, 'alice', ?, '[]', ?, 'published', ?, ?${actorId ? ', ?' : ''})`,
       )
-      .bind(id, ALICE.id, `猫の${id}`, mentions, visibility, createdAt)
+      .bind(id, ALICE.id, `猫の${id}`, mentions, visibility, createdAt, ...(actorId ? [actorId] : []))
       .run();
   }
 
@@ -272,5 +280,13 @@ describe('GET /api/search/v2 visibility (real D1)', () => {
     // Bob is mentioned in the DM but does not follow Alice.
     assert.deepEqual(await postIds(BOB), ['search-direct', 'search-public']);
     assert.deepEqual(await postIds(ALICE), ['search-direct', 'search-private', 'search-public']);
+  });
+
+  it('never returns federated posts from general search', async () => {
+    await seedPost('local-cat', 'public', NOW, '[]');
+    await seedPost('remote-cat', 'public', AFTER, '[]', 'https://remote.example/users/alice');
+
+    assert.deepEqual(await postIds(null), ['local-cat']);
+    assert.deepEqual(await postIds(ALICE), ['local-cat']);
   });
 });

@@ -132,6 +132,7 @@ type SeedPost = {
   rootId?: string;
   omitVisibility?: boolean;
   createdAt?: string;
+  actorId?: string;
 };
 
 async function seedPost(post: SeedPost): Promise<void> {
@@ -157,8 +158,12 @@ async function seedPost(post: SeedPost): Promise<void> {
     ? "?, ?, ?, ?, ?, ?, ?, ?, 'published', ?"
     : "?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?";
   await db
-    .prepare(`INSERT INTO posts (${columns}) VALUES (${placeholders})`)
-    .bind(...bind)
+    .prepare(
+      `INSERT INTO posts (${columns}${post.actorId ? ', actor_id' : ''}) VALUES (${placeholders}${
+        post.actorId ? ', ?' : ''
+      })`,
+    )
+    .bind(...bind, ...(post.actorId ? [post.actorId] : []))
     .run();
 }
 
@@ -197,6 +202,26 @@ describe('posts.visibility migration', () => {
     // Both must reach the anonymous global timeline.
     const { ids } = await getIds(feedApp(null), '/posts?limit=20');
     assert.deepEqual(ids.sort(), ['explicit', 'legacy']);
+  });
+});
+
+describe('global timeline source scope', () => {
+  it('shows only local posts; federated posts stay in their own tab', async () => {
+    await seedPost({ id: 'local-post', text: 'local note', createdAt: NOW });
+    await seedPost({ id: 'older-local', text: 'older local note', createdAt: '2026-11-25T00:00:00.000Z' });
+    await seedPost({
+      id: 'remote-post',
+      text: 'remote note',
+      actorId: 'https://remote.example/users/alice',
+      createdAt: NOW,
+    });
+
+    assert.deepEqual((await getIds(feedApp(null), '/posts?limit=20')).ids, ['local-post', 'older-local']);
+    assert.deepEqual(
+      (await getIds(feedApp(null), `/posts?limit=20&cursor=${encodeURIComponent(NOW)}`)).ids,
+      ['older-local'],
+      'cursor pagination must not reintroduce federated rows',
+    );
   });
 });
 
