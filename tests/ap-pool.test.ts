@@ -183,6 +183,24 @@ function apFetch(
 
 const create = (object: Record<string, unknown>): Record<string, unknown> => ({ type: 'Create', object });
 
+/** Serve status-shaped fixtures (including media_attachments) through an AP outbox. */
+function statusOutboxFetch(statuses: Record<string, unknown>[]): (url: string) => StubResult | null {
+  const entries = statuses.map((value) =>
+    create({
+      id: value.id,
+      type: 'Note',
+      url: value.url,
+      attributedTo: ACTOR_URL,
+      to: [PUBLIC],
+      content: value.content,
+      published: value.created_at,
+      sensitive: value.sensitive,
+      attachment: value.attachment ?? value.media_attachments,
+    }),
+  );
+  return apFetch(ACTOR_URL, entries);
+}
+
 /** A D1-like DB that fails a batch containing the metrics insert. */
 type TaggedStatement = ReturnType<TestDatabase['prepare']> & { readonly sql: string };
 function failMetricsBatch(db: TestDatabase): PoolEnv['DB'] {
@@ -908,6 +926,133 @@ describe('generic ActivityPub popularity pool', () => {
         ['refreshed-pool'],
       );
     } finally {
+      db.close();
+    }
+  });
+
+  it('keeps Mastodon REST media_attachments and AP Note attachments through normalization', () => {
+    const rest = normalizeMastodonStatus(
+      status({
+        media_attachments: [
+          { type: 'image', url: `https://${DOMAIN}/media/a.png` },
+          { type: 'unknown', url: `https://${DOMAIN}/media/game.zip` },
+        ],
+      }),
+      actorInfo(),
+      BASE,
+    );
+    assert.deepEqual(rest?.attachments, [
+      { url: `https://${DOMAIN}/media/a.png`, kind: 'image' },
+      { url: `https://${DOMAIN}/media/game.zip`, kind: 'document' },
+    ]);
+    const noteResult = normalizeMastodonStatus(
+      status({
+        attachment: [{ type: 'Video', url: { href: `https://${DOMAIN}/media/v.mp4` } }],
+      }),
+      actorInfo(),
+      BASE,
+    );
+    assert.deepEqual(noteResult?.attachments, [{ url: `https://${DOMAIN}/media/v.mp4`, kind: 'video' }]);
+    assert.deepEqual(normalizeMastodonStatus(status(), actorInfo(), BASE)?.attachments, []);
+  });
+
+  it('stores media_attachments of a discovered Mastodon status', async () => {
+    const db = createTestDatabase();
+    await seedActor(db, ACTOR_URL, DOMAIN);
+    const restore = stubFetch(
+      statusOutboxFetch([
+        status({
+          media_attachments: [
+            { type: 'image', url: `https://${DOMAIN}/media/a.png` },
+            { type: 'video', url: `https://${DOMAIN}/media/v.mp4` },
+            { type: 'unknown', url: `https://${DOMAIN}/media/game.zip` },
+            { type: 'image', url: 'javascript:alert(1)' },
+          ],
+        }),
+      ]),
+    );
+    try {
+      const result = await runPoolDiscovery(envFor(db));
+      assert.equal(result.inserted, 1);
+      const rows = await db
+        .prepare(`SELECT r2_key, kind, position FROM post_attachments
+                  WHERE post_id = (SELECT id FROM posts WHERE ap_object_id = ?) ORDER BY position`)
+        .bind(OBJECT_ID)
+        .all<{ r2_key: string; kind: string; position: number }>();
+      assert.deepEqual(
+        rows.results.map((row) => ({ ...row })),
+        [
+          { r2_key: `https://${DOMAIN}/media/a.png`, kind: 'image', position: 1 },
+          { r2_key: `https://${DOMAIN}/media/v.mp4`, kind: 'video', position: 2 },
+          { r2_key: `https://${DOMAIN}/media/game.zip`, kind: 'document', position: 3 },
+        ],
+      );
+    } finally {
+      restore.restore();
+      db.close();
+    }
+  });
+
+  it('keeps attachments from a non-Mastodon outbox', async () => {
+    const db = createTestDatabase();
+    const actor = 'https://social.test/users/bob';
+    const noteId = `${actor}/notes/1`;
+    await seedActor(db, actor, 'social.test');
+    const restore = stubFetch(
+      apFetch(actor, [
+        create({
+          id: noteId,
+          type: 'Note',
+          attributedTo: actor,
+          content: '<p>From an outbox</p>',
+          published: CREATED_AT,
+          to: [PUBLIC],
+          attachment: [{ type: 'Image', url: { href: 'https://social.test/media/a.png' } }],
+        }),
+      ]),
+    );
+    try {
+      const result = await runPoolDiscovery(envFor(db, { AP_POOL_SEED_DOMAINS: 'social.test' }));
+      assert.equal(result.inserted, 1);
+      const attachments = await db
+        .prepare(`SELECT r2_key, kind FROM post_attachments
+                  WHERE post_id = (SELECT id FROM posts WHERE ap_object_id = ?)`)
+        .bind(noteId)
+        .all<{ r2_key: string; kind: string }>();
+      assert.deepEqual(
+        attachments.results.map((row) => ({ ...row })),
+        [{ r2_key: 'https://social.test/media/a.png', kind: 'image' }],
+      );
+    } finally {
+      restore.restore();
+      db.close();
+    }
+  });
+
+  it('backfills remote attachments on refresh without duplicating rows', async () => {
+    const db = createTestDatabase();
+    await seedActor(db, ACTOR_URL, DOMAIN);
+    const firstNow = Date.parse(CREATED_AT) + 60 * 60 * 1000;
+    const secondNow = firstNow + 60 * 60 * 1000;
+    const restore = stubFetch(
+      statusOutboxFetch([status({ attachment: [{ type: 'Image', url: `https://${DOMAIN}/media/new.png` }] })]),
+    );
+    try {
+      const first = await withNowAsync(firstNow, () => runPoolDiscovery(envFor(db)));
+      assert.equal(first.inserted, 1);
+      const second = await withNowAsync(secondNow, () => runPoolDiscovery(envFor(db)));
+      assert.equal(second.refreshed, 1);
+      const attachments = await db
+        .prepare(`SELECT r2_key, kind, position FROM post_attachments
+                  WHERE post_id = (SELECT id FROM posts WHERE ap_object_id = ?)`)
+        .bind(OBJECT_ID)
+        .all<{ r2_key: string; kind: string; position: number }>();
+      assert.deepEqual(
+        attachments.results.map((row) => ({ ...row })),
+        [{ r2_key: `https://${DOMAIN}/media/new.png`, kind: 'image', position: 1 }],
+      );
+    } finally {
+      restore.restore();
       db.close();
     }
   });
