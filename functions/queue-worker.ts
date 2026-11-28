@@ -44,6 +44,7 @@ interface Env {
   HF_TOKEN?: string;
   HF_REPO?: string;
   AP_POOL_SEED_DOMAINS?: string;
+  AP_POOL_SEED_ACTORS?: string;
   AP_POOL_PREFERRED_LANGUAGE?: string;
   CROWD_ORCHESTRATOR_URL?: string;
   CROWD_API_KEY?: string;
@@ -85,6 +86,22 @@ export default {
         );
       } catch (error) {
         console.error('Popularity pool discovery failed:', (error as Error).message);
+      }
+      return;
+    }
+
+    // Daily actor ranking: recompute the graph scores used to select which
+    // remote actors the generic AP pool samples. A failure keeps yesterday's
+    // ranks (the recompute publishes in one atomic batch).
+    if (event.cron === '17 3 * * *') {
+      try {
+        const { runActorRanking } = await import('./lib/activitypub/actor-rank.ts');
+        const ranked = await runActorRanking(env);
+        console.log(
+          `Actor ranking finished: ${ranked.nodes} actors ranked from ${ranked.edges} edges at ${ranked.updatedAt}`,
+        );
+      } catch (error) {
+        console.error('Actor ranking failed:', (error as Error).message);
       }
       return;
     }
