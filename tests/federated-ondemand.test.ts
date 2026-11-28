@@ -107,33 +107,30 @@ const emptyResult: PoolResult = {
   errors: 0,
 };
 
-/** NodeInfo + trends stub for one Mastodon instance. */
+/** AP actor/outbox stub: on-demand discovery is vendor-REST-free. */
 function mastodonFetch(): (url: string) => { body: unknown } | null {
   return (url) => {
-    if (url === `https://${DOMAIN}/.well-known/nodeinfo`) {
+    if (url === ACTOR_URL) {
+      return { body: { id: ACTOR_URL, type: 'Person', inbox: `${ACTOR_URL}/inbox`, outbox: `${ACTOR_URL}/outbox` } };
+    }
+    if (url === `${ACTOR_URL}/outbox`) {
       return {
         body: {
-          links: [{ rel: 'http://nodeinfo.diaspora.software/ns/schema/2.1', href: `https://${DOMAIN}/nodeinfo/2.1` }],
+          type: 'OrderedCollection',
+          orderedItems: [
+            {
+              type: 'Create',
+              object: {
+                id: OBJECT_ID,
+                type: 'Note',
+                attributedTo: ACTOR_URL,
+                content: '<p>Discovered on demand</p>',
+                published: CREATED_AT,
+                to: ['https://www.w3.org/ns/activitystreams#Public'],
+              },
+            },
+          ],
         },
-      };
-    }
-    if (url === `https://${DOMAIN}/nodeinfo/2.1`) {
-      return { body: { software: { name: 'mastodon' }, protocols: ['activitypub'] } };
-    }
-    if (url.startsWith(`https://${DOMAIN}/api/v1/trends/statuses`)) {
-      return {
-        body: [
-          {
-            id: '1',
-            url: `https://${DOMAIN}/@alice/1`,
-            content: '<p>Discovered on demand</p>',
-            created_at: CREATED_AT,
-            visibility: 'public',
-            account: { url: ACTOR_URL, acct: 'alice', display_name: 'Alice' },
-            favourites_count: 4,
-            reblogs_count: 2,
-          },
-        ],
       };
     }
     return null;
@@ -268,7 +265,12 @@ describe('federated on-demand discovery', () => {
   });
 
   it('passes the available bindings into a correctly shaped pool env', async () => {
-    const env = { ...envFor(), AP_POOL_PREFERRED_LANGUAGE: 'en,ja' } as Bindings;
+    const seedActor = `${ACTOR_URL},@bob@mstdn.jp`;
+    const env = {
+      ...envFor(),
+      AP_POOL_SEED_ACTORS: seedActor,
+      AP_POOL_PREFERRED_LANGUAGE: 'en,ja',
+    } as Bindings;
     let seen: Record<string, unknown> | null = null;
     await runDiscoveryForRequest(env, ONDEMAND_OPTIONS, async (poolEnv, options) => {
       seen = poolEnv as unknown as Record<string, unknown>;
@@ -281,6 +283,7 @@ describe('federated on-demand discovery', () => {
     assert.equal(seen!.BASE_URL, 'https://flaxia.app');
     assert.equal(seen!.ENVIRONMENT, 'test');
     assert.equal(seen!.AP_POOL_SEED_DOMAINS, DOMAIN);
+    assert.equal(seen!.AP_POOL_SEED_ACTORS, seedActor);
     assert.equal(seen!.AP_POOL_PREFERRED_LANGUAGE, 'en,ja');
     assert.equal(seen!.AP_ALLOWED_PRIVATE_PEERS, undefined);
   });
