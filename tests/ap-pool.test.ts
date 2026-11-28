@@ -272,9 +272,54 @@ describe('generic ActivityPub popularity pool', () => {
     assert.equal(detectedLanguage('not a language'), null);
   });
 
-  it('caps text, marks sensitive Notes hidden and rejects non-public or foreign Notes', () => {
+  it('stores full remote text (not the local 200-character limit) and marks sensitive posts hidden', () => {
+    const body = 'あ'.repeat(300);
+    const long = normalizeMastodonStatus(
+      status({ content: `<p>${body}</p><script>alert(1)</script>` }),
+      actorInfo(),
+      BASE,
+    );
+    assert.ok(long);
+    assert.equal(long.post.text, body, 'remote text must not be truncated to 200 characters');
+    assert.doesNotMatch(String(long.post.text), /<script|alert\(1\)/, 'remote HTML must stay sanitized');
+    const sensitive = normalizeMastodonStatus(status({ sensitive: true }), actorInfo(), BASE);
+    assert.equal(sensitive?.post.hidden, 1);
+  });
+
+  it('caps remote text at the 10,000-character safety bound', () => {
+    const tooLong = normalizeMastodonStatus(status({ content: `<p>${'x'.repeat(10_050)}</p>` }), actorInfo(), BASE);
+    assert.ok(tooLong);
+    assert.equal(String(tooLong.post.text).length, 10_000);
+  });
+
+  it('rejects boosts, private/direct statuses and unattributed or foreign statuses', () => {
+    assert.equal(normalizeMastodonStatus(status({ reblog: { id: 'x' } }), actorInfo(), BASE), null);
+    assert.equal(normalizeMastodonStatus(status({ visibility: 'private' }), actorInfo(), BASE), null);
+    assert.equal(normalizeMastodonStatus(status({ visibility: 'direct' }), actorInfo(), BASE), null);
+    assert.equal(normalizeMastodonStatus(status({ visibility: 'unlisted' }), actorInfo(), BASE), null);
+
+    const otherAuthor = status({ account: { url: `https://${DOMAIN}/users/bob`, acct: 'bob' } });
+    assert.equal(normalizeMastodonStatus(otherAuthor, actorInfo(), BASE), null);
+    assert.equal(
+      normalizeMastodonStatus(status({ attributedTo: `https://${DOMAIN}/users/bob` }), actorInfo(), BASE),
+      null,
+    );
+    // Mastodon ids are often numeric; the absolute `url` is then the object id.
+    assert.ok(normalizeMastodonStatus(status({ id: '12345' }), actorInfo(), BASE));
+    assert.equal(normalizeMastodonStatus(status({ id: 'relative-id', url: 'not-a-url' }), actorInfo(), BASE), null);
+    assert.equal(normalizeMastodonStatus(status({ id: 'https://evil.example/post/1' }), actorInfo(), BASE), null);
+    // A status hosted on our own origin must never be re-imported as remote.
+    const local = normalizeMastodonStatus(
+      status({ id: `${BASE}/notes/1`, account: { url: BASE, acct: 'alice' } }),
+      actorInfo({ actorUrl: BASE, domain: 'flaxia.app' }),
+      BASE,
+    );
+    assert.equal(local, null);
+  });
+
+  it('keeps full text, marks sensitive Notes hidden and rejects non-public or foreign Notes', () => {
     const long = normalizeApNote(note({ content: `<p>${'あ'.repeat(300)}</p>` }), actorInfo(), BASE);
-    assert.equal(String(long?.post.text).length, 200);
+    assert.equal(String(long?.post.text).length, 300);
     assert.equal(normalizeApNote(note({ sensitive: true }), actorInfo(), BASE)?.post.hidden, 1);
     assert.equal(normalizeApNote(note({ type: 'Announce' }), actorInfo(), BASE), null);
     assert.equal(normalizeApNote(note({ to: [`${ACTOR_URL}/followers`] }), actorInfo(), BASE), null);
@@ -372,6 +417,29 @@ describe('generic ActivityPub popularity pool', () => {
         .first<{ preferred_username: string; domain: string }>();
       assert.equal(author?.preferred_username, 'alice');
       assert.equal(author?.domain, DOMAIN);
+    } finally {
+      stub.restore();
+      db.close();
+    }
+  });
+
+  it('stores a discovered 200+ character Note in full and sanitized', async () => {
+    const db = createTestDatabase();
+    await seedActor(db, ACTOR_URL, DOMAIN);
+    const body = '長'.repeat(250);
+    const objectId = `${ACTOR_URL}/statuses/long`;
+    const entries = [create(note({ id: objectId, content: `<p>${body}</p><script>alert(1)</script>` }))];
+    const stub = stubFetch(apFetch(ACTOR_URL, entries));
+    try {
+      const result = await runPoolDiscovery(envFor(db));
+      assert.equal(result.inserted, 1);
+      const post = await db
+        .prepare('SELECT text FROM posts WHERE ap_object_id = ?')
+        .bind(objectId)
+        .first<{ text: string }>();
+      assert.ok(post);
+      assert.equal(post.text, body);
+      assert.doesNotMatch(post.text, /<script|alert\(1\)/);
     } finally {
       stub.restore();
       db.close();
