@@ -239,6 +239,7 @@ const groups = {
     'activitypub-dlq-provision',
     'activitypub-inbox',
     'activitypub-inbox-handlers',
+    'activitypub-reaction-sync',
     'activitypub-attachments',
     'activitypub-inbox-integrity',
     'activitypub-note',
