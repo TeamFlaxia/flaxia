@@ -459,12 +459,14 @@ describe('GET /api/federated/posts', () => {
       .run();
 
     assert.deepEqual(await api('/api/federated/posts?limit=5'), { status: 200, ids: ['public-1'] });
+    // Both routers are still mounted (200), but the global feed and general
+    // search are local-only; federated posts belong to the Federated tab.
     const feed = await api('/api/posts?limit=5');
     assert.equal(feed.status, 200);
-    assert.ok(feed.ids.includes('public-1'), 'the posts router is still mounted');
+    assert.ok(!feed.ids.includes('public-1'), 'the global timeline must not show federated posts');
     const search = await api('/api/search?q=federated');
     assert.equal(search.status, 200);
-    assert.ok(search.ids.includes('public-1'), 'the search router is still mounted');
+    assert.ok(!search.ids.includes('public-1'), 'general search must not show federated posts');
   });
 });
 

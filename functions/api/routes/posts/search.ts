@@ -66,7 +66,8 @@ search.get('/search', async (c) => {
     }>(c, cacheKey);
     if (cached) {
       const currentUserId = c.get('user')?.id;
-      const visible = await filterVisiblePosts(c.env.DB, currentUserId, cached.results);
+      const local = cached.results.filter((row) => !row.actor_id);
+      const visible = await filterVisiblePosts(c.env.DB, currentUserId, local);
       return c.json({ ...cached, results: await addReloadStatus(c.env.DB, currentUserId, visible) });
     }
 
@@ -137,10 +138,11 @@ search.get('/search', async (c) => {
     }
 
     const visibility = visibilityFilter(c.get('user')?.id);
-    const whereClause = `WHERE p.status = 'published' AND p.hidden = 0 AND (${conditions.join(' AND ')}) ${EXACT_DUPLICATE_FILTER} ${visibility.sql}`;
+    // General search is local-only; federated posts live in the Federated tab.
+    const whereClause = `WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL AND (${conditions.join(' AND ')}) ${EXACT_DUPLICATE_FILTER} ${visibility.sql}`;
 
     const selectColumns = `
-      SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at
+      SELECT p.id, p.user_id, p.username, p.actor_id, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at
       FROM posts p
       LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
