@@ -28,6 +28,9 @@ const IDEMPOTENT_MIGRATIONS = new Set([
   '0156_ap_actor_rank.sql',
   '0157_remote_attachment_documents.sql',
   '0158_remote_post_text_length.sql',
+  '0159_posts_timeline_indexes.sql',
+  '0160_posts_visibility_indexes.sql',
+  '0161_posts_search_triggers.sql',
 ]);
 const POOL_INDEXES = ['idx_ap_pool_fetched', 'idx_ap_pool_instance', 'idx_ap_pool_score'];
 
