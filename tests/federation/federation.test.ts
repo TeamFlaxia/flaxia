@@ -102,8 +102,10 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     });
   }
 
+  // Inbound federated notes are surfaced by the Federated tab, not by the
+  // local-only Global timeline or general search.
   async function posts(): Promise<Array<{ id: string; text: string }>> {
-    const response = await fetch(`${BASE}/api/posts`);
+    const response = await fetch(`${BASE}/api/federated/posts?limit=50`);
     const body = (await response.json()) as { posts?: Array<{ id: string; text: string }> };
     return body.posts ?? [];
   }
