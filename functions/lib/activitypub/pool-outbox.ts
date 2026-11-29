@@ -9,6 +9,7 @@
  */
 import { checkUrlForSsrf } from '../url-guard.ts';
 import { audienceEntries, isPublicAddress } from './context.ts';
+import type { EngagementCounts, EngagementReader } from './engagement.ts';
 import {
   type FederationEnv,
   fetchActivityPubJson,
@@ -22,6 +23,10 @@ import { asRecords, canonical, firstString, recordOf, sameHost, urlOf } from './
 export interface DiscoveredStatus {
   status: Record<string, unknown>;
   actor: PoolActor;
+  /** Counts read from the remote Note's own engagement collections. */
+  engagement?: EngagementCounts | null;
+  /** True when a fetch was attempted (so a failed refresh must not wipe counts). */
+  engagementAttempted?: boolean;
 }
 
 export interface OutboxResult {
@@ -157,6 +162,7 @@ export async function fetchOutboxStatuses(
   actor: PoolActor,
   domain: string,
   maxPosts: number,
+  engagement?: EngagementReader | null,
 ): Promise<OutboxResult> {
   const statuses: DiscoveredStatus[] = [];
   if (maxPosts <= 0) return { statuses, skipped: 0 };
@@ -214,11 +220,31 @@ export async function fetchOutboxStatuses(
         cc: note.cc,
         tags: note.tag,
         attachment: note.attachment,
-        // AP Notes have no like count; Announce activities are the proxy.
+        // Outbox Notes expose no like count; same-page Announces are the
+        // baseline proxy until the Note's own collections are read below.
         favourites_count: 0,
         reblogs_count: objectId ? (announces.get(objectId) ?? 0) : 0,
       },
     });
+  }
+  if (engagement && statuses.length > 0) {
+    // The reader owns the run-wide budget and concurrency cap; a failed Note
+    // leaves the baseline counters and marks the entry so a refresh can keep
+    // the previously stored values instead of overwriting them with zeroes.
+    await Promise.all(
+      statuses.map(async (status) => {
+        const objectId = urlOf(status.status.id)?.toString() ?? urlOf(status.status.url)?.toString();
+        if (!objectId) return;
+        status.engagementAttempted = true;
+        const counts = await engagement.read(objectId, domain);
+        if (!counts) return;
+        status.engagement = counts;
+        // Inline Share totals already include the Announces seen in this
+        // outbox; take the larger figure instead of counting boosts twice.
+        status.status.favourites_count = counts.favourites;
+        status.status.reblogs_count = Math.max(Number(status.status.reblogs_count ?? 0), counts.reblogs);
+      }),
+    );
   }
   return { statuses, skipped };
 }

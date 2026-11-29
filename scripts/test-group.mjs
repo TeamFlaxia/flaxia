@@ -243,6 +243,7 @@ const groups = {
     'activitypub-reaction-sync',
     'activitypub-outbound-reactions',
     'activitypub-attachments',
+    'activitypub-engagement',
     'activitypub-inbox-integrity',
     'activitypub-note',
     'activitypub-signature',
