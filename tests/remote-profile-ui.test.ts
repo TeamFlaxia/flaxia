@@ -255,6 +255,10 @@ describe('NSFW overlay', () => {
     });
     try {
       assert.ok(hidden.root.querySelector('.nsfw-overlay'), '#r18 posts must be covered by default');
+      assert.ok(
+        hidden.root.querySelector('.post-card')?.classList.contains('post-card--nsfw-blur'),
+        'the covered card must blur its content',
+      );
     } finally {
       hidden.done();
     }

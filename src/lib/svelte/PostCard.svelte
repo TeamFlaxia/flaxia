@@ -139,6 +139,7 @@ let currentMentions = $state(props.post.mentions);
 
 const hashtags = $derived(currentHashtags);
 const isNsfw = $derived(hashtags.some((tag) => tag.toLowerCase() === 'nsfw' || tag.toLowerCase() === 'r18'));
+const hideNsfw = $derived(isNsfw && !getShowNsfw() && !showNsfw);
 const displayText = $derived(
   props.stripLeadingPostRef ? currentText.replace(/^\s*>>\d+\s*/g, '').trimStart() : currentText,
 );
@@ -703,7 +704,7 @@ onDestroy(() => {
 
 <article
   bind:this={root}
-  class="post-card {hasMedia ? 'post-card--media' : 'post-card--text'}{isLongText ? ' post-card--long' : ''}{props.disableNavigation ? ' post-card--static' : ''}"
+  class="post-card {hasMedia ? 'post-card--media' : 'post-card--text'}{isLongText ? ' post-card--long' : ''}{props.disableNavigation ? ' post-card--static' : ''}{hideNsfw ? ' post-card--nsfw-blur' : ''}"
   data-post-id={props.post.id}
   data-post-index={props.postIndex}
   onclick={onPostClick}
@@ -774,8 +775,8 @@ onDestroy(() => {
   {#if !props.disableReply}<div bind:this={actionsHost}></div>{/if}
   <div bind:this={replyHost} style="display:{replyOpen ? 'block' : 'none'};"></div>
 
-  {#if isNsfw && !getShowNsfw() && !showNsfw}
-    <div class="nsfw-overlay" style="position:absolute;inset:0;background:rgba(0,0,0,0.45);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:5;">
+  {#if hideNsfw}
+    <div class="nsfw-overlay" style="position:absolute;inset:0;background:rgba(0,0,0,0.15);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:5;">
       <div style="font-size:1.5rem;">⚠️</div>
       <p>{t('post.nsfw_warning')}</p>
       <button type="button" onclick={(e) => { e.stopPropagation(); showNsfw = true; }}>{t('post.nsfw_show')}</button>

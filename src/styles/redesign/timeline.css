@@ -72,6 +72,15 @@
   cursor: default;
 }
 
+/* NSFW cards stay visible but unreadable until the reader opts in. The
+   overlay carries its own button, so the blurred content must not capture
+   clicks or keyboard focus. */
+.post-card--nsfw-blur > *:not(.nsfw-overlay) {
+  filter: blur(8px);
+  pointer-events: none;
+  user-select: none;
+}
+
 .post-card-header {
   display: flex;
   align-items: flex-start;
