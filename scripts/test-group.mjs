@@ -169,6 +169,7 @@ const groups = {
     'crowd-callback-signature',
     'crowd-killswitch',
     'crowd-nsfw-binding',
+    'crowd-orchestrator-url',
     'crowd-scan-file',
     'diagnostics',
     'embedding-outbox',
