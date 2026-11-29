@@ -94,9 +94,11 @@ function togglePostText(id: string): void {
   });
 }
 
-onDestroy(() => {
-  for (const controller of noteControllers.values()) controller.abort();
-});
+if (typeof window !== 'undefined') {
+  onDestroy(() => {
+    for (const controller of noteControllers.values()) controller.abort();
+  });
+}
 
 // The SSR load already supplied this handle's data. Skip the duplicate fetch on
 // the first client effect; later param changes (outside the keyed route) fetch.

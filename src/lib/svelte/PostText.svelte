@@ -52,12 +52,14 @@ function toggle(): void {
   if (expanded) void loadFullText();
 }
 
-onDestroy(() => {
-  destroyed = true;
-  controller?.abort();
-  // Invalidate any in-flight render before the host element goes away.
-  generation++;
-});
+if (typeof window !== 'undefined') {
+  onDestroy(() => {
+    destroyed = true;
+    controller?.abort();
+    // Invalidate any in-flight render before the host element goes away.
+    generation++;
+  });
+}
 
 $effect(() => {
   const value = visibleText;
