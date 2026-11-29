@@ -416,11 +416,14 @@ describe('rendered FederatedPage', () => {
       mentions: '[]',
       actor_id: 'https://remote.example/b',
     };
-    const urls = stubFetch((url) =>
-      url.includes('cursor=')
+    const urls = stubFetch((url) => {
+      // PostCard warms the shared stamp catalog on mount; it is unrelated to
+      // the feed's cursor request.
+      if (url.includes('/api/stamps/all')) return { posts: [] };
+      return url.includes('cursor=')
         ? { posts: [second], next_cursor: null }
-        : { posts: [first], next_cursor: '7,2026-11-26T00:00:00.000Z,first' },
-    );
+        : { posts: [first], next_cursor: '7,2026-11-26T00:00:00.000Z,first' };
+    });
     const page = await mountPage('src/lib/svelte/FederatedPage.svelte', {
       sandboxOrigin: 'https://sandbox.flaxia.app',
       currentUser: null,
@@ -431,7 +434,10 @@ describe('rendered FederatedPage', () => {
       assert.equal(button.disabled, false, 'a next cursor enables Load more');
       button.click();
       await tick();
-      assert.deepEqual(urls[1], '/api/federated/posts?limit=20&cursor=7%2C2026-11-26T00%3A00%3A00.000Z%2Cfirst');
+      assert.ok(
+        urls.includes('/api/federated/posts?limit=20&cursor=7%2C2026-11-26T00%3A00%3A00.000Z%2Cfirst'),
+        `Load more must reuse the opaque cursor, got ${JSON.stringify(urls)}`,
+      );
       assert.deepEqual(text(page.root, '.post-text'), ['first', 'second']);
     } finally {
       page.done();
