@@ -33,6 +33,7 @@ function toPoolEnv(env: Bindings): PoolEnv {
   const { DB, CACHE, BASE_URL, ENVIRONMENT } = env;
   const extras = env as Bindings & {
     AP_POOL_SEED_DOMAINS?: string;
+    AP_POOL_SEED_ACTORS?: string;
     AP_POOL_PREFERRED_LANGUAGE?: string;
     AP_ALLOWED_PRIVATE_PEERS?: string;
   };
@@ -42,6 +43,7 @@ function toPoolEnv(env: Bindings): PoolEnv {
     BASE_URL,
     ENVIRONMENT,
     AP_POOL_SEED_DOMAINS: extras.AP_POOL_SEED_DOMAINS,
+    AP_POOL_SEED_ACTORS: extras.AP_POOL_SEED_ACTORS,
     AP_POOL_PREFERRED_LANGUAGE: extras.AP_POOL_PREFERRED_LANGUAGE,
     AP_ALLOWED_PRIVATE_PEERS: extras.AP_ALLOWED_PRIVATE_PEERS,
   };

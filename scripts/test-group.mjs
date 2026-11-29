@@ -230,6 +230,7 @@ const groups = {
     'handlers-pr512-fixes',
     'post-delete-visibility',
     'ap-pool',
+    'actor-rank',
     'activitypub-delivery',
     'activitypub-delivery-guard',
     'engagement-federation',

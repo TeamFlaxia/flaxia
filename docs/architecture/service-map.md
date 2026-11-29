@@ -31,13 +31,22 @@ owns which data so a future split (or a rollback) has a fixed reference.
 |---|---|---|---|---|
 | Pages app `flaxia` | `wrangler.toml`, `functions/api/[[route]].ts` | `flaxia.app` | D1 `flaxia`, R2 `flaxia-content`, KV `CACHE`, Vectorize `flaxia-posts-768` | `deploy-pages` |
 | `flaxia-sandbox` | `wrangler.sandbox.toml`, `src/sandbox-worker.ts` | `sandbox.flaxia.app` | D1 `flaxia`, R2 `flaxia-content` | `deploy-sandbox` |
-| `flaxia-ap-delivery` | `wrangler.worker.toml`, `functions/queue-worker.ts` | No public origin (queue consumer + cron) | D1 `flaxia`, R2 `flaxia-content` / `flaxia-exports`, KV `CACHE` / `EXPORT_KV`, queue `activitypub-delivery` (+ DLQ) | `deploy-queue` |
+| `flaxia-ap-delivery` | `wrangler.worker.toml`, `functions/queue-worker.ts` | No public origin (queue consumer + cron) | D1 `flaxia` (incl. `ap_actor_rank`, `ap_pool_*`, `post_attachments`), R2 `flaxia-content` / `flaxia-exports`, KV `CACHE` / `EXPORT_KV`, queue `activitypub-delivery` (+ DLQ) | `deploy-queue` |
 | `notif-stream` | `do-worker/wrangler.toml` | Durable Object worker only | Durable Object storage (notification streams) | `deploy-do` |
 | `multiplayer-worker` | `multiplayer-worker/wrangler.toml` | Durable Object worker only | Durable Object storage (rooms, matchmaking) | `deploy-multiplayer` |
 
 The Mail Worker is no longer a deploy unit in this repo. Flaxia keeps only the
 Pages proxy, the SPA UI, and `MAIL_SERVICE`; the Worker, its migrations, and its
 D1/R2/queues live in the `flaxia-mail` repo.
+
+`flaxia-ap-delivery` also owns two scheduled jobs in the same D1 database:
+`17 3 * * *` recomputes `ap_actor_rank` from the local social graph (PageRank
+over follows, accepted follow links, likes and actor-URL reactions) and
+`5 * * * *` samples public ActivityPub Notes from actor Outboxes into
+`ap_pool_metrics`. The Pages app reads those scores when serving the Federated
+tab; it never calls a vendor REST discovery API. `AP_POOL_SEED_ACTORS` and
+`AP_POOL_SEED_DOMAINS` are forwarding env vars on both sides. See
+`docs/activitypub.md` for the algorithm and `docs/deployment.md` for rollout.
 
 ## Distribution
 

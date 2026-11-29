@@ -201,6 +201,29 @@ The compatibility date lives only in `wrangler.worker.toml` (currently
 `wrangler.worker.toml` sets the same name, so a plain
 `npx wrangler deploy --config wrangler.worker.toml` targets the consumer too.
 
+### Federated discovery and actor ranking crons
+
+The same worker runs two scheduled jobs against D1 (see `docs/activitypub.md`):
+
+| Cron | Job | Tables |
+|---|---|---|
+| `17 3 * * *` | `runActorRanking()` — PageRank over the local follow/like/reaction graph | `ap_actor_rank` (migration 0156) |
+| `5 * * * *` | `runPoolDiscovery()` + `prunePool()` — AP Outbox sampling | `ap_pool_metrics`, `ap_pool_language`, `post_attachments` (migration 0157) |
+
+Apply migrations (`npm run migrate:prod`) before deploying the worker; the new
+migrations are replay safe. Optional vars in `wrangler.worker.toml`:
+
+* `AP_POOL_SEED_DOMAINS` — comma-separated seed instances (defaults include
+  `mstdn.jp` and `mstdn.plus`); seed domains are kept under the instance caps.
+* `AP_POOL_SEED_ACTORS` — comma-separated actor URLs or `@user@domain` handles
+  with reserved slots even when their rank is 0. Handles are resolved through
+  WebFinger; no other WebFinger-driven actor discovery is performed.
+* `AP_POOL_PREFERRED_LANGUAGE` — `contentMap` preference (default `ja`).
+
+No vendor REST endpoint is contacted. The on-demand 4-instance discovery path
+in `functions/api/routes/federated-discovery.ts` forwards the same vars, so the
+Pages app and the cron worker use the same generic AP pipeline.
+
 ## Sandbox Worker
 
 ```bash

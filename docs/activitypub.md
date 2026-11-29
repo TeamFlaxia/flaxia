@@ -211,32 +211,56 @@ show federation content without following every actor, Flaxia **pulls popular
 public posts** and stores them once in `posts` (with `actor_id`, no local owner).
 
 * Discovery runs hourly (`5 * * * *` in `wrangler.worker.toml`) via
-  `functions/lib/activitypub/ap-pool.ts`. Known actor domains from `ap_actors`
-  plus a seed list of English- and Japanese-speaking instances (`mstdn.jp`,
-  `mastodon.jp`, `mstdn.plus`, ...) are probed through
-  `fetchFederationDocument()` (SSRF guard, redirect re-validation). Mastodon
-  instances contribute `/api/v1/trends/statuses` and tag timelines for hashtags
-  popular on Flaxia; with the default `ja` preference, fixed Japanese tag seeds
-  are interleaved with those local trends and their statuses are filtered by
-  the Mastodon `language` field (the tag endpoint itself has no language
-  parameter). Other implementations fall back to the actor's public Outbox.
-  `AP_POOL_SEED_DOMAINS` and `AP_POOL_PREFERRED_LANGUAGE` override the defaults.
-* Only public Notes are stored: the author must match the signed actor, the
+  `functions/lib/activitypub/ap-pool.ts`, and is **ActivityPub-only**: actor
+  documents, WebFinger (only for `@user@domain` seeds) and Outbox collections
+  are fetched through the SSRF-guarded federation helper. **No vendor REST
+  endpoint is used** — not Mastodon `/api/v1/*`, not Misskey `/api/*`, and no
+  NodeInfo probing. Known actor domains from `ap_actors` plus a seed list of
+  general and Japanese-speaking instances (`mstdn.jp`, `mstdn.plus`, ...) are
+  sampled; seed domains are always placed ahead of discovered domains so they
+  survive the 20-instance (and on-demand 4-instance) cap. The dead
+  `mastodon.jp` seed is gone. `AP_POOL_SEED_DOMAINS` overrides the domain list;
+  `AP_POOL_SEED_ACTORS` is an optional comma-separated list of actor URLs (or
+  `@user@domain` handles) whose slots are reserved even when their rank is 0.
+* Each domain selects **multiple actors**: `ap_actors` is joined to
+  `ap_actor_rank` (`LEFT JOIN`) and ordered by
+  `COALESCE(rank, 0) DESC, fetched_at DESC`; seed actors are sampled first.
+  Their Outboxes are read through `orderedItems`/`items` plus `first`/`next`
+  pages (at most three pages per actor). A per-domain cap of ~40 stored posts
+  is split into 24 general + 16 seed/language slots; each actor contributes at
+  most 5 Notes, so a busy actor cannot consume a whole domain. The hourly run
+  keeps separate insertion and refresh budgets.
+* Actor ranks come from `functions/lib/activitypub/actor-rank.ts`: a damped
+  PageRank (damping 0.85, 12 iterations, graph bounded to 5000 nodes by degree)
+  over local `follows` (local→local), accepted `ap_following` (local→remote),
+  `ap_followers` (remote→local), `likes.actor_id` (remote→local post author),
+  and `reactions.user_id` when it is an actor URL (remote→local author).
+  The daily `17 3 * * *` cron publishes all scores in one atomic D1 batch
+  (`0156_ap_actor_rank.sql`); a failure leaves the previous scores intact.
+  `AP_POOL_PREFERRED_LANGUAGE` selects the `contentMap` language (default `ja`).
+* Only public Notes are stored: the author must match the resolved actor, the
   object id must live on the same origin, text is capped at 200 characters and
   unsafe HTML is discarded. `unlisted` and private Notes are rejected because
   this is public discovery. Numeric Mastodon ids are resolved to the same AP
   object id used by inbox delivery, so a Note appears once and a received
   `Delete` hides every copy. Blocked actors, sensitive posts and timestamps
-  more than ten minutes in the future are skipped.
+  more than ten minutes in the future are skipped. Remote `attachment` entries
+  become `post_attachments` URL rows; images/audio/video render inline while
+  archives and other unknown types stay link-only `document` rows (migration
+  0157). Bytes are never mirrored from the remote origin.
 * Popularity is recorded in `ap_pool_metrics` with a composite score of
-  favourites (likes), reposts and freshness (`freshnessBoost()` from
-  `functions/lib/scoring.ts`). Flaxia-only reaction counters are not exposed by
-  Mastodon REST, so they are not part of this score. The score and counters are recomputed on every
-  hourly discovery, so the freshness term decays. Per-instance and per-actor
-  caps prevent one instance from taking over. Only pool-origin rows (marked by
-  an `ap_pool_metrics` row) older than 7 days are pruned; Notes received from
-  followed actors and their replies are never removed by the pool.
-* Mastodon's `status.language` is stored in `ap_pool_language` (migration 0155).
+  favourites, reposts/announces and freshness (`freshnessBoost()` from
+  `functions/lib/scoring.ts`). **AP approximation:** ActivityPub Notes do not
+  publish like counts, so `favourites` is always 0 for discovered Notes;
+  `Announce` activities found in the outbox are counted as a reblog proxy and
+  feed the repost term. This is a signal proxy, not an exact popularity count,
+  but keeps the score meaningful with AP-only signals. The score is recomputed
+  on every hourly discovery, so the freshness term decays. Only pool-origin
+  rows (marked by an `ap_pool_metrics` row) older than 7 days are pruned;
+  Notes received from followed actors and their replies are never removed.
+* The detected language is stored in `ap_pool_language` (migration 0155):
+  `contentMap` keys (e.g. `ja`/`en`) win, then `language`, then a Kana/Kanji
+  script fallback for Notes without metadata.
   The **Federated** tab (`/federated`, `GET /api/federated/posts`) lists the pool
   by score, not chronologically, and is readable by guests. A post in the
   viewer's language — account setting, locale cookie or `Accept-Language` —
@@ -252,6 +276,7 @@ public posts** and stores them once in `posts` (with `actor_id`, no local owner)
 | Layer | Location | Needs |
 |---|---|---|
 | Unit | `tests/activitypub-{note,signature,inbox,inbox-handlers,delivery}.test.ts` | nothing |
+| Unit | `tests/ap-pool.test.ts`, `tests/actor-rank.test.ts`, `tests/migration-idempotency.test.ts` | nothing |
 | Integration | `tests/activitypub-discovery.test.ts` | `npm run dev:test` |
 | Guards | `tests/activitypub-inbox-integrity.test.ts`, `tests/activitypub-delivery-guard.test.ts`, `tests/security-guards.test.ts` | nothing |
 
