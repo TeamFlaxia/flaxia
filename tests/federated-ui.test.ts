@@ -294,6 +294,79 @@ describe('rendered FederatedPage', () => {
     }
   });
 
+  it('offers reply and boost actions on remote cards and toggles the boost', async () => {
+    const remote = {
+      id: 'remote-action-1',
+      user_id: '',
+      username: 'alice@remote.example',
+      text: 'a popular federated note',
+      created_at: NOW,
+      hashtags: '[]',
+      mentions: '[]',
+      actor_id: 'https://remote.example/users/alice',
+      ap_object_id: 'https://remote.example/notes/1',
+      is_reloaded: false,
+      reload_count: 0,
+    };
+    const calls: Array<{ url: string; method: string }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, method: init?.method ?? 'GET' });
+      if (url.startsWith('/api/federated/posts?')) {
+        return new Response(JSON.stringify({ posts: [remote], next_cursor: null }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ boosted: true, reload_count: 1 }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    const page = await mountPage('src/lib/svelte/FederatedPage.svelte', {
+      sandboxOrigin: 'https://sandbox.flaxia.app',
+      currentUser: VIEWER,
+    });
+    try {
+      await tick();
+      await tick();
+      assert.equal(page.root.querySelectorAll('[data-action="federated-reply"]').length, 1);
+      const boost = page.root.querySelector('[data-action="federated-boost"]');
+      assert.ok(boost);
+      assert.equal(boost.textContent?.trim(), 'federated.boost_remote');
+      boost.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await tick();
+      await tick();
+      assert.ok(
+        calls.some((call) => call.url === '/api/federated/posts/remote-action-1/boost' && call.method === 'POST'),
+      );
+      assert.equal(boost.getAttribute('aria-pressed'), 'true');
+      assert.equal(boost.textContent?.trim(), 'federated.unboost_remote');
+    } finally {
+      page.done();
+    }
+  });
+
+  it('prefills the composer when replying to a federated note', async () => {
+    const composer = await mountPage('src/lib/svelte/PostComposer.svelte', {
+      currentUser: VIEWER,
+      replyToRemote: {
+        postId: 'remote-action-1',
+        actorUrl: 'https://remote.example/users/alice',
+        handle: '@alice@remote.example',
+      },
+    });
+    try {
+      await tick();
+      await tick();
+      const textarea = composer.root.querySelector('textarea');
+      assert.ok(textarea);
+      assert.ok((textarea as HTMLTextAreaElement).value.startsWith('@alice@remote.example'));
+    } finally {
+      composer.done();
+    }
+  });
+
   it('shows the empty and load-failure states from real responses', async () => {
     stubFetch(() => ({ posts: [], next_cursor: null }));
     const empty = await mountPage('src/lib/svelte/FederatedPage.svelte', {
@@ -482,6 +555,10 @@ describe('federated locale strings', () => {
       'federated.load_failed',
       'federated.popular_label',
       'federated.hide_hint',
+      'federated.reply_remote',
+      'federated.boost_remote',
+      'federated.unboost_remote',
+      'federated.action_failed',
     ] as const) {
       assert.ok(typeof en[key] === 'string' && en[key].length > 0, `${key} missing from en.json`);
       assert.ok(typeof ja[key] === 'string' && ja[key].length > 0, `${key} missing from ja.json`);

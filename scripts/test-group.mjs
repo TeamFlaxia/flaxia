@@ -244,6 +244,7 @@ const groups = {
     'activitypub-outbound-reactions',
     'activitypub-attachments',
     'activitypub-engagement',
+    'federated-actions-api',
     'activitypub-inbox-integrity',
     'activitypub-note',
     'activitypub-signature',

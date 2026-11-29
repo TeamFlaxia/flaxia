@@ -1,10 +1,14 @@
 <script lang="ts">
 import { onDestroy, onMount } from 'svelte';
 import type { Post } from '../../../shared/types/post.ts';
+import { showSignInPrompt } from '../../components/SignInPrompt.ts';
 import { t } from '../i18n.ts';
+import { navigate } from '../navigation.ts';
+import { openPostModal } from '../post-modal.ts';
 // biome-ignore lint/correctness/noUnusedImports: rendered in markup
 import CardHost from '../timeline/CardHost.svelte';
 import type { CardOptions } from '../timeline/cards.ts';
+import { showToast } from '../toast.ts';
 
 interface Props {
   sandboxOrigin: string;
@@ -43,6 +47,62 @@ const cardOptions = $derived<CardOptions>({
     posts = posts.filter((post) => post.id !== postId);
   },
 });
+
+/** Remote posts carry `username@domain`; use the full handle as the prefill. */
+function remoteHandle(post: Post): string {
+  const username = post.username ?? '';
+  if (username.includes('@')) return `@${username}`;
+  try {
+    return `@${username}@${new URL(post.actor_id ?? '').hostname}`;
+  } catch {
+    return `@${username}`;
+  }
+}
+
+function openRemoteReply(post: Post): void {
+  if (!currentUser) {
+    showSignInPrompt(
+      'reply',
+      () => void navigate('/login'),
+      () => void navigate('/register'),
+    );
+    return;
+  }
+  openPostModal({
+    currentUser,
+    onPostCreated: (created) => {
+      posts = [created, ...posts];
+    },
+    replyToRemote: { postId: post.id, actorUrl: post.actor_id ?? '', handle: remoteHandle(post) },
+  });
+}
+
+async function toggleRemoteBoost(post: Post): Promise<void> {
+  if (!currentUser) {
+    showSignInPrompt(
+      'post',
+      () => void navigate('/login'),
+      () => void navigate('/register'),
+    );
+    return;
+  }
+  const boosted = Boolean(post.is_reloaded);
+  try {
+    const response = await fetch(`/api/federated/posts/${encodeURIComponent(post.id)}/boost`, {
+      method: boosted ? 'DELETE' : 'POST',
+      credentials: 'include',
+    });
+    if (!response.ok) throw new Error('boost failed');
+    const result = (await response.json()) as { reload_count?: number };
+    posts = posts.map((item) =>
+      item.id === post.id
+        ? { ...item, is_reloaded: !boosted, reload_count: result.reload_count ?? item.reload_count ?? 0 }
+        : item,
+    );
+  } catch {
+    showToast(t('federated.action_failed'), true);
+  }
+}
 
 function apiUrl(pageCursor?: string): string {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
@@ -131,7 +191,24 @@ onDestroy(() => {
 
   <div class="post-list">
     {#each posts as post (post.id)}
-      <CardHost item={post} options={cardOptions} />
+      <div class="federated-card">
+        <CardHost item={post} options={cardOptions} />
+        {#if post.actor_id && post.ap_object_id}
+          <div class="federated-remote-actions">
+            <button type="button" data-action="federated-reply" onclick={() => openRemoteReply(post)}>
+              {t('federated.reply_remote')}
+            </button>
+            <button
+              type="button"
+              data-action="federated-boost"
+              aria-pressed={String(Boolean(post.is_reloaded))}
+              onclick={() => void toggleRemoteBoost(post)}
+            >
+              {post.is_reloaded ? t('federated.unboost_remote') : t('federated.boost_remote')}
+            </button>
+          </div>
+        {/if}
+      </div>
     {/each}
 
     {#if posts.length === 0 && !loadedOnce}
@@ -185,6 +262,22 @@ onDestroy(() => {
   .federated-hide-hint {
     color: var(--text-muted);
     font-size: 0.8rem;
+  }
+  .federated-card {
+    border-bottom: 1px solid var(--border);
+  }
+  .federated-remote-actions {
+    display: flex;
+    gap: 1rem;
+    padding: 0 1rem 0.6rem;
+  }
+  .federated-remote-actions button {
+    background: none;
+    border: 0;
+    color: var(--link);
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
   }
   .federated-retry {
     background: none;

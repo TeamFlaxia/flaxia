@@ -58,6 +58,35 @@ async function commitReply(
   return ((await response.json()) as { reply: Post }).reply;
 }
 
+/** Target of a reply addressed to a Note on another instance. */
+export interface RemoteReplyTarget {
+  postId: string;
+  actorUrl: string;
+  handle: string;
+}
+
+/** Post a reply to a federated Note through the signed AP reply endpoint. */
+export async function submitFederatedReply(
+  target: RemoteReplyTarget,
+  text: string,
+  visibility: 'public' | 'unlisted',
+): Promise<Post> {
+  const response = await fetch(`/api/federated/posts/${encodeURIComponent(target.postId)}/reply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({
+      text,
+      visibility,
+      // A client id makes a retried submission an idempotent no-op.
+      postId: crypto.randomUUID(),
+    }),
+  });
+  if (response.status === 401) throw new AuthRequiredError();
+  if (!response.ok) throw new Error('Failed to send federated reply');
+  return ((await response.json()) as { post: Post }).post;
+}
+
 export async function submitReply(postId: string, file: File | null, text: string): Promise<Post> {
   let replyId: string | undefined;
   let gifKey: string | undefined;
