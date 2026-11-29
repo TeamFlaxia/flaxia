@@ -1,6 +1,6 @@
 /** Federated popularity pool: public ActivityPub Notes from known instances. */
-import type { Db } from '../ports/index.ts';
-import { parseRemoteAttachments } from './attachments.ts';
+import type { Db, DbStatement } from '../ports/index.ts';
+import type { RemoteAttachment } from './attachments.ts';
 import {
   discoverInstances,
   domainBudgets,
@@ -85,13 +85,31 @@ async function upsertPoolActor(db: Db, actor: PoolActor): Promise<void> {
     .run();
 }
 
-/** Remote media stays a URL row; archives are stored as link-only documents. */
-function attachmentStatements(db: Db, postId: string, attachments: readonly Record<string, unknown>[]) {
-  const parsed = parseRemoteAttachments({ attachment: [...attachments] });
-  return parsed.map((attachment, index) =>
-    db
-      .prepare('INSERT INTO post_attachments (post_id, r2_key, kind, position) VALUES (?, ?, ?, ?)')
-      .bind(postId, attachment.url, attachment.kind, index + 1),
+/**
+ * Attachment rows for a discovered post. The guards keep a stale/racing post
+ * from gaining rows when its insert was ignored; the per-URL guard also makes
+ * repeated refreshes idempotent. URLs are only ever stored as links: no bytes
+ * are fetched and no remote code is executed.
+ */
+function attachmentStatements(
+  env: PoolEnv,
+  postId: string,
+  objectId: string,
+  attachments: readonly RemoteAttachment[],
+): DbStatement[] {
+  return attachments.map((attachment, index) =>
+    env.DB.prepare(`INSERT OR IGNORE INTO post_attachments (post_id, r2_key, kind, position)
+      SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM posts WHERE id = ? AND ap_object_id = ?)
+      AND NOT EXISTS (SELECT 1 FROM post_attachments WHERE post_id = ? AND r2_key = ?)`).bind(
+      postId,
+      attachment.url,
+      attachment.kind,
+      index + 1,
+      postId,
+      objectId,
+      postId,
+      attachment.url,
+    ),
   );
 }
 
@@ -142,12 +160,10 @@ async function storeDiscoveredStatus(
         CASE WHEN excluded.language = '' THEN ap_pool_language.language ELSE excluded.language END`)
       .bind(existing.id, normalized.metrics.language ?? '')
       .run();
+    // Backfill posts the pool stored before attachments were imported. The
+    // per-URL guard keeps repeated refreshes from duplicating media rows.
     if (normalized.attachments.length > 0) {
-      const refresh = [
-        env.DB.prepare('DELETE FROM post_attachments WHERE post_id = ?').bind(existing.id),
-        ...attachmentStatements(env.DB, existing.id, normalized.attachments),
-      ];
-      await env.DB.batch(refresh);
+      await env.DB.batch(attachmentStatements(env, existing.id, objectId, normalized.attachments));
     }
     return 'refreshed';
   }
@@ -196,13 +212,14 @@ async function storeDiscoveredStatus(
     normalized.post.id,
     objectId,
   );
-  const statements = [
+  // Attachment rows join the same atomic batch, so a post is never published
+  // with only part of its media (or with media whose post insert rolled back).
+  const [postWrite] = await env.DB.batch([
     insertPost,
     insertMetrics,
     insertLanguage,
-    ...attachmentStatements(env.DB, String(normalized.post.id), normalized.attachments),
-  ];
-  const [postWrite] = await env.DB.batch(statements);
+    ...attachmentStatements(env, String(normalized.post.id), objectId, normalized.attachments),
+  ]);
   // INSERT OR IGNORE may be a no-op; then this is not a new pool row and must
   // not be counted as an insertion.
   const changes = (postWrite as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0;

@@ -1,4 +1,5 @@
 import { freshnessBoost } from '../scoring.ts';
+import { parseRemoteAttachments, type RemoteAttachment } from './attachments.ts';
 import { audienceEntries, isPublicAddress } from './context.ts';
 import { remotePostText } from './text.ts';
 
@@ -13,8 +14,8 @@ export type PoolMetrics = {
 export type NormalizedApNote = {
   post: Record<string, unknown>;
   metrics: PoolMetrics;
-  /** Raw `attachment` entries; the caller persists them as remote URL rows. */
-  attachments: Record<string, unknown>[];
+  /** Parsed remote media URLs; the caller persists them as post_attachments rows. */
+  attachments: RemoteAttachment[];
 };
 
 const LANGUAGE_RE = /^[a-z]{2,3}(?:-[a-z]{2,4})?$/;
@@ -171,6 +172,9 @@ export function normalizeApNote(
   const favourites = safeCount(status.favourites_count ?? status.favourites);
   const reblogs = safeCount(status.reblogs_count ?? status.reblogs ?? status.announces);
   const language = selected.language ?? detectedLanguage(status.language) ?? languageFromScript(text);
+  // Mastodon REST exposes `media_attachments`; AP outbox Notes use `attachment`.
+  // Both must survive normalization or the pool stores attachment-less posts.
+  const attachments = parseRemoteAttachments(status);
   return {
     post: {
       id: randomPostId(),
@@ -191,7 +195,7 @@ export function normalizeApNote(
       score: computePoolScore({ favourites, reblogs, createdAt }),
       language,
     },
-    attachments: asRecords(status.attachment ?? status.media_attachments),
+    attachments,
   };
 }
 
