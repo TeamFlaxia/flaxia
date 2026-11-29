@@ -83,7 +83,7 @@ the flags a peer needs (`manuallyApprovesFollowers`, `discoverable`,
 | `Follow` | Both | The `Accept` is queued, not delivered inline |
 | `Accept` | Inbound | Marks a remote follow as accepted |
 | `Reject` | Inbound | Marks a remote follow as rejected |
-| `Like` | Both | Flaxia's "fresh" is the like |
+| `Like` | Both | Flaxia's "fresh" is the like; stamps are carried in `content`/`_misskey_reaction` |
 | `Announce` | Both | Flaxia's "reload" is the boost |
 | `Undo` | Both | Follow, Like, Announce and Block; the retracted target may also be named on the Undo's `to`/`cc` audience (as Flaxia's own Undo does) |
 | `Delete` | Both | Deletes a note or a remote actor; the object may be a bare string URL or an object with `id` (`Person`/`Tombstone`) |
@@ -94,6 +94,25 @@ the flags a peer needs (`manuallyApprovesFollowers`, `discoverable`,
 An activity is only ever applied for the actor that signed it. An `Undo` that
 refers to another actor is ignored, and only the author of a note may delete
 it.
+
+## Reactions
+
+A Like may carry a stamp: Misskey puts the reaction in `content` and
+`_misskey_reaction` (plus an `Emoji` tag for custom emoji), while Mastodon and
+other peers send a plain Like. Inbound reactions are validated before they are
+stored — only unicode emoji and `:shortcode:` / `:name@host:` forms are kept,
+HTML is stripped, and anything else falls back to `❤️`. One remote actor owns
+one reaction per post; a repeated Like replaces that reaction without moving
+the Fresh counters again. `Undo{Like}` retracts the embedded reaction when one
+is present; a bare Like URL clears every reaction owned by the signing actor.
+
+Outbound Likes and their Undo carry the same two fields. Fresh uses `❤️`, and
+generic emoji reactions on public/unlisted federated posts are sent as Likes
+with their own stamp. Mastodon ignores the extra fields. Flaxia does not send
+an `Emoji` tag with an icon URL for custom stamps, so a Misskey instance that
+does not already know the shortcode may render it as text rather than an
+image; inbound `:name@host:` reactions likewise only display as an image when
+a matching local custom stamp exists.
 
 ## Audience
 

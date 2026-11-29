@@ -89,20 +89,22 @@ function engagementObjectUrl(baseUrl: string, post: FederatedPost): string {
  * no remote inboxes was never federated and produces no delivery. Callers only
  * invoke this when a `freshs` row is inserted or deleted, so a repeat or an
  * unrelated read cannot re-deliver the activity. Restricted posts are never
- * liked publicly, even by a viewer who is allowed to read them.
+ * liked publicly, even by a viewer who is allowed to read them. `reaction`
+ * overrides the default heart when a generic emoji reaction is federated.
  */
 export function deliverFreshLike(
   c: PostsContext,
   post: FederatedPost,
   username: string,
   action: 'add' | 'remove',
+  reaction?: string,
 ): void {
   if (!isPublicVisibility(post.visibility)) return;
   const objectUrl = engagementObjectUrl(c.env.BASE_URL, post);
 
   if (post.actor_id) {
     const actorUrl = post.actor_id;
-    const like = buildLikeActivity(c.env.BASE_URL, username, objectUrl, nanoid());
+    const like = buildLikeActivity(c.env.BASE_URL, username, objectUrl, nanoid(), {}, reaction);
     const activity = action === 'add' ? like : buildUndoActivity(c.env.BASE_URL, username, like, nanoid());
     waitUntil(
       c,
@@ -117,7 +119,7 @@ export function deliverFreshLike(
   const visibility: Visibility = post.visibility === 'unlisted' ? 'unlisted' : 'public';
   const followersUrl = `${c.env.BASE_URL}/api/actors/${encodeURIComponent(post.username)}/followers`;
   const audience = audienceFor(visibility, { followersUrl });
-  const like = buildLikeActivity(c.env.BASE_URL, username, objectUrl, nanoid(), audience);
+  const like = buildLikeActivity(c.env.BASE_URL, username, objectUrl, nanoid(), audience, reaction);
   const activity = action === 'add' ? like : buildUndoActivity(c.env.BASE_URL, username, like, nanoid(), audience);
   const authorUserId = post.user_id;
   waitUntil(

@@ -8,6 +8,7 @@ import { register } from 'node:module';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { Hono } from 'hono';
 import type { Bindings, Variables } from '../functions/api/types.ts';
+import { buildLikeActivity, buildUndoActivity } from '../functions/lib/activitypub/activities.ts';
 import { PUBLIC_COLLECTION } from '../functions/lib/activitypub/context.ts';
 import type { User } from '../functions/lib/auth.ts';
 import { createTestDatabase, seedLocalUser, type TestDatabase } from './helpers/d1.ts';
@@ -34,6 +35,7 @@ const { engagement } = await import('../functions/api/routes/posts/engagement.ts
 
 const BASE = 'https://flaxia.app';
 const REMOTE = 'https://remote.example';
+const REMOTE_ALICE = `${REMOTE}/users/alice`;
 const REMOTE_BOB = `${REMOTE}/users/bob`;
 const REMOTE_CAROL = `${REMOTE}/users/carol`;
 const REMOTE_MALLORY = `${REMOTE}/users/mallory`;
@@ -192,6 +194,8 @@ describe('outbound Fresh reactions as ActivityPub Like', () => {
     const activity = message.activity;
     assert.ok(activity, 'the Like activity must be queued');
     assert.equal(activity.type, 'Like');
+    assert.equal(activity.content, '❤️', 'Mastodon ignores content; Misskey renders the heart');
+    assert.equal(activity._misskey_reaction, '❤️');
     assert.equal(activity.actor, `${BASE}/api/actors/${VIEWER.username}`);
     assert.equal(activity.object, `${BASE}/api/notes/federated-post`);
     assert.ok((activity.to as string[]).includes(PUBLIC_COLLECTION));
@@ -223,6 +227,8 @@ describe('outbound Fresh reactions as ActivityPub Like', () => {
     assert.equal(undone.type, 'Like');
     assert.equal(undone.object, `${BASE}/api/notes/federated-post`);
     assert.equal(undone.actor, `${BASE}/api/actors/${VIEWER.username}`);
+    assert.equal(undone.content, '❤️', 'the retracted Like keeps its reaction for Misskey');
+    assert.equal(undone._misskey_reaction, '❤️');
   });
 
   it('does not re-deliver on a repeated add or on unrelated reads', async () => {
@@ -298,5 +304,92 @@ describe('outbound Fresh reactions as ActivityPub Like', () => {
     assert.equal(queue.length, 2);
     assert.deepEqual(queue.map((message) => message.inboxUrl).sort(), [`${REMOTE_BOB}/inbox`, `${REMOTE_CAROL}/inbox`]);
     assert.ok(queue.every((message) => message.activity?.type === 'Like'));
+  });
+
+  it('builds a Like whose reaction is visible to Misskey and ignored by Mastodon', () => {
+    const object = `${REMOTE}/notes/1`;
+    const like = buildLikeActivity(BASE, VIEWER.username, object, 'stamp', {}, '👍');
+    assert.equal(like.type, 'Like');
+    assert.equal(like.object, object);
+    assert.equal(like.content, '👍');
+    assert.equal(like._misskey_reaction, '👍');
+
+    const custom = buildLikeActivity(BASE, VIEWER.username, object, 'custom', {}, ':blobcat:');
+    assert.equal(custom.content, ':blobcat:');
+    assert.equal(custom._misskey_reaction, ':blobcat:');
+
+    const undo = buildUndoActivity(BASE, VIEWER.username, custom, 'undo');
+    assert.equal(undo.type, 'Undo');
+    const embedded = undo.object as Record<string, unknown>;
+    assert.equal(embedded.content, ':blobcat:', 'Undo embeds the original reaction');
+    assert.equal(embedded._misskey_reaction, ':blobcat:');
+
+    const defaultLike = buildLikeActivity(BASE, VIEWER.username, object, 'default');
+    assert.equal(defaultLike.content, '❤️');
+  });
+
+  it('federates a generic emoji reaction on a remote post as a Like with that stamp', async () => {
+    await db
+      .prepare(
+        `INSERT INTO posts (id, user_id, username, text, status, visibility, actor_id, ap_object_id, created_at)
+         VALUES ('remote-reaction-post', '', 'alice', 'remote note', 'published', 'public', ?, ?, ?)`,
+      )
+      .bind(REMOTE_ALICE, `${REMOTE}/notes/remote-reaction-post`, NOW)
+      .run();
+    await db
+      .prepare('INSERT INTO ap_actors (actor_url, inbox_url, preferred_username, domain) VALUES (?, ?, ?, ?)')
+      .bind(REMOTE_ALICE, `${REMOTE_ALICE}/inbox`, 'alice', 'remote.example')
+      .run();
+
+    const added = await request(app, '/posts/remote-reaction-post/reactions', api, { emoji: '🔥' });
+    assert.equal(added.status, 200);
+    assert.equal(added.data.reacted, true);
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].inboxUrl, `${REMOTE_ALICE}/inbox`);
+    assert.equal(queue[0].activity?.type, 'Like');
+    assert.equal(queue[0].activity?.object, `${REMOTE}/notes/remote-reaction-post`);
+    assert.equal(queue[0].activity?.content, '🔥');
+    assert.equal(queue[0].activity?._misskey_reaction, '🔥');
+
+    queue.length = 0;
+    const removed = await request(app, '/posts/remote-reaction-post/reactions', api, { emoji: '🔥' });
+    assert.equal(removed.status, 200);
+    assert.equal(removed.data.reacted, false);
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].activity?.type, 'Undo');
+    const undone = queue[0].activity?.object as Record<string, unknown>;
+    assert.equal(undone.type, 'Like');
+    assert.equal(undone.content, '🔥');
+    assert.equal(undone._misskey_reaction, '🔥');
+  });
+
+  it('federates a generic emoji reaction on a local post to the author’s followers', async () => {
+    await addFollower(db, {
+      id: 'follower-carol',
+      actorUrl: REMOTE_CAROL,
+      inboxUrl: `${REMOTE_CAROL}/inbox`,
+    });
+
+    const added = await request(app, '/posts/federated-post/reactions', api, { emoji: ':blobcat:' });
+    assert.equal(added.status, 200);
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].inboxUrl, `${REMOTE_CAROL}/inbox`);
+    assert.equal(queue[0].activity?.content, ':blobcat:');
+    assert.equal(queue[0].activity?._misskey_reaction, ':blobcat:');
+    assert.ok(
+      ((queue[0].activity?.cc as string[] | undefined) ?? []).includes(
+        `${BASE}/api/actors/${AUTHOR.username}/followers`,
+      ),
+    );
+  });
+
+  it('does not federate the heart or reactions on posts with no remote audience', async () => {
+    const heart = await request(app, '/posts/federated-post/reactions', api, { emoji: '❤️' });
+    assert.equal(heart.status, 200, 'the heart stays local so Fresh owns that Like');
+    assert.equal(queue.length, 0);
+
+    const localOnly = await request(app, '/posts/local-only-post/reactions', api, { emoji: '🔥' });
+    assert.equal(localOnly.status, 200);
+    assert.equal(queue.length, 0);
   });
 });

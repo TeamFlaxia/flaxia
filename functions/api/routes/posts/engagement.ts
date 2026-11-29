@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
 import { enrichPostsWithRemoteAuthors } from '../../../lib/activitypub/authors';
+import { normalizeReactionEmoji, REMOTE_LIKE_EMOJI } from '../../../lib/activitypub/reactions.ts';
 import { enrichPostsWithAttachments } from '../../../lib/attachments';
 import { sendPushToAll, waitUntil } from '../../../lib/notify';
 import { clampLimit } from '../../../lib/pagination';
@@ -193,9 +194,19 @@ engagement.post('/posts/:id/reactions', requireAuth, async (c) => {
     }
 
     const v = visibilityFilter(userId);
-    const post = (await c.env.DB.prepare(`SELECT p.id FROM posts p WHERE p.id = ? AND p.status = 'published' ${v.sql}`)
+    const post = (await c.env.DB.prepare(
+      `SELECT p.id, p.user_id, p.actor_id, p.username, p.ap_object_id, p.visibility
+       FROM posts p WHERE p.id = ? AND p.status = 'published' ${v.sql}`,
+    )
       .bind(postId, ...v.params)
-      .first()) as { id: string } | null;
+      .first()) as {
+      id: string;
+      user_id: string;
+      actor_id: string | null;
+      username: string;
+      ap_object_id: string | null;
+      visibility: string | null;
+    } | null;
 
     if (!post) {
       return c.json({ error: 'Post not found' }, 404);
@@ -213,6 +224,15 @@ engagement.post('/posts/:id/reactions', requireAuth, async (c) => {
       await c.env.DB.prepare('INSERT INTO reactions (post_id, user_id, emoji) VALUES (?, ?, ?)')
         .bind(postId, userId, cleanEmoji)
         .run();
+    }
+
+    // A generic emoji stamp is federated as a Like carrying that reaction, so
+    // Misskey can show it. The heart is left to the Fresh flow to avoid two
+    // competing Likes, and arbitrary text is never sent as a reaction.
+    const currentUser = c.get('user');
+    const reactionEmoji = normalizeReactionEmoji(cleanEmoji);
+    if (currentUser && reactionEmoji && reactionEmoji !== REMOTE_LIKE_EMOJI) {
+      deliverFreshLike(c, post, currentUser.username, existing ? 'remove' : 'add', reactionEmoji);
     }
 
     const postRow = { id: postId } as PostRow;

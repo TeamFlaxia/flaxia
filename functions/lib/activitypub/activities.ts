@@ -1,5 +1,6 @@
 import { actorUrl } from './actor.ts';
 import { activityContext, audienceEntries, PUBLIC_COLLECTION } from './context.ts';
+import { normalizeReactionEmoji, REMOTE_LIKE_EMOJI } from './reactions.ts';
 
 /**
  * Builders for the activities Flaxia sends.
@@ -79,20 +80,30 @@ export function buildRejectActivity(
   };
 }
 
-/** Like an object (a post of another instance). */
+/**
+ * Like an object (a post of another instance).
+ *
+ * `content` and `_misskey_reaction` carry the stamp for Misskey, which renders
+ * a Like as the given reaction. Mastodon ignores both unknown fields and sees
+ * an ordinary Like. The default heart keeps the existing Fresh behaviour.
+ */
 export function buildLikeActivity(
   baseUrl: string,
   username: string,
   objectUrl: string,
   unique: string,
   audience: ActivityAudience = {},
+  reaction?: string,
 ): Record<string, unknown> {
+  const emoji = normalizeReactionEmoji(reaction) ?? REMOTE_LIKE_EMOJI;
   return {
     '@context': activityContext(),
     id: activityId(baseUrl, 'Like', unique),
     type: 'Like',
     actor: actorOf(baseUrl, username),
     object: objectUrl,
+    content: emoji,
+    _misskey_reaction: emoji,
     // A Like of a remote note is addressed to that note. A Like of a local
     // post follows the post's audience instead, so peers can place it in the
     // same timeline as the original Create.

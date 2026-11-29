@@ -7,7 +7,10 @@ import { type FederationEnv, normalizeActorSummary, resolveRemoteActor } from '.
 import { actorSignOptions } from './keys.ts';
 import { handleMove } from './move.ts';
 import { type Visibility } from './note.ts';
+import { readLikeReaction, removeRemoteReaction, syncRemoteReaction } from './reactions.ts';
 import { remotePostText } from './text.ts';
+
+export { REMOTE_LIKE_EMOJI } from './reactions.ts';
 
 /**
  * Processing of the activities this instance receives.
@@ -30,16 +33,6 @@ export interface IncomingActivity {
   /** Local account the activity was addressed to. */
   username: string;
 }
-
-/**
- * Emoji used to expose an inbound ActivityPub Like as a Flaxia reaction.
- *
- * Remote actors have no local user id, so the signed actor URL is stored in
- * the `reactions.user_id` column (that table has no local-user foreign key).
- * `INSERT OR IGNORE` on its primary key makes a replayed Like idempotent even
- * when a peer re-sends it under a new activity id.
- */
-export const REMOTE_LIKE_EMOJI = '❤️';
 
 function objectOf(activity: Record<string, unknown>): Record<string, unknown> | null {
   const object = activity.object;
@@ -732,7 +725,13 @@ async function handleLike(
   `)
     .bind(randomId(), postId, actorId)
     .run();
-  if ((inserted.meta?.changes ?? 0) === 0) {
+  const isNew = (inserted.meta?.changes ?? 0) > 0;
+
+  // Reconcile the actor's single reaction even on a replay: Misskey changes a
+  // stamp by sending another Like with a different emoji. Counters and the
+  // notification still follow the unique like row, so this never double counts.
+  await syncRemoteReaction(env.DB, postId, actorId, readLikeReaction(activity).emoji);
+  if (!isNew) {
     console.log('Like already exists:', postId, actorId);
     return;
   }
@@ -746,16 +745,6 @@ async function handleLike(
   )
     .bind(postId)
     .run();
-
-  // Show the remote Like in Flaxia's reaction chips too. The signed actor URL
-  // is the identity of the row, so a local user who picks the same emoji keeps
-  // an independent reaction and an Undo only retracts this remote one.
-  const reaction = await env.DB.prepare('INSERT OR IGNORE INTO reactions (post_id, user_id, emoji) VALUES (?, ?, ?)')
-    .bind(postId, actorId, REMOTE_LIKE_EMOJI)
-    .run();
-  if ((reaction.meta?.changes ?? 0) === 0) {
-    console.log('Remote Like reaction already exists:', postId, actorId);
-  }
 
   if (post.user_id) {
     try {
@@ -887,15 +876,15 @@ async function handleUndo(
           )
             .bind(postId)
             .run();
-          // Only the reaction of the verified actor is retracted; a local
-          // reaction with the same emoji must survive the Undo.
-          await env.DB.prepare('DELETE FROM reactions WHERE post_id = ? AND user_id = ? AND emoji = ?')
-            .bind(postId, actorId, REMOTE_LIKE_EMOJI)
-            .run();
           await env.DB.prepare("DELETE FROM notifications WHERE post_id = ? AND actor_id = ? AND type = 'ap_like'")
             .bind(postId, actorId)
             .run();
         }
+        // A bare Undo names no reaction: retract every row of the verified
+        // actor so a Misskey custom emoji cannot be left behind. Local users
+        // own their rows and are never affected.
+        const reaction = readLikeReaction(object);
+        await removeRemoteReaction(env.DB, postId, actorId, reaction.explicit ? reaction.emoji : null);
         console.log('Like removed:', postId, actorId);
       }
       break;

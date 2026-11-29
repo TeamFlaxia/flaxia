@@ -20,6 +20,43 @@ function undoLikeActivity(activityId: string, like: Record<string, unknown>, act
   return { id: activityId, type: 'Undo', actor, object: like };
 }
 
+/** Misskey renders a stamp as a Like with the reaction in both fields. */
+function misskeyLikeActivity(
+  activityId: string,
+  postId: string,
+  reaction: string,
+  options: { omitFields?: boolean; tag?: boolean } = {},
+): Record<string, unknown> {
+  const like: Record<string, unknown> = {
+    id: activityId,
+    type: 'Like',
+    actor: ACTOR,
+    object: `${BASE}/api/notes/${postId}`,
+  };
+  if (!options.omitFields) {
+    like.content = reaction;
+    like._misskey_reaction = reaction;
+  }
+  if (options.tag) {
+    like.tag = [
+      {
+        type: 'Emoji',
+        name: reaction,
+        icon: { type: 'Image', url: `${REMOTE}/emoji.png` },
+      },
+    ];
+  }
+  return like;
+}
+
+async function reactionEmojis(db: TestDatabase, postId: string): Promise<string[]> {
+  const rows = await db
+    .prepare('SELECT emoji FROM reactions WHERE post_id = ? ORDER BY emoji')
+    .bind(postId)
+    .all<{ emoji: string }>();
+  return (rows.results ?? []).map((row) => row.emoji);
+}
+
 async function publishPost(db: TestDatabase, postId: string): Promise<void> {
   await db
     .prepare(
@@ -185,5 +222,173 @@ describe('ActivityPub Like reactions on local posts', () => {
 
     assert.equal(await reactionCount(db, 'reaction-blocked'), 0);
     assert.deepEqual(await engagement(db, 'reaction-blocked'), { fresh_count: 0, engagement_hotness: 1 });
+  });
+
+  it('stores a Misskey unicode stamp instead of the default heart', async () => {
+    await publishPost(db, 'reaction-unicode');
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: misskeyLikeActivity(`${REMOTE}/activities/like-unicode`, 'reaction-unicode', '👍'),
+    });
+
+    assert.deepEqual(await reactionEmojis(db, 'reaction-unicode'), ['👍']);
+    assert.deepEqual(await engagement(db, 'reaction-unicode'), { fresh_count: 1, engagement_hotness: 3 });
+  });
+
+  it('reads a stamp from HTML-wrapped Like content', async () => {
+    await publishPost(db, 'reaction-html');
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: {
+        id: `${REMOTE}/activities/like-html`,
+        type: 'Like',
+        actor: ACTOR,
+        object: `${BASE}/api/notes/reaction-html`,
+        content: '<p>🎉</p>',
+      },
+    });
+
+    assert.deepEqual(await reactionEmojis(db, 'reaction-html'), ['🎉']);
+  });
+
+  it('stores a Misskey custom emoji shortcode from the Like and its Emoji tag', async () => {
+    await publishPost(db, 'reaction-custom');
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: misskeyLikeActivity(`${REMOTE}/activities/like-custom`, 'reaction-custom', ':blobcat:', {
+        tag: true,
+      }),
+    });
+
+    assert.deepEqual(await reactionEmojis(db, 'reaction-custom'), [':blobcat:']);
+  });
+
+  it('reads a remote shortcode from the Emoji tag when only a tag is present', async () => {
+    await publishPost(db, 'reaction-tag-only');
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: misskeyLikeActivity(
+        `${REMOTE}/activities/like-tag-only`,
+        'reaction-tag-only',
+        ':neko@remote.example:',
+        {
+          omitFields: true,
+          tag: true,
+        },
+      ),
+    });
+
+    assert.deepEqual(await reactionEmojis(db, 'reaction-tag-only'), [':neko@remote.example:']);
+  });
+
+  it('falls back to the heart for plain Mastodon Likes and unsafe reactions', async () => {
+    await publishPost(db, 'reaction-plain');
+    await publishPost(db, 'reaction-unsafe');
+    await publishPost(db, 'reaction-long');
+
+    // Mastodon sends no reaction field at all.
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: likeActivity(`${REMOTE}/activities/like-plain`, 'reaction-plain'),
+    });
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: misskeyLikeActivity(
+        `${REMOTE}/activities/like-unsafe`,
+        'reaction-unsafe',
+        '<script>alert(1)</script><img src=x onerror=alert(1)>',
+      ),
+    });
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: misskeyLikeActivity(`${REMOTE}/activities/like-long`, 'reaction-long', '👍'.repeat(40)),
+    });
+
+    assert.deepEqual(await reactionEmojis(db, 'reaction-plain'), [REMOTE_LIKE_EMOJI]);
+    assert.deepEqual(await reactionEmojis(db, 'reaction-unsafe'), [REMOTE_LIKE_EMOJI]);
+    assert.deepEqual(await reactionEmojis(db, 'reaction-long'), [REMOTE_LIKE_EMOJI]);
+  });
+
+  it('updates an existing reaction when a duplicate Like changes the emoji', async () => {
+    await publishPost(db, 'reaction-changed');
+    const object = `${BASE}/api/notes/reaction-changed`;
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: misskeyLikeActivity(`${REMOTE}/activities/like-changed-1`, 'reaction-changed', '👍'),
+    });
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: { ...misskeyLikeActivity(`${REMOTE}/activities/like-changed-2`, 'reaction-changed', '🔥'), object },
+    });
+
+    assert.deepEqual(await reactionEmojis(db, 'reaction-changed'), ['🔥'], 'the stamp is replaced, not duplicated');
+    const likes = await db
+      .prepare('SELECT COUNT(*) AS n FROM likes WHERE post_id = ? AND actor_id = ?')
+      .bind('reaction-changed', ACTOR)
+      .first<{ n: number }>();
+    assert.equal(likes?.n, 1);
+    assert.deepEqual(await engagement(db, 'reaction-changed'), { fresh_count: 1, engagement_hotness: 3 });
+  });
+
+  it('Undo of an embedded custom reaction keeps a local reaction with the same emoji', async () => {
+    await publishPost(db, 'reaction-undo-custom');
+    await db
+      .prepare('INSERT INTO reactions (post_id, user_id, emoji) VALUES (?, ?, ?)')
+      .bind('reaction-undo-custom', 'local-1', ':blobcat:')
+      .run();
+    const like = misskeyLikeActivity(`${REMOTE}/activities/like-undo-custom`, 'reaction-undo-custom', ':blobcat:', {
+      tag: true,
+    });
+    await handleIncomingActivity(envFor(db), { actorId: ACTOR, username: 'alice', activity: like });
+    assert.deepEqual(await reactionEmojis(db, 'reaction-undo-custom'), [':blobcat:', ':blobcat:']);
+
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: undoLikeActivity(`${REMOTE}/activities/undo-like-undo-custom`, like),
+    });
+
+    assert.deepEqual(
+      await reactionEmojis(db, 'reaction-undo-custom'),
+      [':blobcat:'],
+      'only the verified actor’s custom reaction is retracted',
+    );
+    const remaining = await db
+      .prepare('SELECT user_id FROM reactions WHERE post_id = ?')
+      .bind('reaction-undo-custom')
+      .first<{ user_id: string }>();
+    assert.equal(remaining?.user_id, 'local-1');
+    assert.deepEqual(await engagement(db, 'reaction-undo-custom'), { fresh_count: 0, engagement_hotness: 1 });
+  });
+
+  it('Undo naming only the Like URL clears a leftover custom reaction', async () => {
+    await publishPost(db, 'reaction-undo-bare');
+    const like = misskeyLikeActivity(`${REMOTE}/activities/like-undo-bare`, 'reaction-undo-bare', ':blobcat:', {
+      tag: true,
+    });
+    await handleIncomingActivity(envFor(db), { actorId: ACTOR, username: 'alice', activity: like });
+    assert.deepEqual(await reactionEmojis(db, 'reaction-undo-bare'), [':blobcat:']);
+
+    await handleIncomingActivity(envFor(db), {
+      actorId: ACTOR,
+      username: 'alice',
+      activity: undoLikeActivity(`${REMOTE}/activities/undo-bare`, {
+        type: 'Like',
+        actor: ACTOR,
+        object: `${BASE}/api/notes/reaction-undo-bare`,
+      }),
+    });
+
+    assert.deepEqual(await reactionEmojis(db, 'reaction-undo-bare'), []);
+    assert.deepEqual(await engagement(db, 'reaction-undo-bare'), { fresh_count: 0, engagement_hotness: 1 });
   });
 });
