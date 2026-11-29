@@ -3,7 +3,8 @@
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 import { onMount } from 'svelte';
 import type { AdminAnalytics, GameRanking } from '../../../shared/types/admin-analytics.ts';
-import type { ForceFederationScanResponse } from '../../../shared/types/admin-federation.ts';
+import type { ClearFederationResponse, ForceFederationScanResponse } from '../../../shared/types/admin-federation.ts';
+import { clearFederation } from '../admin/federation-clear.ts';
 import { forceFederationScan } from '../admin/federation-scan.ts';
 import { t } from '../i18n.ts';
 
@@ -16,6 +17,9 @@ let requestId = 0;
 let scanBusy = $state(false);
 let scanResult = $state<ForceFederationScanResponse | null>(null);
 let scanError = $state('');
+let clearBusy = $state(false);
+let clearResult = $state<ClearFederationResponse | null>(null);
+let clearError = $state('');
 
 function metrics(analytics: AdminAnalytics): Array<[string, number]> {
   return [
@@ -86,6 +90,26 @@ async function runScan(): Promise<void> {
   }
 }
 
+async function runClear(): Promise<void> {
+  if (clearBusy || !confirm(t('admin_federation.clear_confirm'))) return;
+  clearBusy = true;
+  clearError = '';
+  try {
+    const result = await clearFederation();
+    if (result.ok) {
+      clearResult = result.data;
+    } else {
+      clearResult = null;
+      clearError = result.error;
+    }
+  } catch {
+    clearResult = null;
+    clearError = t('admin_federation.clear_error');
+  } finally {
+    clearBusy = false;
+  }
+}
+
 onMount(() => {
   void load();
 });
@@ -109,12 +133,45 @@ onMount(() => {
   <section class="federation-scan">
     <h3>{t('admin_federation.title')}</h3>
     <p class="analytics-description">{t('admin_federation.description')}</p>
-    <button type="button" class="federation-scan-button" disabled={scanBusy} onclick={() => void runScan()}>
-      {scanBusy ? t('common.loading') : t('admin_federation.button')}
-    </button>
+    <div class="federation-actions">
+      <button type="button" class="federation-scan-button" disabled={scanBusy || clearBusy} onclick={() => void runScan()}>
+        {scanBusy ? t('common.loading') : t('admin_federation.button')}
+      </button>
+      <button
+        type="button"
+        class="federation-clear-button"
+        disabled={scanBusy || clearBusy}
+        onclick={() => void runClear()}
+      >
+        {clearBusy ? t('common.loading') : t('admin_federation.clear_button')}
+      </button>
+    </div>
     <div aria-live="polite">
       {#if scanError}
         <p class="federation-error">{scanError}</p>
+      {/if}
+      {#if clearError}
+        <p class="federation-error">{clearError}</p>
+      {/if}
+      {#if clearResult}
+        <p>
+          {t('admin_federation.clear_result', {
+            posts: clearResult.postsRemoved,
+            metrics: clearResult.metricsRemoved,
+            languages: clearResult.languageRemoved,
+            attachments: clearResult.attachmentsRemoved,
+            detached: clearResult.referencesDetached,
+            locks: clearResult.locksRemoved,
+          })}
+        </p>
+        <p class="analytics-description">
+          {clearResult.feedBehavior === 'chronological-fallback'
+            ? t('admin_federation.clear_fallback', { kept: clearResult.remotePostsKept })
+            : t('admin_federation.clear_empty')}
+        </p>
+        {#if clearResult.poolPostsRemaining > 0}
+          <p class="federation-error">{t('admin_federation.clear_remaining', { n: clearResult.poolPostsRemaining })}</p>
+        {/if}
       {/if}
       {#if scanResult}
         <p>
@@ -275,8 +332,16 @@ onMount(() => {
     margin: 0 0 8px;
   }
 
-  .federation-scan-button {
+  .federation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin: 8px 0;
+  }
+
+  .federation-scan-button,
+  .federation-clear-button {
+    margin: 0;
   }
 
   .federation-error {

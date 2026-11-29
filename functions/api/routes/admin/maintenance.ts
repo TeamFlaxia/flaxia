@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { stripPostColors } from '../../../../shared/post-colors.ts';
+import { clearFederatedTimeline } from '../../../lib/activitypub/clear-federated-timeline.ts';
 import { runForcedFederationScan } from '../../../lib/activitypub/forced-scan.ts';
 import { postTextSha } from '../../../lib/ai-index.ts';
 import { drainPendingEmbeds, enqueuePendingEmbed, ensureNsfwScansTable, submitDetectNsfw } from '../../../lib/crowd';
@@ -201,6 +202,23 @@ maintenance.post('/federation/force-scan', requireAuth, requireAdmin, async (c) 
   } catch (error: unknown) {
     console.error('Forced federation scan failed:', error);
     return c.json({ error: 'Failed to run federation scan' }, 500);
+  }
+});
+
+// POST /api/admin/federation/clear — wipe the popularity pool so a forced
+// scan can rebuild the federated timeline from scratch. Inbox-delivered
+// remote posts and all local content are preserved; the response documents
+// the resulting feed behavior. Admin-only; at most 500 posts per call.
+maintenance.post('/federation/clear', requireAuth, requireAdmin, async (c) => {
+  c.header('Cache-Control', 'private, no-store');
+  try {
+    if (!c.env.DB) {
+      return c.json({ error: 'Database not available' }, 500);
+    }
+    return c.json(await clearFederatedTimeline(c.env.DB));
+  } catch (error: unknown) {
+    console.error('Federated timeline clear failed:', error);
+    return c.json({ error: 'Failed to clear federated timeline' }, 500);
   }
 });
 

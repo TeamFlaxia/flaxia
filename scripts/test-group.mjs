@@ -263,6 +263,7 @@ const groups = {
     'settings/vault-unlock-state',
     'admin-analytics',
     'admin-federation-scan',
+    'admin-federation-clear',
     'admin-nsfw',
     'android-origin',
     'android-version-code',
