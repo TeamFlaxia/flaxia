@@ -66,6 +66,30 @@ deploy. There is no unpkg asset proxy — only `/api/crowd/webhook` and
 `/api/crowd/scan-file` remain as Crowd routes. CSP still allows `unpkg.com` for
 Ruffle (the third-party Flash player) and nothing of ours.
 
+### Browser node orchestrator URL
+
+The bundle is same-origin, but the node it runs can register/signal with any
+Crowd orchestrator. Set the **build-time** variable
+`VITE_CROWD_ORCHESTRATOR_URL` (see `.env.example`):
+
+```bash
+VITE_CROWD_ORCHESTRATOR_URL=https://crowd.example.com npm run build
+```
+
+It is baked into the bundle by `vite.config.ts` and passed to
+`initFlaxiaNode({ orchestratorUrl })`. With no value (the default), nodes use
+`https://crowd.flaxia.app`. The value must be HTTPS, carry no userinfo, query or
+hash, and use only port 443; any other value is rejected with a console warning
+and the public default is used. A path prefix is kept, while a trailing
+`/crowd` is dropped because the node appends `/crowd/*` routes itself.
+
+On GitHub Actions, set the repository **Variable** (not Secret)
+`VITE_CROWD_ORCHESTRATOR_URL`; `deploy.yml` passes it to the build step. An
+unset/empty variable keeps the default. Changing it requires a rebuild and
+redeploy — it is not read at runtime. This affects only the visitor-side node;
+the server-side task submission URL is the separate Wrangler var
+`CROWD_ORCHESTRATOR_URL` in `wrangler.toml`.
+
 ## Flaxia Mail (`docs/mail.md`)
 
 **Mail は独立デプロイ。** Worker・D1・R2・queue は `TeamFlaxia/flaxia-mail` リポジトリが

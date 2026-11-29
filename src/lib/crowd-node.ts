@@ -1,10 +1,15 @@
 import { CROWD_NODE_VERSION } from '../../shared/crowd-node.ts';
+import {
+  configuredCrowdOrchestratorUrl,
+  DEFAULT_CROWD_ORCHESTRATOR_URL,
+  resolveCrowdOrchestratorUrl,
+} from './crowd-orchestrator-url.ts';
 import { API_ORIGIN, isTauriNativePlatform } from './native-api.ts';
 
 export { CROWD_NODE_VERSION };
 
-// Shared by the SPA, native build preparation, and Pages Functions.
-export const CROWD_ORCHESTRATOR_URL = 'https://crowd.flaxia.app';
+/** Safe default used when no build-time override is configured. */
+export const CROWD_ORCHESTRATOR_URL = DEFAULT_CROWD_ORCHESTRATOR_URL;
 
 export const CROWD_SITE_ID = 'flaxia';
 
@@ -215,7 +220,8 @@ export function canRunFlaxiaNode(): boolean {
 
 function buildNodeConfig(onConsentRequired?: (controls: CrowdConsentControls) => void): CrowdNodeConfig {
   return {
-    orchestratorUrl: CROWD_ORCHESTRATOR_URL,
+    // Build-time VITE_CROWD_ORCHESTRATOR_URL, validated with a fail-closed default.
+    orchestratorUrl: resolveCrowdOrchestratorUrl(configuredCrowdOrchestratorUrl()),
     siteId: CROWD_SITE_ID,
     consent: {
       brandName: 'Flaxia',

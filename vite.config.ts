@@ -9,6 +9,7 @@ import { defineConfig } from 'vite';
 import { appHtmlInlineScriptHashes } from './scripts/app-html-hashes.mjs';
 import { CROWD_NODE_VERSION } from './shared/crowd-node.ts';
 import { ADSENSE_INLINE_BOOTSTRAP } from './src/lib/adsense-bootstrap.ts';
+import { DEFAULT_CROWD_ORCHESTRATOR_URL } from './src/lib/crowd-orchestrator-url.ts';
 import { FLASH_PLAYER_BOOTSTRAP } from './src/lib/flash-player-document.ts';
 import { pdfViewerAssetBody, pdfViewerAssetHeaders } from './src/lib/pdf-viewer-page';
 import { docsManifestPlugin } from './vite-docs-manifest';
@@ -66,6 +67,10 @@ export default defineConfig({
   },
   define: {
     'import.meta.env.VITE_SANDBOX_ORIGIN': JSON.stringify(process.env.SANDBOX_ORIGIN || 'https://sandbox.flaxia.app'),
+    // Browser Crowd node orchestrator (build-time; validated again in the app).
+    'import.meta.env.VITE_CROWD_ORCHESTRATOR_URL': JSON.stringify(
+      process.env.VITE_CROWD_ORCHESTRATOR_URL || DEFAULT_CROWD_ORCHESTRATOR_URL,
+    ),
     'import.meta.env.VITE_CONTENT_ORIGIN': JSON.stringify(process.env.CONTENT_ORIGIN || ''),
     'import.meta.env.VITE_CLOUDFLARE_ACCOUNT_ID': JSON.stringify(process.env.CLOUDFLARE_ACCOUNT_ID || ''),
     'import.meta.env.VITE_CF_TEAM_DOMAIN': JSON.stringify(

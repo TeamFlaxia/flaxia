@@ -43,6 +43,9 @@ jobs:
       - run: npm run build
         env:
           SANDBOX_ORIGIN: https://sandbox.flaxia.app
+          # Optional repo Variable; empty keeps the browser Crowd node on
+          # https://crowd.flaxia.app. Build-time only, never a secret.
+          VITE_CROWD_ORCHESTRATOR_URL: ${{ vars.VITE_CROWD_ORCHESTRATOR_URL || '' }}
       - name: Reconcile pre-existing D1 schema changes
         # A migration can be present in the remote schema without being recorded
         # in d1_migrations (for example after a manual hotfix). Wrangler would
