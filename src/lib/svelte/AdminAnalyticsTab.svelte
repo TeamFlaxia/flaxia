@@ -3,6 +3,8 @@
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 import { onMount } from 'svelte';
 import type { AdminAnalytics, GameRanking } from '../../../shared/types/admin-analytics.ts';
+import type { ForceFederationScanResponse } from '../../../shared/types/admin-federation.ts';
+import { forceFederationScan } from '../admin/federation-scan.ts';
 import { t } from '../i18n.ts';
 
 let period = $state('30');
@@ -11,6 +13,9 @@ let loading = $state(true);
 let denied = $state(false);
 let error = $state(false);
 let requestId = 0;
+let scanBusy = $state(false);
+let scanResult = $state<ForceFederationScanResponse | null>(null);
+let scanError = $state('');
 
 function metrics(analytics: AdminAnalytics): Array<[string, number]> {
   return [
@@ -61,6 +66,26 @@ async function load(): Promise<void> {
   }
 }
 
+async function runScan(): Promise<void> {
+  if (scanBusy) return;
+  scanBusy = true;
+  scanError = '';
+  try {
+    const result = await forceFederationScan();
+    if (result.ok) {
+      scanResult = result.data;
+    } else {
+      scanResult = null;
+      scanError = result.status === 409 ? t('admin_federation.busy') : result.error;
+    }
+  } catch {
+    scanResult = null;
+    scanError = t('admin_federation.error');
+  } finally {
+    scanBusy = false;
+  }
+}
+
 onMount(() => {
   void load();
 });
@@ -80,6 +105,44 @@ onMount(() => {
   <button type="button" class="analytics-refresh" disabled={loading} onclick={() => void load()}>
     {t('admin_analytics.refresh')}
   </button>
+
+  <section class="federation-scan">
+    <h3>{t('admin_federation.title')}</h3>
+    <p class="analytics-description">{t('admin_federation.description')}</p>
+    <button type="button" class="federation-scan-button" disabled={scanBusy} onclick={() => void runScan()}>
+      {scanBusy ? t('common.loading') : t('admin_federation.button')}
+    </button>
+    <div aria-live="polite">
+      {#if scanError}
+        <p class="federation-error">{scanError}</p>
+      {/if}
+      {#if scanResult}
+        <p>
+          {t('admin_federation.ranking', {
+            nodes: scanResult.ranking.nodes,
+            edges: scanResult.ranking.edges,
+          })}
+        </p>
+        <p>
+          {t('admin_federation.discovery', {
+            instances: scanResult.discovery.instances,
+            fetched: scanResult.discovery.fetched,
+            stored: scanResult.discovery.stored,
+            inserted: scanResult.discovery.inserted,
+            refreshed: scanResult.discovery.refreshed,
+            errors: scanResult.discovery.errors,
+          })}
+        </p>
+        {#if scanResult.topActors.length > 0}
+          <ul class="federation-actors">
+            {#each scanResult.topActors as actor (actor.actorId)}
+              <li>{actor.domain ?? '—'} · {actor.actorId} · {actor.rank.toFixed(6)}</li>
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+    </div>
+  </section>
 
   <div aria-live="polite">
     {#if loading}
@@ -198,6 +261,33 @@ onMount(() => {
 
   .analytics-refresh {
     margin-left: 12px;
+  }
+
+  .federation-scan {
+    border: 1px solid #334155;
+    border-radius: 8px;
+    margin: 20px 0;
+    padding: 12px;
+  }
+
+  .federation-scan h3 {
+    font-size: 16px;
+    margin: 0 0 8px;
+  }
+
+  .federation-scan-button {
+    margin: 8px 0;
+  }
+
+  .federation-error {
+    color: #f87171;
+  }
+
+  .federation-actors {
+    color: #94a3b8;
+    font-size: 13px;
+    margin: 8px 0;
+    padding-left: 20px;
   }
 
   .analytics-cards {

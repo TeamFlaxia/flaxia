@@ -29,7 +29,7 @@ export const ONDEMAND_OPTIONS: DiscoveryOptions = {
 type Runner = (env: Bindings, options: DiscoveryOptions) => Promise<PoolResult>;
 type Delegate = (env: PoolEnv, options: DiscoveryOptions) => Promise<PoolResult>;
 
-function toPoolEnv(env: Bindings): PoolEnv {
+export function toPoolEnv(env: Bindings): PoolEnv {
   const { DB, CACHE, BASE_URL, ENVIRONMENT } = env;
   const extras = env as Bindings & {
     AP_POOL_SEED_DOMAINS?: string;

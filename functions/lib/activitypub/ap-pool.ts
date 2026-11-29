@@ -46,7 +46,7 @@ export type PoolResult = {
   skipped: number;
   errors: number;
 };
-type PoolOptions = {
+export type PoolOptions = {
   maxInstances?: number;
   maxPostsPerInstance?: number;
   maxTotal?: number;
