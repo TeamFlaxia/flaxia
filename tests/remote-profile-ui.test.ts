@@ -229,6 +229,51 @@ describe('remote profile navigation', () => {
   });
 });
 
+describe('NSFW overlay', () => {
+  const basePost = {
+    id: 'nsfw-1',
+    user_id: '',
+    username: 'bob',
+    display_name: 'Bob',
+    text: 'sensitive note',
+    created_at: headerProps.createdAt,
+    hashtags: 'r18',
+    mentions: '[]',
+    attachments: [],
+    fresh_count: 0,
+    reply_count: 0,
+    badge_type: null,
+    name_color: null,
+  };
+
+  it('covers r18 posts by default and reveals them only when the setting is on', async () => {
+    win.localStorage.removeItem('flaxia_show_nsfw');
+    const hidden = await mount('src/lib/svelte/PostCard.svelte', {
+      post: basePost,
+      sandboxOrigin: 'https://sandbox.flaxia.app',
+      currentUser: null,
+    });
+    try {
+      assert.ok(hidden.root.querySelector('.nsfw-overlay'), '#r18 posts must be covered by default');
+    } finally {
+      hidden.done();
+    }
+
+    win.localStorage.setItem('flaxia_show_nsfw', 'true');
+    const shown = await mount('src/lib/svelte/PostCard.svelte', {
+      post: basePost,
+      sandboxOrigin: 'https://sandbox.flaxia.app',
+      currentUser: null,
+    });
+    try {
+      assert.equal(shown.root.querySelector('.nsfw-overlay'), null);
+    } finally {
+      shown.done();
+      win.localStorage.removeItem('flaxia_show_nsfw');
+    }
+  });
+});
+
 describe('remote profile bio rendering', () => {
   const initialProfile = {
     actor: {

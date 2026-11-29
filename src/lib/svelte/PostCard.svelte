@@ -762,7 +762,7 @@ onDestroy(() => {
   {#if !props.disableReply}<div bind:this={actionsHost}></div>{/if}
   <div bind:this={replyHost} style="display:{replyOpen ? 'block' : 'none'};"></div>
 
-  {#if isNsfw && getShowNsfw() && !showNsfw}
+  {#if isNsfw && !getShowNsfw() && !showNsfw}
     <div class="nsfw-overlay" style="position:absolute;inset:0;background:rgba(0,0,0,0.45);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:5;">
       <div style="font-size:1.5rem;">⚠️</div>
       <p>{t('post.nsfw_warning')}</p>
