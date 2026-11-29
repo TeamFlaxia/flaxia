@@ -115,9 +115,21 @@ const hasMedia = Boolean(
 const textLength = (props.post.text ?? '').trim().length;
 const isLongText = !hasMedia && textLength > 90;
 function parseHashtags(value: string): string[] {
-  return (value || '')
+  const raw = value || '';
+  if (raw.trimStart().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((tag): tag is string => typeof tag === 'string')
+          .map((tag) => tag.trim())
+          .filter(Boolean);
+      }
+    } catch {}
+  }
+  return raw
     .split(',')
-    .map((tag) => tag.trim())
+    .map((tag) => tag.trim().replace(/^\["?|"?\]$/g, ''))
     .filter(Boolean);
 }
 

@@ -237,7 +237,7 @@ describe('NSFW overlay', () => {
     display_name: 'Bob',
     text: 'sensitive note',
     created_at: headerProps.createdAt,
-    hashtags: 'r18',
+    hashtags: '["r18","flaxia"]',
     mentions: '[]',
     attachments: [],
     fresh_count: 0,
