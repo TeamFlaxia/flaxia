@@ -20,6 +20,7 @@ let {
   foldRemote = false,
   postId,
   apObjectId,
+  remoteTextComplete = false,
 }: PostTextProps = $props();
 
 let host: HTMLDivElement;
@@ -31,9 +32,10 @@ let destroyed = false;
 let controller: AbortController | null = null;
 
 const enableColors = $derived(canUsePostColors({ badge_type: badgeType }));
-// The server stores only the 200-char preview. Keep the 「続き」 affordance for
-// remote posts with a Note URL even when no longer body is available yet.
-const fetchable = $derived(canFetchRemoteText(postId, apObjectId, text));
+// The server stores only the 200-char preview. When it already hydrated the
+// Note the full body is in `text` and no browser fetch is needed. Otherwise
+// keep the 「続き」 affordance for remote posts with a Note URL.
+const fetchable = $derived(canFetchRemoteText(postId, apObjectId, text, remoteTextComplete));
 const body = $derived(fullText ?? text);
 const fold = $derived(foldRemote ? (foldRemoteText(body) ?? (fetchable ? { preview: body } : null)) : null);
 const visibleText = $derived(fold && !expanded ? fold.preview : body);

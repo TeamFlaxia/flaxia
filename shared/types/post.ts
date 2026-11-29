@@ -26,6 +26,8 @@ export interface QuotedPost {
   is_remote?: boolean;
   /** ActivityPub object URL of an imported Note; used for on-demand client fetch. */
   ap_object_id?: string | null;
+  /** True when the API already replaced the stored preview with the full Note. */
+  remote_text_complete?: boolean;
   /** Internal remote profile path (`/@domain/user`) for federated authors. */
   profile_path?: string | null;
   visibility?: PostVisibility;
@@ -81,6 +83,8 @@ export interface Post {
   is_remote?: boolean;
   /** ActivityPub object URL of an imported Note; used for on-demand client fetch. */
   ap_object_id?: string | null;
+  /** True when the API already replaced the stored preview with the full Note. */
+  remote_text_complete?: boolean;
   /** Internal remote profile path (`/@domain/user`) for federated authors. */
   profile_path?: string | null;
   visibility?: PostVisibility;
@@ -196,6 +200,8 @@ export interface PostTextProps {
   postId?: string;
   /** Object URL of the remote Note, fetched by the browser only on expand. */
   apObjectId?: string | null;
+  /** Server supplied the full Note already; never fetch it in the browser. */
+  remoteTextComplete?: boolean;
 }
 
 export interface PostStageProps {

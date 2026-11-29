@@ -10,6 +10,7 @@ import {
   remoteLookupRateLimitKey,
   toRemoteLookupDto,
 } from '../../../lib/activitypub/lookup.ts';
+import { hydrateRemotePostTexts } from '../../../lib/activitypub/remote-note-text.ts';
 import { htmlToText } from '../../../lib/activitypub/text.ts';
 import { enrichPostsWithAttachments } from '../../../lib/attachments.ts';
 import { getMeWithSession, getSessionToken } from '../../../lib/auth';
@@ -380,7 +381,7 @@ social.get('/remote/actors/:domain/:username', async (c) => {
   // has to be enforced by the query itself.
   const visibility = visibilityFilter(user?.id ?? null);
   const posts = await c.env.DB.prepare(
-    `SELECT id, text, created_at, fresh_count, reload_count, reply_count, ap_object_id
+    `SELECT id, text, created_at, fresh_count, reload_count, reply_count, ap_object_id, actor_id
      FROM posts p WHERE p.actor_id = ? AND p.status = 'published' AND p.hidden = 0 ${visibility.sql}
      ORDER BY p.created_at DESC LIMIT 50`,
   )
@@ -393,9 +394,12 @@ social.get('/remote/actors/:domain/:username', async (c) => {
       reload_count: number;
       reply_count: number;
       ap_object_id: string | null;
+      actor_id: string | null;
     }>();
 
-  await enrichPostsWithAttachments(posts.results ?? [], c.env.DB);
+  const remotePosts = posts.results ?? [];
+  await enrichPostsWithAttachments(remotePosts, c.env.DB);
+  await hydrateRemotePostTexts(remotePosts, c.env);
 
   return c.json({
     actor: {
@@ -410,7 +414,7 @@ social.get('/remote/actors/:domain/:username', async (c) => {
     },
     following,
     follow_state: followState,
-    posts: posts.results ?? [],
+    posts: remotePosts,
   });
 });
 

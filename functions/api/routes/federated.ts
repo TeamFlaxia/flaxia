@@ -211,7 +211,7 @@ federated.get('/federated/posts', async (c) => {
   }
 
   const posts = (result.results ?? []) as PoolPost[];
-  await enrichFeedPosts(posts, db, currentUserId);
+  await enrichFeedPosts(posts, db, currentUserId, c.env);
 
   const seen = [...(cursor?.seen ?? []), ...posts.map((post) => post.id)];
   const nextCursor = posts.length >= limit ? encodeCursor(seen) : null;

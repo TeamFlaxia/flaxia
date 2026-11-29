@@ -32,6 +32,8 @@ export interface FederationEnv {
 export interface FetchOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
+  /** Abort the request early (e.g. when the whole API response hits its budget). */
+  signal?: AbortSignal;
   /** Sign the request with the actor key (authorized fetch). */
   privateKeyPem?: string;
   keyId?: string;
@@ -100,6 +102,10 @@ export async function fetchFederationDocument(
   }
 
   const initialOrigin = current.origin;
+  // Every hop shares one deadline: a caller-wide abort must also stop redirects.
+  const requestSignal = options.signal
+    ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs);
   const headers: Record<string, string> = {
     Accept: 'application/activity+json, application/ld+json',
     // Some instances refuse a request without a user agent.
@@ -137,7 +143,7 @@ export async function fetchFederationDocument(
         method: 'GET',
         headers,
         redirect: 'manual',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: requestSignal,
       });
     } catch {
       return null;

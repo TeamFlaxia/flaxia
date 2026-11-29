@@ -233,10 +233,12 @@ feed.get('/posts', async (c) => {
 
     // Parallel: shared feed enrichment and vector embedding check
     await Promise.all([
-      enrichPostsForFeed(posts as PostRow[], c.env.DB, currentUserId),
+      enrichPostsForFeed(posts as PostRow[], c.env.DB, currentUserId, c.env),
       // Vector embedding check for unprocessed posts
       (async () => {
-        const textPosts = (posts as PostRow[]).filter((p) => p.text);
+        // Capture the stored preview: enrichment may replace `text` with the
+        // full Note on the response object, which must never be persisted.
+        const textPosts = (posts as PostRow[]).filter((p) => p.text).map((p) => ({ id: p.id, preview: p.text }));
         if (textPosts.length === 0) return;
         const textPostIds = textPosts.map((p) => p.id);
         const textPlaceholders = textPostIds.map(() => '?').join(',');
@@ -248,7 +250,7 @@ feed.get('/posts', async (c) => {
         const embeddedIds = new Set((embeddedResult.success ? embeddedResult.results : []).map((r) => r.post_id));
         for (const p of textPosts) {
           if (!embeddedIds.has(p.id)) {
-            runInBackground(c, () => embedPost(c.env.DB, c.env, p.id, p.text), 'Background embed failed');
+            runInBackground(c, () => embedPost(c.env.DB, c.env, p.id, p.preview), 'Background embed failed');
           }
         }
       })(),
@@ -306,7 +308,7 @@ feed.get('/posts/trending', async (c) => {
         // User-agnostic cache: re-apply the current user's visibility and block rules.
         const visible = await filterVisiblePosts(c.env.DB, currentUserId, cached.posts);
         const posts = await filterBlockedAuthors(c.env.DB, currentUserId, visible);
-        await enrichFeedPosts(posts as PostRow[], c.env.DB, currentUserId);
+        await enrichFeedPosts(posts as PostRow[], c.env.DB, currentUserId, c.env);
         return c.json({ posts });
       }
     }
@@ -427,12 +429,8 @@ feed.get('/posts/trending', async (c) => {
       return p;
     });
 
-    // Re-apply the current user's block list for the response only.
-    const visiblePosts = await filterBlockedAuthors(c.env.DB, currentUserId, posts);
-
-    await enrichFeedPosts(visiblePosts as PostRow[], c.env.DB, currentUserId);
-
-    // Write to cache (non-cursor only)
+    // Cache the preview-only rows BEFORE response enrichment. A hydrated full
+    // Note must never reach KV, even though the enrichment mutates these rows.
     if (!cursor && c.env.CACHE) {
       const cacheKey = makeCacheKey('trending', c, `${limit}`, false);
       const cacheData = {
@@ -444,6 +442,11 @@ feed.get('/posts/trending', async (c) => {
       };
       await kvCacheSet(c, cacheKey, cacheData, 60);
     }
+
+    // Re-apply the current user's block list for the response only.
+    const visiblePosts = await filterBlockedAuthors(c.env.DB, currentUserId, posts);
+
+    await enrichFeedPosts(visiblePosts as PostRow[], c.env.DB, currentUserId, c.env);
 
     const nextCursor =
       visiblePosts.length > 0

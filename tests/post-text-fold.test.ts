@@ -89,7 +89,7 @@ const renderedText = (root: Element): string =>
 async function mountText(
   text: string,
   foldRemote: boolean,
-  extras: { postId?: string; apObjectId?: string } = {},
+  extras: { postId?: string; apObjectId?: string; remoteTextComplete?: boolean } = {},
 ): Promise<{ root: Element; done: () => void }> {
   const root = win.document.createElement('div');
   win.document.body.append(root);
@@ -204,14 +204,42 @@ describe('browser-only remote note fetch', () => {
       page.done();
     }
 
-    // The read path must stay database-only: the browser owns this fetch.
-    for (const file of [
-      'functions/api/routes/posts/helpers.ts',
-      'functions/api/routes/federated.ts',
-      'functions/api/feed-enrichment.ts',
-    ]) {
+    // The server may hydrate in the response, but it must never write it.
+    const helper = await read('functions/lib/activitypub/remote-note-text.ts');
+    assert.doesNotMatch(helper, /kvCacheSet\s*\(|\.prepare\s*\(|\bINSERT\b|\bUPDATE\b/);
+    for (const file of ['functions/api/routes/posts/helpers.ts', 'functions/api/feed-enrichment.ts']) {
       const source = await read(file);
-      assert.doesNotMatch(source, /fetchActivityPubJson|\bfetch\(/, `${file} must not fetch remote text on the server`);
+      assert.match(source, /hydrateRemotePostTexts/, `${file} must hydrate remote text on the server`);
+    }
+  });
+
+  it('skips the browser fetch when the API already supplied the full Note', async () => {
+    const stored = 'あ'.repeat(200);
+    const full = `${stored}${'い'.repeat(120)}`;
+    let calls = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      calls++;
+      throw new Error('the browser must not fetch a hydrated Note');
+    }) as typeof fetch;
+    const page = await mountText(full, true, {
+      postId: 'hydrated-1',
+      apObjectId: 'https://remote.example/users/bob/statuses/1',
+      remoteTextComplete: true,
+    });
+    try {
+      assert.equal(renderedText(page.root), stored, 'the fold still previews the hydrated body');
+      // The server really supplies the full body in `text`, not the preview.
+      const toggle = page.root.querySelector('button.post-text-fold-toggle');
+      assert.ok(toggle);
+      toggle.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await tick();
+      await tick();
+      assert.equal(calls, 0, 'no browser request may be made for a server-hydrated post');
+      assert.equal(renderedText(page.root), full, 'expanding reveals the body from the API response');
+    } finally {
+      globalThis.fetch = originalFetch;
+      page.done();
     }
   });
 

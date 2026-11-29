@@ -2,6 +2,8 @@ import { type Context } from 'hono';
 import { canUsePostColors } from '../../../../shared/entitlements.ts';
 import { hasPostColors } from '../../../../shared/post-colors.ts';
 import { enrichPostsWithRemoteAuthors } from '../../../lib/activitypub/authors';
+import type { FederationEnv } from '../../../lib/activitypub/fetch.ts';
+import { hydrateRemotePostTexts } from '../../../lib/activitypub/remote-note-text.ts';
 import {
   enrichPostsWithAttachments,
   MAX_ATTACHMENTS,
@@ -81,7 +83,7 @@ export async function ensureReactionsTable(db: D1Database): Promise<void> {
 
 export const RECOMMENDED_SELECT = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count,
   COALESCE(p.reply_count, 0) as reply_count, 
-  COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, (p.actor_id IS NOT NULL) AS is_remote, p.visibility`;
+  COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, (p.actor_id IS NOT NULL) AS is_remote, p.visibility`;
 
 /**
  * SQL predicate that limits rows of `posts p` to what a local viewer may see.
@@ -160,7 +162,12 @@ export async function filterVisiblePosts(
   return posts.filter((post) => allowed.has(String(post.id)));
 }
 
-export async function enrichFeedPosts(posts: PostRow[], db: D1Database, currentUserId?: string | null): Promise<void> {
+export async function enrichFeedPosts(
+  posts: PostRow[],
+  db: D1Database,
+  currentUserId?: string | null,
+  env?: FederationEnv | null,
+): Promise<void> {
   if (posts.length === 0) return;
 
   // These batch lookups update separate fields, so overlap their D1 latency.
@@ -181,6 +188,8 @@ export async function enrichFeedPosts(posts: PostRow[], db: D1Database, currentU
     enrichPostsWithReactions(posts, db, currentUserId),
   ]);
   await enrichPostsWithRemoteAuthors(posts as Array<Record<string, unknown>>, db);
+  // Response-only: the DB and any shared cache keep the 200-character preview.
+  await hydrateRemotePostTexts(posts, env);
 }
 
 export async function autoRestoreIfEligible(db: D1Database, postId: string): Promise<void> {

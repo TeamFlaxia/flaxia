@@ -1,10 +1,11 @@
 /**
  * Browser-only enrichment for long Fediverse posts.
  *
- * Only the 200-character preview is stored in `posts.text`; the full Note is
- * fetched from its ActivityPub object URL after the reader expands the fold.
- * Nothing here writes to any store, and a failed/blocked fetch simply leaves
- * the stored preview on screen.
+ * Only the 200-character preview is stored in `posts.text`. When the API could
+ * hydrate the Note server-side it sends `remote_text_complete`; this module is
+ * then skipped entirely. It remains as a fallback for endpoints that do not
+ * expose `ap_object_id`/the flag. Nothing here writes to any store, and a
+ * failed/blocked fetch simply leaves the stored preview on screen.
  */
 
 import { htmlToText, MAX_REMOTE_POST_TEXT_LENGTH } from '../../../functions/lib/activitypub/text.ts';
@@ -27,7 +28,10 @@ export function canFetchRemoteText(
   postId: string | undefined,
   objectUrl: string | null | undefined,
   text: string,
+  remoteTextComplete?: boolean,
 ): boolean {
+  // The API already supplied the full body: never make a second request.
+  if (remoteTextComplete) return false;
   return Boolean(postId && safeObjectUrl(objectUrl) && text.length >= REMOTE_TEXT_PREVIEW_LENGTH);
 }
 

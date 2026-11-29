@@ -110,6 +110,10 @@ export type PostRow = {
   visibility?: PostVisibility;
   author_language?: string | null;
   actor_id: string | null;
+  /** Selected by the feed/thread queries so the server can hydrate the Note. */
+  ap_object_id?: string | null;
+  /** Set when `text` was hydrated into the full Note for this response only. */
+  remote_text_complete?: boolean;
   created_at: string;
   quoted_post_id?: string | null;
   quoted_post?: Record<string, unknown> | null;

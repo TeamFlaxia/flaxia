@@ -54,14 +54,35 @@ export function decodeHtmlEntities(text: string): string {
  * Safety bound applied while sanitizing an untrusted remote payload.
  *
  * It is not a storage limit: `posts.text` has a 200-character CHECK for every
- * row. The browser fetches the full Note on demand when the reader expands the
- * fold; nothing longer than 200 characters is ever persisted.
+ * row. The API hydrates the full Note into the response when it can, and the
+ * browser falls back to an on-demand fetch when it cannot; nothing longer than
+ * 200 characters is ever persisted.
  */
 export const MAX_REMOTE_POST_TEXT_LENGTH = 10_000;
 
 /** Sanitize a remote Note body and truncate it to the stored 200-char preview. */
 export function remotePostText(html: string): string {
   return htmlToText(html).slice(0, MAX_REMOTE_POST_TEXT_LENGTH).slice(0, REMOTE_TEXT_PREVIEW_LENGTH);
+}
+
+/**
+ * Read the full plain-text body of an ActivityPub Note.
+ *
+ * `content` wins when present; otherwise the first language variant in
+ * `contentMap` is used. The result is sanitized, capped and returned only when
+ * it actually adds text beyond the stored preview. Used by both the server
+ * hydrator and the browser fallback so they agree on what "full text" means.
+ */
+export function remoteNoteText(note: Record<string, unknown>): string | null {
+  const map = note.contentMap;
+  const contentMap = map && typeof map === 'object' && !Array.isArray(map) ? (map as Record<string, unknown>) : null;
+  const localized =
+    contentMap &&
+    Object.values(contentMap).find((value): value is string => typeof value === 'string' && value.length > 0);
+  const html = typeof note.content === 'string' && note.content ? note.content : localized;
+  if (!html) return null;
+  const text = htmlToText(html).slice(0, MAX_REMOTE_POST_TEXT_LENGTH);
+  return text.length > REMOTE_TEXT_PREVIEW_LENGTH ? text : null;
 }
 
 /**

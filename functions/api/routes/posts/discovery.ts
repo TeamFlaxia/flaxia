@@ -80,7 +80,7 @@ discovery.get('/posts/:id/similar', async (c) => {
       .all();
     const posts = postsResult.results || [];
 
-    await enrichFeedPosts(posts as PostRow[], c.env.DB, currentUserId);
+    await enrichFeedPosts(posts as PostRow[], c.env.DB, currentUserId, c.env);
 
     return c.json({ posts });
   } catch (error: unknown) {

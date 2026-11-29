@@ -34,6 +34,8 @@ interface RemotePost {
   created_at: string;
   attachments?: PostAttachment[];
   ap_object_id?: string | null;
+  /** API already supplied the full Note; do not fetch it in the browser. */
+  remote_text_complete?: boolean;
 }
 
 let { domain, username, currentUser, initialProfile }: Props = $props();
@@ -54,7 +56,7 @@ let bio = $state<string | null>(initialActor?.bio ?? null);
 let actorUrl = $state<string | null>(initialActor?.actor_url ?? null);
 let posts = $state<RemotePost[]>(initialProfile?.posts ?? []);
 let expandedPostTextIds = $state<ReadonlySet<string>>(new Set());
-/** Full Note bodies fetched by the browser; never written back to the server. */
+/** Full Note bodies fetched by the browser when the API could not hydrate them. */
 let remoteFullText = $state<Record<string, string>>({});
 const noteControllers = new Map<string, AbortController>();
 let notFound = $state(Boolean(initialProfile) && !initialActor);
@@ -84,7 +86,12 @@ function togglePostText(id: string): void {
   expandedPostTextIds = next;
 
   const post = posts.find((entry) => entry.id === id);
-  if (!expanding || !post || remoteFullText[id] || !canFetchRemoteText(id, post.ap_object_id, post.text)) {
+  if (
+    !expanding ||
+    !post ||
+    remoteFullText[id] ||
+    !canFetchRemoteText(id, post.ap_object_id, post.text, post.remote_text_complete)
+  ) {
     return;
   }
   const controller = new AbortController();
@@ -268,7 +275,9 @@ async function toggleFollow(): Promise<void> {
         {@const body = remoteFullText[post.id] ?? post.text}
         {@const fold =
           foldRemoteText(body) ??
-          (canFetchRemoteText(post.id, post.ap_object_id, post.text) ? { preview: body } : null)}
+          (canFetchRemoteText(post.id, post.ap_object_id, post.text, post.remote_text_complete)
+            ? { preview: body }
+            : null)}
         <div class="post-card">
           <div class="post-author">{handle}</div>
           <div class="post-text">{fold && !expandedPostTextIds.has(post.id) ? fold.preview : body}</div>

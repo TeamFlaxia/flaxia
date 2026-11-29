@@ -556,6 +556,7 @@ export function updatePost(next: Partial<Post>): void {
         foldRemote: isRemotePost(props.post),
         postId: props.post.id,
         apObjectId: props.post.ap_object_id,
+        remoteTextComplete: props.post.remote_text_complete,
       });
       if (props.currentUser) {
         linkPreviewLoaded = true;
@@ -607,6 +608,7 @@ onMount(() => {
     foldRemote: isRemotePost(props.post),
     postId: props.post.id,
     apObjectId: props.post.ap_object_id,
+    remoteTextComplete: props.post.remote_text_complete,
   });
   if (props.post.poll) {
     /* PollWidget renders from props below */

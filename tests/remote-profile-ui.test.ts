@@ -486,4 +486,48 @@ describe('remote profile post text', () => {
       page.done();
     }
   });
+
+  it('never fetches a Note the API already hydrated', async () => {
+    const full = `${'お'.repeat(200)}${'か'.repeat(90)}`;
+    const requests: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      throw new Error('the browser must not fetch a server-hydrated Note');
+    }) as typeof fetch;
+    const page = await mount('src/lib/svelte/RemoteProfilePage.svelte', {
+      domain: 'remote.example',
+      username: 'bob',
+      currentUser: null,
+      initialProfile: {
+        actor: {
+          actor_url: 'https://remote.example/users/bob',
+          display_name: 'Bob',
+          icon_url: null,
+          bio: null,
+        },
+        posts: [
+          {
+            id: 'profile-hydrated-1',
+            text: full,
+            created_at: '2026-01-01T00:00:00.000Z',
+            ap_object_id: 'https://remote.example/users/bob/statuses/2',
+            remote_text_complete: true,
+          },
+        ],
+      },
+    });
+    try {
+      const text = page.root.querySelector('.post-text');
+      const toggle = page.root.querySelector('button.post-text-fold-toggle');
+      assert.ok(toggle);
+      assert.equal(text?.textContent, 'お'.repeat(200));
+      toggle.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await tick();
+      await tick();
+      assert.deepEqual(requests, []);
+      assert.equal(text?.textContent, full, 'expanding uses the body supplied by the API');
+    } finally {
+      page.done();
+    }
+  });
 });

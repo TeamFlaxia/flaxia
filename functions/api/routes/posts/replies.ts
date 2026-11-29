@@ -121,7 +121,7 @@ replies.get('/posts/:id/replies', async (c) => {
 
     // Verify parent post exists, is published, and is visible to this viewer
     const parentPost = await c.env.DB.prepare(
-      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, fresh_count, COALESCE(reload_count, 0) as reload_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, visibility FROM posts p WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 " +
+      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, fresh_count, COALESCE(reload_count, 0) as reload_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, p.actor_id, p.ap_object_id, visibility FROM posts p WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 " +
         visibility.sql,
     )
       .bind(postId, ...visibility.params)
@@ -131,7 +131,7 @@ replies.get('/posts/:id/replies', async (c) => {
       return c.json({ error: 'Post not found' }, 404);
     }
 
-    let query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
+    let query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, p.visibility,
        u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
@@ -141,7 +141,7 @@ replies.get('/posts/:id/replies', async (c) => {
     const params: Array<unknown> = [postId, ...visibility.params, limit];
 
     if (cursor) {
-      query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
+      query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, p.visibility,
        u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
@@ -170,11 +170,13 @@ replies.get('/posts/:id/replies', async (c) => {
       ...(replies as Array<Record<string, unknown>>),
     ];
     // Authors run after feed enrichment so quoted_post is already populated.
-    await enrichPostsForFeed(allPosts as PostRow[], c.env.DB, currentUserId);
+    await enrichPostsForFeed(allPosts as PostRow[], c.env.DB, currentUserId, c.env);
     await enrichPostsWithRemoteAuthors(allPosts, c.env.DB);
 
-    // Trigger vector embedding for unprocessed posts in background
-    const toEmbed = allPosts.filter((p) => p.text);
+    // Trigger vector embedding for unprocessed posts in background. Snapshot
+    // the stored preview because enrichment may replace `text` with the full
+    // Note on the response object.
+    const toEmbed = allPosts.filter((p) => p.text).map((p) => ({ id: p.id, preview: p.text }));
     if (toEmbed.length > 0) {
       const existingRows = await c.env.DB.prepare(
         `SELECT post_id FROM post_embeddings WHERE post_id IN (${toEmbed.map(() => '?').join(',')})`,
@@ -186,7 +188,7 @@ replies.get('/posts/:id/replies', async (c) => {
         if (!existingIds.has(p.id as string)) {
           runInBackground(
             c,
-            () => embedPost(c.env.DB, c.env, p.id as string, p.text as string),
+            () => embedPost(c.env.DB, c.env, p.id as string, p.preview as string),
             'Background embed failed',
           );
         }
@@ -214,7 +216,7 @@ replies.get('/posts/:id/thread', async (c) => {
     }
 
     const post = await c.env.DB.prepare(
-      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, thumbnail_key, game_description, game_title, fresh_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, visibility FROM posts p WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 " +
+      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, thumbnail_key, game_description, game_title, fresh_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, p.actor_id, p.ap_object_id, visibility FROM posts p WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 " +
         visibility.sql,
     )
       .bind(postId, ...visibility.params)
@@ -227,7 +229,7 @@ replies.get('/posts/:id/thread', async (c) => {
     const rootId = (post as Record<string, unknown>).root_id || (post as Record<string, unknown>).id;
 
     const rootPost = await c.env.DB.prepare(
-      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
+      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, p.visibility,
        u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
@@ -242,7 +244,7 @@ replies.get('/posts/:id/thread', async (c) => {
     }
 
     const repliesResult = await c.env.DB.prepare(
-      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
+      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, p.visibility,
        u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
@@ -267,7 +269,10 @@ replies.get('/posts/:id/thread', async (c) => {
       rootPost as Record<string, unknown>,
       ...(replies as Array<Record<string, unknown>>),
     ];
-    await enrichPostsForFeed(allPosts as PostRow[], c.env.DB, currentUserId);
+    // Snapshot previews before enrichment replaces any remote body with the
+    // full Note; background embedding must only ever see stored text.
+    const embedPreviews = allPosts.filter((p) => p.text).map((p) => ({ id: p.id, preview: p.text }));
+    await enrichPostsForFeed(allPosts as PostRow[], c.env.DB, currentUserId, c.env);
     await enrichPostsWithRemoteAuthors(allPosts, c.env.DB);
 
     // Vector embedding is background work. Neither the existence query nor the
@@ -275,7 +280,7 @@ replies.get('/posts/:id/thread', async (c) => {
     waitUntil(
       c,
       async () => {
-        const toEmbed = allPosts.filter((p) => p.text);
+        const toEmbed = embedPreviews;
         if (toEmbed.length === 0) return;
         const existingRows = await c.env.DB.prepare(
           `SELECT post_id FROM post_embeddings WHERE post_id IN (${toEmbed.map(() => '?').join(',')})`,
@@ -287,7 +292,7 @@ replies.get('/posts/:id/thread', async (c) => {
           if (!existingIds.has(p.id as string)) {
             runInBackground(
               c,
-              () => embedPost(c.env.DB, c.env, p.id as string, p.text as string),
+              () => embedPost(c.env.DB, c.env, p.id as string, p.preview as string),
               'Background embed failed',
             );
           }
