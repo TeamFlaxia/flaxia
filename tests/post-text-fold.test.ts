@@ -86,10 +86,14 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const renderedText = (root: Element): string =>
   (root.querySelector('.post-text')?.textContent ?? '').replace(/\n+$/, '');
 
-async function mountText(text: string, foldRemote: boolean): Promise<{ root: Element; done: () => void }> {
+async function mountText(
+  text: string,
+  foldRemote: boolean,
+  extras: { postId?: string; apObjectId?: string } = {},
+): Promise<{ root: Element; done: () => void }> {
   const root = win.document.createElement('div');
   win.document.body.append(root);
-  const instance = client.mount(PostText, { target: root, props: { text, foldRemote } });
+  const instance = client.mount(PostText, { target: root, props: { text, foldRemote, ...extras } });
   return {
     root,
     done: () => {
@@ -153,6 +157,107 @@ describe('remote post text fold', () => {
       assert.match(renderedText(page.root), /alert\(1\)/);
     } finally {
       page.done();
+    }
+  });
+});
+
+describe('browser-only remote note fetch', () => {
+  it('fetches the full Note on expand and never persists it on the server', async () => {
+    const objectUrl = 'https://remote.example/users/bob/statuses/1';
+    const stored = 'あ'.repeat(200);
+    const full = `${stored}${'い'.repeat(120)}`;
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return new Response(JSON.stringify({ type: 'Note', content: `<p>${full}</p><script>alert(1)</script>` }), {
+        status: 200,
+        headers: { 'content-type': 'application/activity+json' },
+      });
+    };
+    const page = await mountText(stored, true, { postId: 'remote-fetch-1', apObjectId: objectUrl });
+    try {
+      const toggle = page.root.querySelector('button.post-text-fold-toggle');
+      assert.ok(toggle, 'a fetched-preview post must keep the fold toggle');
+      assert.equal(renderedText(page.root), stored, 'the stored preview renders before any fetch');
+      assert.equal(calls.length, 0, 'nothing is fetched during SSR/hydration');
+
+      toggle.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await tick();
+      await tick();
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, objectUrl);
+      const headers = calls[0].init?.headers as Record<string, string>;
+      assert.equal(headers.Accept, 'application/activity+json, application/ld+json');
+      assert.equal(renderedText(page.root), full, 'expand shows the fetched plain text');
+      assert.doesNotMatch(renderedText(page.root), /<script|alert\(1\)/, 'fetched HTML stays sanitized');
+
+      toggle.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await tick();
+      toggle.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await tick();
+      await tick();
+      assert.equal(calls.length, 1, 'the same post must not be fetched twice');
+      assert.equal(renderedText(page.root), full);
+    } finally {
+      globalThis.fetch = originalFetch;
+      page.done();
+    }
+
+    // The read path must stay database-only: the browser owns this fetch.
+    for (const file of [
+      'functions/api/routes/posts/helpers.ts',
+      'functions/api/routes/federated.ts',
+      'functions/api/feed-enrichment.ts',
+    ]) {
+      const source = await read(file);
+      assert.doesNotMatch(source, /fetchActivityPubJson|\bfetch\(/, `${file} must not fetch remote text on the server`);
+    }
+  });
+
+  it('keeps the stored preview when the browser fetch is blocked', async () => {
+    const objectUrl = 'https://remote.example/users/bob/statuses/2';
+    const stored = 'い'.repeat(200);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const page = await mountText(stored, true, { postId: 'remote-fetch-2', apObjectId: objectUrl });
+    try {
+      const toggle = page.root.querySelector('button.post-text-fold-toggle');
+      assert.ok(toggle);
+      toggle.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await tick();
+      await tick();
+      assert.equal(renderedText(page.root), stored, 'a CORS/network failure must leave the preview in place');
+      assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    } finally {
+      globalThis.fetch = originalFetch;
+      page.done();
+    }
+  });
+
+  it('never fetches for local posts or remote posts without an object URL', async () => {
+    const calls: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      calls.push(String(input));
+      return new Response('{}', { status: 200 });
+    };
+    const local = await mountText('x'.repeat(250), false, { postId: 'local-no-fetch' });
+    const remote = await mountText('y'.repeat(200), true, { postId: 'remote-no-url' });
+    try {
+      assert.equal(local.root.querySelector('button.post-text-fold-toggle'), null);
+      for (const page of [local, remote]) {
+        page.root.querySelector('button')?.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      }
+      await tick();
+      await tick();
+      assert.deepEqual(calls, []);
+    } finally {
+      globalThis.fetch = originalFetch;
+      local.done();
+      remote.done();
     }
   });
 });

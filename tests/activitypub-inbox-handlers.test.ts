@@ -196,7 +196,7 @@ describe('ActivityPub inbox handlers', () => {
     }
   });
 
-  it('stores an inbox-delivered Note longer than 200 characters in full and sanitized', async () => {
+  it('stores an inbox-delivered Note longer than 200 characters as a sanitized preview', async () => {
     await db
       .prepare(
         `INSERT OR IGNORE INTO ap_following (id, local_user_id, target_actor_url, target_inbox_url, status, created_at)
@@ -225,7 +225,7 @@ describe('ActivityPub inbox handlers', () => {
       .bind(`${REMOTE}/notes/long-text`)
       .first<{ text: string }>();
     assert.ok(post, 'the long Note must be stored');
-    assert.equal(post.text, `${body}\n& more`, 'inbox text must not be truncated at 200 characters');
+    assert.equal(post.text, body.slice(0, 200), 'inbox text must be truncated to the stored preview');
     assert.doesNotMatch(post.text, /<script|alert\(1\)/, 'inbox HTML must stay sanitized');
   });
 

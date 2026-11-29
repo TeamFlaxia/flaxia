@@ -24,6 +24,8 @@ export interface QuotedPost {
   avatar_url?: string | null;
   actor_id?: string | null;
   is_remote?: boolean;
+  /** ActivityPub object URL of an imported Note; used for on-demand client fetch. */
+  ap_object_id?: string | null;
   /** Internal remote profile path (`/@domain/user`) for federated authors. */
   profile_path?: string | null;
   visibility?: PostVisibility;
@@ -77,6 +79,8 @@ export interface Post {
   avatar_url?: string | null;
   actor_id?: string | null;
   is_remote?: boolean;
+  /** ActivityPub object URL of an imported Note; used for on-demand client fetch. */
+  ap_object_id?: string | null;
   /** Internal remote profile path (`/@domain/user`) for federated authors. */
   profile_path?: string | null;
   visibility?: PostVisibility;
@@ -188,6 +192,10 @@ export interface PostTextProps {
   badgeType?: string | null;
   /** Imported Fediverse posts fold after 200 characters; local posts never fold. */
   foldRemote?: boolean;
+  /** Used to dedupe the browser-only full-text fetch across remounts. */
+  postId?: string;
+  /** Object URL of the remote Note, fetched by the browser only on expand. */
+  apObjectId?: string | null;
 }
 
 export interface PostStageProps {

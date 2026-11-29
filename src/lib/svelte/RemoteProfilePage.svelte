@@ -1,11 +1,13 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedImports: types and markup-only helpers
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
+import { onDestroy } from 'svelte';
 import { foldRemoteText } from '../../../shared/post-text.ts';
 import type { PostAttachment } from '../../../shared/types/post.ts';
 import { attachmentUrl, isAbsoluteMediaUrl } from '../../components/MediaCarousel.ts';
 import { t } from '../i18n.ts';
 import { navigate } from '../navigation.ts';
+import { canFetchRemoteText, loadRemotePostText } from '../post/remote-note-text.ts';
 import { signalSsrHandover } from '../ssr-handover.ts';
 
 interface Props {
@@ -31,6 +33,7 @@ interface RemotePost {
   text: string;
   created_at: string;
   attachments?: PostAttachment[];
+  ap_object_id?: string | null;
 }
 
 let { domain, username, currentUser, initialProfile }: Props = $props();
@@ -51,6 +54,9 @@ let bio = $state<string | null>(initialActor?.bio ?? null);
 let actorUrl = $state<string | null>(initialActor?.actor_url ?? null);
 let posts = $state<RemotePost[]>(initialProfile?.posts ?? []);
 let expandedPostTextIds = $state<ReadonlySet<string>>(new Set());
+/** Full Note bodies fetched by the browser; never written back to the server. */
+let remoteFullText = $state<Record<string, string>>({});
+const noteControllers = new Map<string, AbortController>();
 let notFound = $state(Boolean(initialProfile) && !initialActor);
 // `follow_state` distinguishes an accepted follow from a pending request,
 // which the old boolean `following` alone could not express.
@@ -72,10 +78,25 @@ const safeAvatarUrl = $derived(avatarUrl && /^https?:\/\//i.test(avatarUrl) ? av
 
 function togglePostText(id: string): void {
   const next = new Set(expandedPostTextIds);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
+  const expanding = !next.has(id);
+  if (expanding) next.add(id);
+  else next.delete(id);
   expandedPostTextIds = next;
+
+  const post = posts.find((entry) => entry.id === id);
+  if (!expanding || !post || remoteFullText[id] || !canFetchRemoteText(id, post.ap_object_id, post.text)) {
+    return;
+  }
+  const controller = new AbortController();
+  noteControllers.set(id, controller);
+  void loadRemotePostText(id, post.ap_object_id ?? '', controller.signal).then((text) => {
+    if (text && !controller.signal.aborted) remoteFullText = { ...remoteFullText, [id]: text };
+  });
 }
+
+onDestroy(() => {
+  for (const controller of noteControllers.values()) controller.abort();
+});
 
 // The SSR load already supplied this handle's data. Skip the duplicate fetch on
 // the first client effect; later param changes (outside the keyed route) fetch.
@@ -242,10 +263,13 @@ async function toggleFollow(): Promise<void> {
       <div class="timeline-empty">{t('remote_profile.empty')}</div>
     {:else}
       {#each posts as post (post.id)}
-        {@const fold = foldRemoteText(post.text)}
+        {@const body = remoteFullText[post.id] ?? post.text}
+        {@const fold =
+          foldRemoteText(body) ??
+          (canFetchRemoteText(post.id, post.ap_object_id, post.text) ? { preview: body } : null)}
         <div class="post-card">
           <div class="post-author">{handle}</div>
-          <div class="post-text">{fold && !expandedPostTextIds.has(post.id) ? fold.preview : post.text}</div>
+          <div class="post-text">{fold && !expandedPostTextIds.has(post.id) ? fold.preview : body}</div>
           {#if fold}
             <button
               type="button"

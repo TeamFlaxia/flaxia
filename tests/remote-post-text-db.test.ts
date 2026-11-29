@@ -1,6 +1,6 @@
-// The 200-character CHECK on `posts.text` used to reject every long Fediverse
-// Note before the handler could store it. The migration widens the bound for
-// remote rows only; these tests exercise the real migrated SQLite schema.
+// Remote Note bodies are never persisted in full: `posts.text` keeps its
+// original 200-character CHECK for every row, and the browser fetches the full
+// Note on demand. These tests exercise the real migrated SQLite schema.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createTestDatabase } from './helpers/d1.ts';
@@ -23,30 +23,35 @@ async function insertPost(
 }
 
 describe('posts text constraint', () => {
-  it('keeps local posts at 200 characters but stores long remote posts', async () => {
+  it('keeps the 200-character CHECK for local and remote posts alike', async () => {
     const db = createTestDatabase();
     try {
       await insertPost(db, 'local-ok', 'a'.repeat(200), null);
       await assert.rejects(
         () => insertPost(db, 'local-too-long', 'a'.repeat(201), null),
         /length\(text\) <= 200/,
-        'the local 200-character rule must survive the migration',
+        'local posts must stay at 200 characters',
       );
 
-      await insertPost(db, 'remote-long', 'あ'.repeat(250), 'https://remote.example/users/alice');
+      await insertPost(db, 'remote-ok', 'あ'.repeat(200), 'https://remote.example/users/alice');
       await assert.rejects(
-        () => insertPost(db, 'remote-too-long', 'あ'.repeat(10_001), 'https://remote.example/users/alice'),
+        () => insertPost(db, 'remote-too-long', 'あ'.repeat(250), 'https://remote.example/users/alice'),
         /CHECK constraint failed/,
-        'remote text must still have a safety bound',
+        'remote posts must be truncated at ingest, not stored in full',
       );
 
       const stored = await db
         .prepare('SELECT length(text) AS length FROM posts WHERE id = ?')
-        .bind('remote-long')
+        .bind('remote-ok')
         .first<{ length: number }>();
-      assert.equal(stored?.length, 250);
+      assert.equal(stored?.length, 200);
 
-      // The table rebuild must preserve child rows and the search triggers.
+      const sideTables = await db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%remote%text%'")
+        .all<{ name: string }>();
+      assert.deepEqual(sideTables.results, [], 'no full-text storage table may exist');
+
+      // Dropping the posts rebuild left the child rows and search triggers intact.
       await db
         .prepare(
           "INSERT INTO post_attachments (post_id, r2_key, kind, position) VALUES ('local-ok', 'key', 'image', 0)",
@@ -55,7 +60,6 @@ describe('posts text constraint', () => {
       const attachments = await db.prepare('SELECT COUNT(*) AS n FROM post_attachments').first<{ n: number }>();
       assert.equal(attachments?.n, 1);
 
-      // Self-references must still point at the rebuilt posts table.
       await db
         .prepare(
           "INSERT INTO posts (id, user_id, username, text, parent_id, created_at) VALUES ('reply', '', 'author', 'ok', 'local-ok', ?)",
@@ -74,7 +78,7 @@ describe('posts text constraint', () => {
       );
 
       const searchRow = await db
-        .prepare("SELECT body FROM search_documents WHERE document_type = 'post' AND ref_id = 'remote-long'")
+        .prepare("SELECT body FROM search_documents WHERE document_type = 'post' AND ref_id = 'remote-ok'")
         .first<{ body: string }>();
       assert.match(searchRow?.body ?? '', /あ/);
     } finally {

@@ -154,8 +154,8 @@ export function normalizeApNote(
   try {
     if (new URL(baseUrl).origin === objectId.origin) return null;
   } catch {}
-  // Preserve main's contentMap language selection while keeping remote text in
-  // full (bounded only by the remote ingest cap, not the local 200-char limit).
+  // Preserve main's contentMap language selection. The stored text is the
+  // 200-character preview; the browser fetches the full Note only on expand.
   const selected = selectContentMap(recordOf(status.contentMap), preferredLanguage);
   const rawContent = selected.content ?? firstString(status.content, status.text) ?? '';
   const text = remotePostText(rawContent);

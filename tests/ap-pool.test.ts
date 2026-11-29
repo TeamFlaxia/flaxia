@@ -290,7 +290,7 @@ describe('generic ActivityPub popularity pool', () => {
     assert.equal(detectedLanguage('not a language'), null);
   });
 
-  it('stores full remote text (not the local 200-character limit) and marks sensitive posts hidden', () => {
+  it('stores only the 200-character preview of remote text and marks sensitive posts hidden', () => {
     const body = 'あ'.repeat(300);
     const long = normalizeMastodonStatus(
       status({ content: `<p>${body}</p><script>alert(1)</script>` }),
@@ -298,16 +298,16 @@ describe('generic ActivityPub popularity pool', () => {
       BASE,
     );
     assert.ok(long);
-    assert.equal(long.post.text, body, 'remote text must not be truncated to 200 characters');
+    assert.equal(long.post.text, body.slice(0, 200), 'only the 200-char preview may be persisted');
     assert.doesNotMatch(String(long.post.text), /<script|alert\(1\)/, 'remote HTML must stay sanitized');
     const sensitive = normalizeMastodonStatus(status({ sensitive: true }), actorInfo(), BASE);
     assert.equal(sensitive?.post.hidden, 1);
   });
 
-  it('caps remote text at the 10,000-character safety bound', () => {
+  it('bounds oversized remote payloads to the stored 200-character preview', () => {
     const tooLong = normalizeMastodonStatus(status({ content: `<p>${'x'.repeat(10_050)}</p>` }), actorInfo(), BASE);
     assert.ok(tooLong);
-    assert.equal(String(tooLong.post.text).length, 10_000);
+    assert.equal(String(tooLong.post.text).length, 200);
   });
 
   it('rejects boosts, private/direct statuses and unattributed or foreign statuses', () => {
@@ -335,9 +335,9 @@ describe('generic ActivityPub popularity pool', () => {
     assert.equal(local, null);
   });
 
-  it('keeps full text, marks sensitive Notes hidden and rejects non-public or foreign Notes', () => {
+  it('keeps only the preview, marks sensitive Notes hidden and rejects non-public or foreign Notes', () => {
     const long = normalizeApNote(note({ content: `<p>${'あ'.repeat(300)}</p>` }), actorInfo(), BASE);
-    assert.equal(String(long?.post.text).length, 300);
+    assert.equal(String(long?.post.text).length, 200);
     assert.equal(normalizeApNote(note({ sensitive: true }), actorInfo(), BASE)?.post.hidden, 1);
     assert.equal(normalizeApNote(note({ type: 'Announce' }), actorInfo(), BASE), null);
     assert.equal(normalizeApNote(note({ to: [`${ACTOR_URL}/followers`] }), actorInfo(), BASE), null);
@@ -441,7 +441,7 @@ describe('generic ActivityPub popularity pool', () => {
     }
   });
 
-  it('stores a discovered 200+ character Note in full and sanitized', async () => {
+  it('stores a discovered 200+ character Note as a sanitized preview only', async () => {
     const db = createTestDatabase();
     await seedActor(db, ACTOR_URL, DOMAIN);
     const body = '長'.repeat(250);
@@ -456,7 +456,7 @@ describe('generic ActivityPub popularity pool', () => {
         .bind(objectId)
         .first<{ text: string }>();
       assert.ok(post);
-      assert.equal(post.text, body);
+      assert.equal(post.text, body.slice(0, 200));
       assert.doesNotMatch(post.text, /<script|alert\(1\)/);
     } finally {
       stub.restore();

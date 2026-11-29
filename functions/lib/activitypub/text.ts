@@ -8,6 +8,8 @@
  * fragment is escaped before it is re-inserted.
  */
 
+import { REMOTE_TEXT_PREVIEW_LENGTH } from '../../../shared/post-text.ts';
+
 const NAMED_ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -49,17 +51,17 @@ export function decodeHtmlEntities(text: string): string {
 }
 
 /**
- * Ingest cap for imported remote text.
+ * Safety bound applied while sanitizing an untrusted remote payload.
  *
- * This is a safety bound on untrusted payloads, not the product limit: local
- * posts remain at 200 characters, while Fediverse Notes are stored in full up
- * to 10,000 characters and folded in the UI after the first 200.
+ * It is not a storage limit: `posts.text` has a 200-character CHECK for every
+ * row. The browser fetches the full Note on demand when the reader expands the
+ * fold; nothing longer than 200 characters is ever persisted.
  */
 export const MAX_REMOTE_POST_TEXT_LENGTH = 10_000;
 
-/** Sanitize a remote Note body and bound it before it reaches D1. */
+/** Sanitize a remote Note body and truncate it to the stored 200-char preview. */
 export function remotePostText(html: string): string {
-  return htmlToText(html).slice(0, MAX_REMOTE_POST_TEXT_LENGTH);
+  return htmlToText(html).slice(0, MAX_REMOTE_POST_TEXT_LENGTH).slice(0, REMOTE_TEXT_PREVIEW_LENGTH);
 }
 
 /**

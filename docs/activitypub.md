@@ -239,9 +239,11 @@ public posts** and stores them once in `posts` (with `actor_id`, no local owner)
   (`0156_ap_actor_rank.sql`); a failure leaves the previous scores intact.
   `AP_POOL_PREFERRED_LANGUAGE` selects the `contentMap` language (default `ja`).
 * Only public Notes are stored: the author must match the resolved actor, the
-  object id must live on the same origin, remote text is kept in full after
-  unsafe HTML is discarded (10,000-character safety cap) and folded after 200
-  characters in the UI. `unlisted` and private Notes are rejected because
+  object id must live on the same origin, and the sanitized remote text is
+  truncated to 200 characters to satisfy the `posts.text` CHECK. The browser
+  fetches the full Note from `ap_object_id` only when the reader expands the
+  fold; nothing longer than 200 characters is persisted. `unlisted` and
+  private Notes are rejected because
   this is public discovery. Numeric Mastodon ids are resolved to the same AP
   object id used by inbox delivery, so a Note appears once and a received
   `Delete` hides every copy. Blocked actors, sensitive posts and timestamps

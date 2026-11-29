@@ -66,7 +66,7 @@ owned in `user_titles` before it can be equipped.
 |---|---|---|
 | id | TEXT | nanoid, PK |
 | user_id | TEXT | FK → users(id) |
-| text | TEXT | ≤ 200 chars for local posts; remote posts ≤ 10,000 chars (import safety cap, folded after 200 in the UI) |
+| text | TEXT | ≤ 200 chars for every post; remote previews are folded at 200 and the full Note is fetched by the browser on demand |
 | hashtags | TEXT | JSON array |
 | payload_key | TEXT | R2 key for ZIP/SWF |
 | payload_type | TEXT | 'zip', 'swf', 'image', 'audio' |

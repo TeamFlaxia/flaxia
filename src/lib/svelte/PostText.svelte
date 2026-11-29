@@ -9,6 +9,7 @@ import { foldRemoteText } from '../../../shared/post-text.ts';
 import type { PostTextProps } from '../../../shared/types/post.ts';
 import { applyPostText } from '../../components/PostText.ts';
 import { t } from '../i18n.ts';
+import { canFetchRemoteText, loadRemotePostText } from '../post/remote-note-text.ts';
 
 let {
   text,
@@ -17,18 +18,43 @@ let {
   authorId,
   badgeType = null,
   foldRemote = false,
+  postId,
+  apObjectId,
 }: PostTextProps = $props();
 
 let host: HTMLDivElement;
 let rich = $state(false);
 let expanded = $state(false);
+let fullText = $state<string | null>(null);
 let generation = 0;
+let destroyed = false;
+let controller: AbortController | null = null;
 
 const enableColors = $derived(canUsePostColors({ badge_type: badgeType }));
-const fold = $derived(foldRemote ? foldRemoteText(text) : null);
-const visibleText = $derived(fold && !expanded ? fold.preview : text);
+// The server stores only the 200-char preview. Keep the 「続き」 affordance for
+// remote posts with a Note URL even when no longer body is available yet.
+const fetchable = $derived(canFetchRemoteText(postId, apObjectId, text));
+const body = $derived(fullText ?? text);
+const fold = $derived(foldRemote ? (foldRemoteText(body) ?? (fetchable ? { preview: body } : null)) : null);
+const visibleText = $derived(fold && !expanded ? fold.preview : body);
+
+async function loadFullText(): Promise<void> {
+  if (!fetchable || !postId || !apObjectId || fullText) return;
+  controller?.abort();
+  controller = new AbortController();
+  const signal = controller.signal;
+  const loaded = await loadRemotePostText(postId, apObjectId, signal);
+  if (!destroyed && loaded && signal === controller.signal) fullText = loaded;
+}
+
+function toggle(): void {
+  expanded = !expanded;
+  if (expanded) void loadFullText();
+}
 
 onDestroy(() => {
+  destroyed = true;
+  controller?.abort();
   // Invalidate any in-flight render before the host element goes away.
   generation++;
 });
@@ -77,7 +103,7 @@ $effect(() => {
       aria-expanded={expanded}
       onclick={(event) => {
         event.stopPropagation();
-        expanded = !expanded;
+        toggle();
       }}
     >
       {expanded ? t('post_text_show_less') : t('post_text_continue')}

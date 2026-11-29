@@ -554,6 +554,8 @@ export function updatePost(next: Partial<Post>): void {
         enablePostRefs: props.enablePostRefs,
         badgeType: props.post.badge_type,
         foldRemote: isRemotePost(props.post),
+        postId: props.post.id,
+        apObjectId: props.post.ap_object_id,
       });
       if (props.currentUser) {
         linkPreviewLoaded = true;
@@ -603,6 +605,8 @@ onMount(() => {
     enablePostRefs: props.enablePostRefs,
     badgeType: props.post.badge_type,
     foldRemote: isRemotePost(props.post),
+    postId: props.post.id,
+    apObjectId: props.post.ap_object_id,
   });
   if (props.post.poll) {
     /* PollWidget renders from props below */

@@ -434,4 +434,56 @@ describe('remote profile post text', () => {
       page.done();
     }
   });
+
+  it('expands a stored preview to the browser-fetched Note without writing it back', async () => {
+    const stored = 'う'.repeat(200);
+    const full = `${stored}${'え'.repeat(90)}`;
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = async (input, init) => {
+      requests.push({ url: String(input), init });
+      return new Response(JSON.stringify({ type: 'Note', content: `<p>${full}</p>` }), { status: 200 });
+    };
+    const page = await mount('src/lib/svelte/RemoteProfilePage.svelte', {
+      domain: 'remote.example',
+      username: 'bob',
+      currentUser: null,
+      initialProfile: {
+        actor: {
+          actor_url: 'https://remote.example/users/bob',
+          display_name: 'Bob',
+          icon_url: null,
+          bio: null,
+        },
+        posts: [
+          {
+            id: 'profile-fetch-1',
+            text: stored,
+            created_at: '2026-01-01T00:00:00.000Z',
+            ap_object_id: 'https://remote.example/users/bob/statuses/1',
+          },
+        ],
+      },
+    });
+    try {
+      const text = page.root.querySelector('.post-text');
+      const toggle = page.root.querySelector('button.post-text-fold-toggle');
+      assert.ok(text);
+      assert.ok(toggle, 'a 200-char remote preview must still offer the fold');
+      assert.equal(text.textContent, stored);
+      assert.deepEqual(requests, [], 'the Note is fetched only after expanding');
+
+      toggle.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await tick();
+      await tick();
+      assert.deepEqual(
+        requests.map((request) => request.url),
+        ['https://remote.example/users/bob/statuses/1'],
+      );
+      assert.equal(requests[0].init?.method, 'GET', 'display enrichment must be read-only');
+      assert.equal(requests[0].init?.body, undefined);
+      assert.equal(text.textContent, full);
+    } finally {
+      page.done();
+    }
+  });
 });

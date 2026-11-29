@@ -27,10 +27,6 @@ const IDEMPOTENT_MIGRATIONS = new Set([
   '0155_ap_pool_language.sql',
   '0156_ap_actor_rank.sql',
   '0157_remote_attachment_documents.sql',
-  '0158_remote_post_text_length.sql',
-  '0159_posts_timeline_indexes.sql',
-  '0160_posts_visibility_indexes.sql',
-  '0161_posts_search_triggers.sql',
 ]);
 const POOL_INDEXES = ['idx_ap_pool_fetched', 'idx_ap_pool_instance', 'idx_ap_pool_score'];
 
@@ -66,6 +62,24 @@ function poolIndexes(db: DatabaseSync): string[] {
 }
 
 describe('migration replay idempotency', () => {
+  it('has no posts rebuild or remote full-text storage migration', () => {
+    const removed = [
+      '0158_remote_post_text_length.sql',
+      '0159_posts_timeline_indexes.sql',
+      '0160_posts_visibility_indexes.sql',
+      '0161_posts_search_triggers.sql',
+      '0162_remote_post_text.sql',
+    ];
+    assert.deepEqual(
+      migrationFiles.filter((name) => removed.includes(name)),
+      [],
+    );
+    for (const file of migrationFiles) {
+      assert.doesNotMatch(migrationSql(file), /remote_post_text/, `${file} must not store full remote text`);
+      assert.doesNotMatch(migrationSql(file), /posts_new/, `${file} must not rebuild the posts table`);
+    }
+  });
+
   it('replays migrations on the same database without failing AP files or losing pool rows/indexes', () => {
     const db = new DatabaseSync(':memory:');
     try {
