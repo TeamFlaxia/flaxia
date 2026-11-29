@@ -114,22 +114,22 @@ export interface CrowdNodeConfig {
  */
 const CROWD_THEIA_ADAPTER_PINS: Record<string, TheiaAdapterPin> = {
   code: {
-    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/71950bc80ab762e4968dcc8f595b4a4639da36a2/theia-code-f32.gguf',
-    sha256: 'a051b00f8fc70c2506eded1cd91df8a54a4fb0592befd28a394d6dd9bd20e755',
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/148a0139aa0370e32fa153d46f68b4e0dcb9da38/theia-code-zero-f32.gguf',
+    sha256: '5e8f0bb1b7ff098ec3ae0483599f5aa354b5432e7df7978fb1e329aab8ceaf0f',
     maxBytes: 80767200,
-    revision: '71950bc80ab762e4968dcc8f595b4a4639da36a2',
+    revision: '148a0139aa0370e32fa153d46f68b4e0dcb9da38',
   },
   math: {
-    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/71950bc80ab762e4968dcc8f595b4a4639da36a2/theia-math-f32.gguf',
-    sha256: 'e4b6e02df51dc06f9cd9179a0d7bad75ae9092ac840a73e921a4e3595aae4d3b',
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/148a0139aa0370e32fa153d46f68b4e0dcb9da38/theia-math-zero-f32.gguf',
+    sha256: '85457b47eef61ba66d0b04ad4ee8072753256e370e92773a9f13e1f84ed3e1fc',
     maxBytes: 80767200,
-    revision: '71950bc80ab762e4968dcc8f595b4a4639da36a2',
+    revision: '148a0139aa0370e32fa153d46f68b4e0dcb9da38',
   },
   chat: {
-    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/71950bc80ab762e4968dcc8f595b4a4639da36a2/theia-chat-f32.gguf',
-    sha256: 'e58285ca4482343f8fa0f33a3e38667a158da74a2c69a394d945b15f114e9427',
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/148a0139aa0370e32fa153d46f68b4e0dcb9da38/theia-chat-zero-f32.gguf',
+    sha256: '7f2066cf98110c77a725e3a4f28506983e260c69c0ba3bd47c22ac97bd2f3529',
     maxBytes: 80767200,
-    revision: '71950bc80ab762e4968dcc8f595b4a4639da36a2',
+    revision: '148a0139aa0370e32fa153d46f68b4e0dcb9da38',
   },
 };
 
