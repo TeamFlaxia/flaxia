@@ -227,11 +227,11 @@ describe('GET /api/federated/posts', () => {
       [0, 0],
     );
 
-    // As soon as discovery publishes a ranked row, the fallback stops and the
-    // pool alone drives the tab.
+    // A ranked pool post leads, but inbox-delivered remote notes remain visible
+    // behind it instead of disappearing as soon as a pool row exists.
     seedPoolPost({ id: 'p-ranked', actor: ACTOR_B, score: 4 });
     const ranked = await getFeed(appFor(null), '/federated/posts');
-    assert.deepEqual(ids(ranked.posts), ['p-ranked']);
+    assert.deepEqual(ids(ranked.posts), ['p-ranked', 'r-new', 'r-old']);
   });
 
   it('keeps deep cursors within the Cloudflare URL budget', async () => {

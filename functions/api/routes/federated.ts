@@ -159,13 +159,15 @@ federated.get('/federated/posts', async (c) => {
          LEFT JOIN ap_pool_metrics pm ON pm.post_id = p.id
          LEFT JOIN ap_pool_language pl ON pl.post_id = p.id
          WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NOT NULL
-           -- The hourly discovery cron may not have populated the pool yet (or it
-           -- may have temporarily failed). Until then show the newest public
-           -- remote posts instead of an empty tab; once any pool row exists the
-           -- ranking is exactly as before.
-           AND (pm.post_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM ap_pool_metrics))
            ${seenHideSql} ${blockSql} ${cursorSql} ${visibility.sql}
-         ORDER BY (COALESCE(pm.score, 0) + ${languageSql}) * ${seenPenaltySql} DESC, p.created_at DESC, p.id DESC
+         -- Pool rows keep their cached popularity. Notes delivered through the
+         -- inbox have no pool row; give a recent one a small decaying score so
+         -- newly received federation content is visible even when the hourly
+         -- pool already has other rows.
+         ORDER BY (COALESCE(pm.score, 0) + ${languageSql} +
+           CASE WHEN pm.post_id IS NULL
+             THEN MAX(0, 2.0 - (julianday('now') - julianday(p.created_at)) * 2.0)
+             ELSE 0 END) * ${seenPenaltySql} DESC, p.created_at DESC, p.id DESC
          LIMIT ?`,
       )
       // Binds follow the textual placeholder order: WHERE (seen, blocks,
