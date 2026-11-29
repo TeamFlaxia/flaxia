@@ -10,7 +10,7 @@ Flaxia の開発に興味を持っていただき、ありがとうございま�
 
 ## バグ報告・機能提案
 
-Issue は GitHub の [Issues](https://github.com/RemydreScarlet/flaxia/issues) から報告してください。
+Issue は GitHub の [Issues](https://github.com/TeamFlaxia/flaxia/issues) から報告してください。
 
 - バグ報告では、再現手順・期待される動作・実際の動作・環境（ブラウザ、OS など）を明記してください。
 - 機能提案では、その機能が解決する問題と、ユースケースを説明してください。

@@ -253,7 +253,7 @@ JetBrains 製の TypeScript 特化 IDE。Biome のプラグインもあり。VS 
 ### クローン
 
 ```bash
-git clone https://github.com/RemydreScarlet/flaxia.git
+git clone https://github.com/TeamFlaxia/flaxia.git
 cd flaxia
 ```
 

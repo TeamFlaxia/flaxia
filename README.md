@@ -1,8 +1,8 @@
 # Flaxia
 
-[![CI](https://github.com/RemydreScarlet/flaxia/actions/workflows/ci.yml/badge.svg)](https://github.com/RemydreScarlet/flaxia/actions/workflows/ci.yml)
-[![Deploy](https://github.com/RemydreScarlet/flaxia/actions/workflows/deploy.yml/badge.svg)](https://github.com/RemydreScarlet/flaxia/actions/workflows/deploy.yml)
-[![Release](https://github.com/RemydreScarlet/flaxia/actions/workflows/release.yml/badge.svg)](https://github.com/RemydreScarlet/flaxia/actions/workflows/release.yml)
+[![CI](https://github.com/TeamFlaxia/flaxia/actions/workflows/ci.yml/badge.svg)](https://github.com/TeamFlaxia/flaxia/actions/workflows/ci.yml)
+[![Deploy](https://github.com/TeamFlaxia/flaxia/actions/workflows/deploy.yml/badge.svg)](https://github.com/TeamFlaxia/flaxia/actions/workflows/deploy.yml)
+[![Release](https://github.com/TeamFlaxia/flaxia/actions/workflows/release.yml/badge.svg)](https://github.com/TeamFlaxia/flaxia/actions/workflows/release.yml)
 
 SNS where posts are living, interactive applications.
 
