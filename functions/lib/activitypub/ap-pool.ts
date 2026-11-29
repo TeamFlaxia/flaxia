@@ -1,6 +1,7 @@
 /** Federated popularity pool: public ActivityPub Notes from known instances. */
 import type { Db, DbStatement } from '../ports/index.ts';
 import type { RemoteAttachment } from './attachments.ts';
+import { createEngagementReader } from './engagement.ts';
 import {
   discoverInstances,
   domainBudgets,
@@ -149,10 +150,30 @@ async function storeDiscoveredStatus(
       .bind(existing.id)
       .first();
     if (!poolRow || !budget.canRefresh) return null;
+    // A blocked/failed engagement fetch must not erase the counts from a
+    // previous successful refresh. The rest of the row (instance, fetched_at)
+    // still updates so the pool knows the actor was seen again.
+    let favourites = normalized.metrics.favourites;
+    let reblogs = normalized.metrics.reblogs;
+    if (entry.engagementAttempted && !entry.engagement) {
+      const previous = await env.DB.prepare('SELECT favourites, reblogs FROM ap_pool_metrics WHERE post_id = ?')
+        .bind(existing.id)
+        .first<{ favourites: number; reblogs: number }>();
+      if (previous) {
+        favourites = previous.favourites;
+        reblogs = previous.reblogs;
+      }
+    }
+    // The freshness term must still decay with the clock, even when the
+    // engagement counters came from a previous successful fetch.
+    const refreshScore = currentScore(
+      { ...normalized.metrics, favourites, reblogs },
+      String(normalized.post.created_at),
+    );
     await upsertPoolActor(env.DB, entry.actor);
     await env.DB.prepare(`UPDATE ap_pool_metrics SET instance = ?, favourites = ?, reblogs = ?,
       score = ?, fetched_at = ? WHERE post_id = ?`)
-      .bind(instance, normalized.metrics.favourites, normalized.metrics.reblogs, score, fetchedAt, existing.id)
+      .bind(instance, favourites, reblogs, refreshScore, fetchedAt, existing.id)
       .run();
     // A later refresh that omits language must not wipe an earlier detection.
     await env.DB.prepare(`INSERT INTO ap_pool_language (post_id, language) VALUES (?, ?)
@@ -248,6 +269,9 @@ export async function runPoolDiscovery(env: PoolEnv, options: PoolOptions = {}):
   const perActor = new Map<string, number>();
   const baseUrl = env.BASE_URL ?? 'https://flaxia.app';
   const preferred = preferredPoolLanguage(env);
+  // One reader for the whole run: it owns the fetch cap, concurrency and
+  // deadline, so popular posts from one peer cannot starve the other domains.
+  const engagement = createEngagementReader(env);
 
   for (const domain of await discoverInstances(env, maxInstances)) {
     const canInsert = result.inserted < maxTotal;
@@ -285,7 +309,7 @@ export async function runPoolDiscovery(env: PoolEnv, options: PoolOptions = {}):
           continue;
         }
         try {
-          const discovered = await fetchOutboxStatuses(env, actor, domain, maxPosts);
+          const discovered = await fetchOutboxStatuses(env, actor, domain, maxPosts, engagement);
           result.fetched += discovered.statuses.length;
           result.skipped += discovered.skipped;
           for (const entry of discovered.statuses) {

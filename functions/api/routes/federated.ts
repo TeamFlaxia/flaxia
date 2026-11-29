@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { clampLimit } from '../../lib/pagination.ts';
 import { resolveRequestUser } from '../helpers.ts';
 import { type Bindings, dbFromContext, type PostRow, type Variables } from '../types.ts';
+import federatedActions from './federated-actions.ts';
 import { discoverForEmptyFeed } from './federated-discovery.ts';
 import { enrichFeedPosts, visibilityFilter } from './posts/helpers.ts';
 
@@ -219,5 +220,7 @@ federated.get('/federated/posts', async (c) => {
   const nextCursor = posts.length >= limit ? encodeCursor(seen) : null;
   return c.json({ posts, next_cursor: nextCursor });
 });
+
+federated.route('/', federatedActions);
 
 export default federated;

@@ -20,6 +20,8 @@ import {
   validateSubmission,
 } from '../composer/logic.ts';
 import { mountMediaList } from '../composer/media-list.ts';
+import type { RemoteReplyTarget } from '../composer/reply-submit.ts';
+import { submitFederatedReply } from '../composer/reply-submit.ts';
 import { submitPost } from '../composer/submit.ts';
 import type { AttachPreviewHandle } from '../file-preview.ts';
 import { checkImageSizeLimit, detectAttachKind, renderFilePreview } from '../file-preview.ts';
@@ -51,9 +53,10 @@ interface Props {
   currentUser?: CurrentUser | null;
   onDraftSaved?: () => void;
   quotedPost?: QuotedPost | null;
+  replyToRemote?: RemoteReplyTarget | null;
 }
 
-let { onPostCreated, currentUser = null, onDraftSaved, quotedPost = null }: Props = $props();
+let { onPostCreated, currentUser = null, onDraftSaved, quotedPost = null, replyToRemote = null }: Props = $props();
 let user = $state(currentUser);
 
 const SAVED_DRAFTS_KEY = 'flaxia.saved_drafts';
@@ -67,7 +70,7 @@ let filePreviewHost: HTMLDivElement;
 let mediaListHost: HTMLDivElement;
 let thumbnailImage: HTMLImageElement;
 
-let text = $state('');
+let text = $state(replyToRemote ? `${replyToRemote.handle} ` : '');
 let submitting = $state(false);
 let errorText = $state('');
 let vaultNotice = $state('');
@@ -105,6 +108,7 @@ const progress = $derived(char.ratio.toFixed(3));
 
 onMount(() => {
   if (root) attachIcons(root);
+  if (replyToRemote && textarea) textarea.value = text;
   void initializeDrafts();
   restoreAutosave();
   vaultUnsubscribe = subscribeVault(() => void handleVaultChange());
@@ -668,15 +672,17 @@ async function submit(): Promise<void> {
       options: pollOptions,
       durationMs: Number(pollDuration),
     });
-    const post = await submitPost({
-      text: value,
-      selectedFile,
-      selectedMedia,
-      selectedThumbnail,
-      poll,
-      quotedPostId: quotedPost?.id ?? undefined,
-      visibility,
-    });
+    const post = replyToRemote
+      ? await submitFederatedReply(replyToRemote, value, visibility === 'unlisted' ? 'unlisted' : 'public')
+      : await submitPost({
+          text: value,
+          selectedFile,
+          selectedMedia,
+          selectedThumbnail,
+          poll,
+          quotedPostId: quotedPost?.id ?? undefined,
+          visibility,
+        });
     text = '';
     if (textarea) textarea.value = '';
     autosize();

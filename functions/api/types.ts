@@ -66,6 +66,14 @@ export function dbFromContext(c: { env: Bindings }): D1Database {
 }
 
 /**
+ * The same boundary accessor for routes that need the whole binding set
+ * (e.g. the AP delivery queue), so feature modules avoid platform expressions.
+ */
+export function bindingsFromContext(c: { env: Bindings }): Bindings {
+  return c.env;
+}
+
+/**
  * Body shape of an SRP re-authentication proof: the output of
  * `/api/auth/reauth/start` plus the client's `A` and `M1`. The password itself
  * never appears in a request body — see docs/e2ee.md.

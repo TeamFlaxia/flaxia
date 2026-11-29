@@ -39,6 +39,8 @@ export interface NoteInput {
   created_at: string;
   visibility?: Visibility;
   parent_id?: string | null;
+  /** Absolute URL of the parent when the parent is a Note on another instance. */
+  replyTo?: string | null;
   root_id?: string | null;
   sensitive?: boolean;
   attachments?: NoteAttachment[];
@@ -295,7 +297,9 @@ export function buildNoteObject(
 
   if (tags.length > 0) note.tag = tags;
   if (post.attachments && post.attachments.length > 0) note.attachment = post.attachments;
-  if (post.parent_id) note.inReplyTo = noteUrl(baseUrl, post.parent_id);
+  // A reply to a federated post keeps the remote Note URL as `inReplyTo`;
+  // local replies keep addressing the local note URL.
+  if (post.replyTo || post.parent_id) note.inReplyTo = post.replyTo ?? noteUrl(baseUrl, post.parent_id as string);
   if (post.parent_id) {
     note.replies = {
       id: `${id}/replies`,

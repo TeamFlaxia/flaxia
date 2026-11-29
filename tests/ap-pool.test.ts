@@ -420,7 +420,10 @@ describe('generic ActivityPub popularity pool', () => {
         skipped: 2,
         errors: 0,
       });
-      assert.ok(stub.requests.every((url) => url.includes('/outbox') || url === ACTOR_URL));
+      assert.ok(
+        stub.requests.every((url) => url.includes('/outbox') || url === ACTOR_URL || url === OBJECT_ID),
+        'only the actor, its outbox and the Note itself may be fetched',
+      );
       const metrics = await db
         .prepare(`SELECT pm.favourites, pm.reblogs, pm.instance FROM ap_pool_metrics pm
           JOIN posts p ON p.id = pm.post_id WHERE p.ap_object_id = ?`)
