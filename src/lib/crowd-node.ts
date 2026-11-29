@@ -108,28 +108,60 @@ export interface CrowdNodeConfig {
 }
 
 /**
- * Theia LoRA pins from `theia/model-dev/adapters.json`. Browser nodes cannot
- * read `process.env`, so `@flaxia/node` needs them via `theiaAdapterPins`; it
- * advertises `theia-expert-<id>` only for pins it can verify.
+ * Pins for the eight no-op (all-zero) Theia LoRA experts e0..e7. Browser nodes
+ * cannot read `process.env`, so `@flaxia/node` receives them via
+ * `theiaAdapterPins`; it advertises `theia-expert-<id>` (e.g.
+ * `theia-expert-e0`) only for pins it can verify. Every pin points at the same
+ * HF revision so the advertised expert set stays consistent.
  */
 const CROWD_THEIA_ADAPTER_PINS: Record<string, TheiaAdapterPin> = {
-  code: {
-    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/148a0139aa0370e32fa153d46f68b4e0dcb9da38/theia-code-zero-f32.gguf',
-    sha256: '5e8f0bb1b7ff098ec3ae0483599f5aa354b5432e7df7978fb1e329aab8ceaf0f',
+  e0: {
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/0573fcc9a8a6820201184983cb65aeee530e0440/theia-e0-zero-f32.gguf',
+    sha256: '1e39d820cd7a31632792eb39e299ed086d76a1d7d3c82d9b68376ddb65d310ba',
     maxBytes: 80767200,
-    revision: '148a0139aa0370e32fa153d46f68b4e0dcb9da38',
+    revision: '0573fcc9a8a6820201184983cb65aeee530e0440',
   },
-  math: {
-    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/148a0139aa0370e32fa153d46f68b4e0dcb9da38/theia-math-zero-f32.gguf',
-    sha256: '85457b47eef61ba66d0b04ad4ee8072753256e370e92773a9f13e1f84ed3e1fc',
+  e1: {
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/0573fcc9a8a6820201184983cb65aeee530e0440/theia-e1-zero-f32.gguf',
+    sha256: '14e0b274b796d2b8d3174bb40cd892992baa24dd55c69707e0024096828c90f3',
     maxBytes: 80767200,
-    revision: '148a0139aa0370e32fa153d46f68b4e0dcb9da38',
+    revision: '0573fcc9a8a6820201184983cb65aeee530e0440',
   },
-  chat: {
-    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/148a0139aa0370e32fa153d46f68b4e0dcb9da38/theia-chat-zero-f32.gguf',
-    sha256: '7f2066cf98110c77a725e3a4f28506983e260c69c0ba3bd47c22ac97bd2f3529',
+  e2: {
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/0573fcc9a8a6820201184983cb65aeee530e0440/theia-e2-zero-f32.gguf',
+    sha256: '33415d6880f8fa92db515bd7c899137f2786e237eabaca5436804e0b7562d776',
     maxBytes: 80767200,
-    revision: '148a0139aa0370e32fa153d46f68b4e0dcb9da38',
+    revision: '0573fcc9a8a6820201184983cb65aeee530e0440',
+  },
+  e3: {
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/0573fcc9a8a6820201184983cb65aeee530e0440/theia-e3-zero-f32.gguf',
+    sha256: 'fd1b849f70ac965434c3651146e4455e353255ec7beec0757ec073bfb7c89cf7',
+    maxBytes: 80767200,
+    revision: '0573fcc9a8a6820201184983cb65aeee530e0440',
+  },
+  e4: {
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/0573fcc9a8a6820201184983cb65aeee530e0440/theia-e4-zero-f32.gguf',
+    sha256: 'c494940c63877cbe4c794c29d7ef578b234ca9af14f7ed66f010db4308c32abc',
+    maxBytes: 80767200,
+    revision: '0573fcc9a8a6820201184983cb65aeee530e0440',
+  },
+  e5: {
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/0573fcc9a8a6820201184983cb65aeee530e0440/theia-e5-zero-f32.gguf',
+    sha256: 'b8fab9c20cef91c9555f4f2625d36708e4bfd3b5e9a2dbdb194d1f52d91e9e92',
+    maxBytes: 80767200,
+    revision: '0573fcc9a8a6820201184983cb65aeee530e0440',
+  },
+  e6: {
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/0573fcc9a8a6820201184983cb65aeee530e0440/theia-e6-zero-f32.gguf',
+    sha256: '4d36a4ba3d5866fd70c5ce15300ad7eaa4e0b223e855bb318d105db360a1f323',
+    maxBytes: 80767200,
+    revision: '0573fcc9a8a6820201184983cb65aeee530e0440',
+  },
+  e7: {
+    url: 'https://huggingface.co/RemydreScarlet/theia-lora-adapters/resolve/0573fcc9a8a6820201184983cb65aeee530e0440/theia-e7-zero-f32.gguf',
+    sha256: '671d26fdec21d120ffe01907752474a93b10dac97c9a1cb96ff9ac71c959906c',
+    maxBytes: 80767200,
+    revision: '0573fcc9a8a6820201184983cb65aeee530e0440',
   },
 };
 
