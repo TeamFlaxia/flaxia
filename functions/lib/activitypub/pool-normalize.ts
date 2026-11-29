@@ -1,6 +1,6 @@
 import { freshnessBoost } from '../scoring.ts';
 import { audienceEntries, isPublicAddress } from './context.ts';
-import { htmlToText } from './text.ts';
+import { remotePostText } from './text.ts';
 
 export type PoolMetrics = {
   favourites: number;
@@ -56,7 +56,6 @@ export type PoolActorInfo = {
   iconUrl?: string | null;
 };
 const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000;
-const MAX_POST_TEXT = 200;
 const safeCount = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
 export function recordOf(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -154,9 +153,11 @@ export function normalizeApNote(
   try {
     if (new URL(baseUrl).origin === objectId.origin) return null;
   } catch {}
+  // Preserve main's contentMap language selection while keeping remote text in
+  // full (bounded only by the remote ingest cap, not the local 200-char limit).
   const selected = selectContentMap(recordOf(status.contentMap), preferredLanguage);
   const rawContent = selected.content ?? firstString(status.content, status.text) ?? '';
-  const text = htmlToText(rawContent).slice(0, MAX_POST_TEXT);
+  const text = remotePostText(rawContent);
   const createdAt = firstString(status.created_at, status.published);
   const timestamp = createdAt ? new Date(createdAt).getTime() : Number.NaN;
   if (!text || !createdAt || !Number.isFinite(timestamp) || timestamp > Date.now() + MAX_CLOCK_SKEW_MS) return null;
