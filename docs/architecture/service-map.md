@@ -1,7 +1,7 @@
 # Service map
 
-- Status: current topology + the approved mail split
-- Updated: 2026-11-23
+- Status: current topology + the approved mail split + cross-cutting secret ownership
+- Updated: 2026-11-30
 - Related: `TODO.md` (全体プラン / 分割判断基準),
   `docs/architecture/platform-neutrality.md`, `docs/deployment.md`,
   `docs/architecture.md`
@@ -19,11 +19,11 @@ owns which data so a future split (or a rollback) has a fixed reference.
 | `flaxia` (this repo) | Pages app `flaxia` → `https://flaxia.app` | D1 `flaxia`, R2 `flaxia-content`, KV `CACHE`, Vectorize `flaxia-posts-768`, queue `activitypub-delivery`, DO namespaces bound from `notif-stream` / `multiplayer-worker` | `MAIL_INTERNAL_SECRET`, `CROWD_API_KEY`, `CROWD_WEBHOOK_SIGNING_SECRET`, `GITHUB_APP_*`, `STRIPE_*`, `VAPID_*` | GitHub Actions `deploy-pages` in `.github/workflows/deploy.yml` after CI on `main` | SNS core; intentionally a monolith |
 | `TeamFlaxia/flaxia-auth` | Worker `flaxia-auth` → `https://auth.flaxia.app`; trusted surface `FlaxiaBridge` (bound as `AUTH_SERVICE`) | D1 `flaxia-auth-prod` | Auth/OAuth signing material and the auth-side secrets documented in that repo | `flaxia-auth` CI `deploy` job on `main` | Production credential authority since 2026-10-30 (`AUTH_AUTHORITY_MODE=flaxia-auth`) |
 | `TeamFlaxia/flaxia-mail` (new) | Worker `flaxia-mail` + `@flaxia/mail-contract` (vendored tarball `flaxia/vendor/flaxia-mail-contract-0.1.1.tgz`; never uploaded to the npm registry); no `workers.dev` route (Service Binding + Email Routing only) | D1 `flaxia-mail`, R2 `flaxia-mail-content`, queues `flaxia-mail-queue` / `flaxia-mail-dlq` | `MAIL_INTERNAL_SECRET`, `MAIL_THREAD_SECRET` | `flaxia-mail` CI `deploy-worker` job on `main`; contract releases are git-tagged `contract-vX.Y.Z` | Split approved; the Worker has moved out of this repo. Apex cutover 2026-11-07 |
-| `TeamFlaxia/flaxia-crowd` | Orchestrator → `https://crowd.flaxia.app` | Crowd-owned orchestration state (not Flaxia D1) | `CROWD_API_KEY`; webhook signing secret (set on both sides) | `release.yml` builds `node-vX.Y.Z` / `sdk-vX.Y.Z` GitHub Releases (never uploaded to the npm registry); orchestrator deploy is not part of this repo's workflow | Active; Flaxia vendors `@flaxia/node` 0.11.7 from `vendor/` and serves its browser bundle same-origin at `/crowd/v0.11.7-0/` |
+| `TeamFlaxia/flaxia-crowd` | Orchestrator → `https://crowd.flaxia.app` | Crowd-owned orchestration state (not Flaxia D1); `packages/node-native` is a Rust resident node (registration / heartbeat / reconnect, Linux `image-process`) | `CROWD_API_KEY` (the **same value** is also configured on the Theia Pages project — see below); webhook signing secret (set on both sides) | `release.yml` builds `node-vX.Y.Z` / `sdk-vX.Y.Z` GitHub Releases (never uploaded to the npm registry); orchestrator deploy is not part of this repo's workflow | Active; Flaxia **and Theia** vendor `@flaxia/node` 0.11.7 and serve their browser bundles same-origin at `/crowd/v0.11.7-0/`. Crowd owns the `theia-inference` executor and the `flaxia-subscribe-v1` handshake |
 | `TeamFlaxia/friedflaxia` | No separate deploy unit; vendored as wasm into `flaxia-crowd` at a pinned commit | — | — | Built/pinned by `flaxia-crowd` | Active |
-| `flaxia-studio` | Separate app repo | Out of scope here | Out of scope here | Own repo | Out of scope (another AI is working on it) |
-| `theia` | Separate private repo | Out of scope here | Out of scope here | Own repo | Out of scope (another AI is working on it) |
-| `flaxia-developer-portal` | Separate repo; deploy unit and origin are not part of this repo's deploy graph | Not owned by `flaxia` | Not managed from this repo | Not documented in this workspace | Separate repo; out of scope for this pass |
+| `flaxia-studio` | Separate app repo; static browser IDE, no deploy unit in this workspace | No Flaxia-owned data | Its CI (`ci.yml`, push/PR) uses no secrets and has no deploy job; deployment and app secrets are owned by the studio repo | Own repo; **no deploy workflow here** (manual/separate) | Out of scope for edits (another AI); strict CSP + opaque game frames stay on the studio side |
+| `theia` | Separate private repo; Pages project `theia` (alpha preview alias; production branch `main` deployed manually per `theia/docs/release.md`) | No Flaxia-owned data; internal-test alpha only (no auth / rate limiting / production observability) | **`CROWD_API_KEY` is a Pages secret on the `theia` project and shares its value with Flaxia/Crowd**; also `CROWD_ORCHESTRATOR_URL`, `THEIA_INFERENCE_MODE`, `THEIA_ALLOWED_ORIGIN`, `THEIA_CROWD_ALLOWED_HOSTS` are Pages secrets, never stored in `wrangler.toml` or the repo | `theia-v*` tag runs `release.yml` (prerelease tarball) and `deploy-pages.yml` (verified tag → `alpha` Pages branch); both check `tag == theia-v + package.json.version` | Active internal-test alpha; consumes Crowd's `theia-inference` workload and subscribes with `flaxia-subscribe-v1` |
+| `flaxia-developer-portal` | Separate repo; deploy unit `flaxia-developer` Pages → `https://flaxia-developer.pages.dev`, not in this repo's deploy graph | No D1/R2/KV of its own; docs are copied from pinned git submodules into `dist/docs/` | Only Cloudflare deploy credentials `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` as GitHub secrets; **no Flaxia or Crowd app secrets** | `deploy.yml` on `main` push (checkout with submodules → `scripts/build.mjs` → `wrangler pages deploy dist --project-name flaxia-developer`) | Active; `flaxia` / `flaxia-crowd` / `flaxia-auth` are commit-pinned submodules (`.gitmodules`, `docs.config.mjs`) |
 
 ## Deploy units inside the `flaxia` repo
 
@@ -68,6 +68,24 @@ deploy. The Crowd browser node bundle is likewise in-app: the Pages build copies
 path-versioned, and immutably cached. There is no unpkg asset proxy; only
 `/api/crowd/webhook` and `/api/crowd/scan-file` remain as Crowd routes, and
 `unpkg.com` in CSP is for Ruffle alone.
+
+## Cross-cutting contracts and secret ownership
+
+These span the repositories above; each row has exactly one producer/owner.
+
+| Contract / secret | Owner | Consumers | Notes |
+|---|---|---|---|
+| `theia-inference` workload | Crowd: `packages/sdk` (`ROUTABLE_WORKLOADS`), `packages/node/src/workloads/theia.ts`, `packages/node/src/workloads/friedflaxia/theia.ts`; contract in `flaxia-crowd/docs/theia-integration.md` | Theia `src/lib/adapters/crowd/crowd-inference.ts` / `ensemble-inference.ts` (`THEIA_CROWD_WORKLOAD`), and Flaxia's `src/lib/crowd-node.ts` capability list | Crowd gives this workload a 30-minute pending cap (other workloads keep minutes) because it waits for a LoRA-equipped node |
+| `flaxia-subscribe-v1` subscribe handshake | Crowd SDK `packages/sdk/src/handshake.ts` + worker `/crowd/subscribe` | Theia `src/lib/adapters/crowd/subscribe.ts` | WebSocket subprotocols are `flaxia-subscribe-v1` and `bearer.<subscribeToken>`; the token is never sent as a query parameter. Both sides pin the same protocol string. |
+| `CROWD_API_KEY` | Crowd authenticates by a hash of this value stored in Crowd-owned D1 | Flaxia Pages (`functions/lib/crowd.ts`, `wrangler.toml`) **and Theia Pages** | Theia reuses the existing value rather than adding a new Crowd secret: `theia/.github/workflows/deploy-pages.yml` reads `${{ secrets.CROWD_API_KEY }}` and runs `npx wrangler pages secret put CROWD_API_KEY --project-name theia`. It lives only as a **Pages secret** (project-wide, so alpha and prod branches share it — `theia/docs/release.md`), never in `wrangler.toml` or the repo. |
+| `@flaxia/node` 0.11.7 browser bundle | Crowd release `node-v0.11.7` + vendored `flaxia-node-0.11.7.tgz` | Flaxia and Theia | Both vendor `vendor/flaxia-node-0.11.7.tgz` as a `file:` dependency and copy `node_modules/@flaxia/node/dist` into `dist/crowd/v0.11.7-0/` for same-origin, path-versioned, immutable serving. Theia pins the version in `src/lib/crowd-node.ts` and `scripts/crowd-postbuild.mjs`. |
+| `flaxia-crowd/packages/node-native` | Crowd (Rust crate `flaxia-node-native`) | Volunteer/operator nodes | Resident registration/WebSocket/heartbeat/reconnect client; Linux `image-process` runs in a restricted child process. Published in the developer portal as `crowd/packages/node-native.md`. |
+
+The developer portal holds no Flaxia/Crowd app secret. Its submodules are pinned to
+commits and `scripts/build.mjs` copies only the files listed in `docs.config.mjs`
+into `dist/docs/`; rebuilding on `main` push refreshes the static docs site.
+Studio's CI uses no secrets and has no deploy job, so its deployment and secret
+operation remain owned by the studio repo.
 
 ## Dependency diagram
 
@@ -130,6 +148,16 @@ and the `MAIL_SERVICE` binding.
   ports, and `createCloudflareServices` is currently used by
   `functions/api/routes/media.ts` alone. Media upload
   (`functions/lib/media-upload.ts`) is fully port-based, but the remaining
-  baseline is **92 files / 147 violations** in
+  baseline is **94 files / 151 violations** in
   `tests/architecture-baseline.json`. Until the Db port covers more routes, a
   split would copy Cloudflare-specific data access across repositories.
+
+  To regenerate these numbers from the source of truth (no hand-edited count):
+
+  ```sh
+  node -e "const b=require('./tests/architecture-baseline.json'); console.log(Object.keys(b).length+' files / '+Object.values(b).reduce((n,a)=>n+a.length,0)+' violations')"
+  ```
+
+  TODO: move this one-liner into `scripts/test-group.mjs` (or a small
+  `scripts/baseline-count.mjs`) and have CI paste the result here, so the
+  documented count cannot drift from the ratchet.
