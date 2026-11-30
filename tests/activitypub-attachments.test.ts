@@ -1,15 +1,9 @@
 // Inbound ActivityPub attachments: media stays inline, archives become links.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import {
-  parseRemoteAttachments,
-  remoteAttachmentKind,
-  storeRemoteAttachments,
-} from '../functions/lib/activitypub/attachments.ts';
-import { enrichPostsWithAttachments } from '../functions/lib/attachments.ts';
+import { remoteAttachmentKind } from '../functions/lib/activitypub/attachments.ts';
 import { type PostRow, renderPostArticle } from '../functions/lib/render-html.ts';
 import { attachmentUrl } from '../src/lib/media/attachments.ts';
-import { createTestDatabase } from './helpers/d1.ts';
 
 describe('remoteAttachmentKind', () => {
   it('classifies by media type first', () => {
@@ -28,143 +22,6 @@ describe('remoteAttachmentKind', () => {
     assert.equal(remoteAttachmentKind('application/zip', '/games/a.zip'), 'document');
     assert.equal(remoteAttachmentKind('text/html', '/games/a.html'), 'document');
     assert.equal(remoteAttachmentKind('application/x-shockwave-flash', '/games/a.swf'), 'document');
-  });
-});
-
-describe('parseRemoteAttachments', () => {
-  it('keeps absolute http(s) URLs and drops everything else', () => {
-    const out = parseRemoteAttachments({
-      attachment: [
-        { type: 'Document', mediaType: 'image/png', url: 'https://cdn.example/a.png' },
-        { type: 'Document', mediaType: 'video/mp4', url: { href: 'https://cdn.example/b.mp4' } },
-        { type: 'Document', mediaType: 'application/zip', url: 'https://cdn.example/game.zip' },
-        { type: 'Document', mediaType: 'image/png', url: 'javascript:alert(1)' },
-        { type: 'Document', mediaType: 'image/png', url: 'data:image/png;base64,AAAA' },
-        { type: 'Document', mediaType: 'image/png', url: 'https://cdn.example/a.png' },
-        null,
-        'nope',
-      ],
-    });
-    assert.deepEqual(out, [
-      { url: 'https://cdn.example/a.png', kind: 'image' },
-      { url: 'https://cdn.example/b.mp4', kind: 'video' },
-      { url: 'https://cdn.example/game.zip', kind: 'document' },
-    ]);
-  });
-
-  it('caps a hostile attachment list', () => {
-    const attachment = Array.from({ length: 100 }, (_, i) => ({
-      mediaType: 'image/png',
-      url: `https://cdn.example/${i}.png`,
-    }));
-    assert.equal(parseRemoteAttachments({ attachment }).length, 32);
-  });
-
-  it('handles a missing list', () => {
-    assert.deepEqual(parseRemoteAttachments({}), []);
-  });
-
-  it('accepts AP Image/Video/Audio types with href URLs and type arrays', () => {
-    assert.deepEqual(
-      parseRemoteAttachments({
-        attachment: [
-          { type: ['Image'], url: { href: 'https://cdn.example/a.webp' } },
-          { type: 'Video', url: { href: 'https://cdn.example/b.mp4' } },
-          { type: 'Audio', url: { href: 'https://cdn.example/c.mp3' } },
-          { type: 'Document', url: { href: 'https://cdn.example/doc.pdf' } },
-        ],
-      }),
-      [
-        { url: 'https://cdn.example/a.webp', kind: 'image' },
-        { url: 'https://cdn.example/b.mp4', kind: 'video' },
-        { url: 'https://cdn.example/c.mp3', kind: 'audio' },
-        { url: 'https://cdn.example/doc.pdf', kind: 'document' },
-      ],
-    );
-  });
-
-  it('reads Mastodon REST media_attachments with lower-case types', () => {
-    assert.deepEqual(
-      parseRemoteAttachments({
-        media_attachments: [
-          { type: 'image', url: 'https://cdn.example/a.png' },
-          { type: 'gifv', url: 'https://cdn.example/b.mp4' },
-          { type: 'audio', remote_url: 'https://cdn.example/c.ogg' },
-          { type: 'unknown', url: 'https://cdn.example/game.zip' },
-        ],
-      }),
-      [
-        { url: 'https://cdn.example/a.png', kind: 'image' },
-        { url: 'https://cdn.example/b.mp4', kind: 'video' },
-        { url: 'https://cdn.example/c.ogg', kind: 'audio' },
-        { url: 'https://cdn.example/game.zip', kind: 'document' },
-      ],
-    );
-  });
-
-  it('drops credential-bearing URLs', () => {
-    assert.deepEqual(parseRemoteAttachments({ attachment: [{ url: 'https://user:pass@cdn.example/a.png' }] }), []);
-  });
-});
-
-describe('stored remote attachments', () => {
-  it('survive the real post_attachments schema with the right kind and position', async () => {
-    const db = createTestDatabase();
-    try {
-      await db
-        .prepare(`INSERT INTO posts (id, user_id, username, text, status, created_at)
-                  VALUES ('p1', '', 'alice@remote.example', 'hi', 'published', ?)`)
-        .bind('2026-01-01T00:00:00.000Z')
-        .run();
-      await storeRemoteAttachments(db, 'p1', {
-        attachment: [
-          { type: 'Image', url: { href: 'https://cdn.example/a.png' } },
-          { type: 'Document', mediaType: 'application/zip', url: 'https://cdn.example/game.zip' },
-        ],
-      });
-      const rows = await db
-        .prepare('SELECT r2_key, kind, position FROM post_attachments WHERE post_id = ? ORDER BY position')
-        .bind('p1')
-        .all<{ r2_key: string; kind: string; position: number }>();
-      assert.deepEqual(
-        rows.results.map((row) => ({ ...row })),
-        [
-          { r2_key: 'https://cdn.example/a.png', kind: 'image', position: 1 },
-          { r2_key: 'https://cdn.example/game.zip', kind: 'document', position: 2 },
-        ],
-      );
-    } finally {
-      db.close();
-    }
-  });
-
-  it('are enriched back onto posts as remote audio/document URLs', async () => {
-    const db = createTestDatabase();
-    try {
-      await db
-        .prepare(`INSERT INTO posts (id, user_id, username, text, status, created_at)
-                  VALUES ('p1', '', 'alice@remote.example', 'hi', 'published', ?)`)
-        .bind('2026-01-01T00:00:00.000Z')
-        .run();
-      await storeRemoteAttachments(db, 'p1', {
-        attachment: [
-          { type: 'Audio', url: 'http://cdn.example/voice.mp3' },
-          { type: 'Document', url: 'https://cdn.example/archive.zip' },
-        ],
-      });
-      const posts: Array<{ id: string; attachments?: unknown }> = [{ id: 'p1' }];
-      await enrichPostsWithAttachments(posts, db);
-      assert.deepEqual(posts[0]?.attachments, [
-        { r2_key: 'http://cdn.example/voice.mp3', kind: 'audio', position: 1 },
-        { r2_key: 'https://cdn.example/archive.zip', kind: 'document', position: 2 },
-      ]);
-      assert.equal(
-        attachmentUrl({ r2_key: 'http://cdn.example/voice.mp3', kind: 'audio', position: 1 }),
-        'http://cdn.example/voice.mp3',
-      );
-    } finally {
-      db.close();
-    }
   });
 });
 

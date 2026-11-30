@@ -1,5 +1,4 @@
 import type { FederationEnv } from '../lib/activitypub/fetch.ts';
-import { hydrateRemotePostTexts } from '../lib/activitypub/remote-note-text.ts';
 import { enrichPostsWithAttachments } from '../lib/attachments';
 import { batchGetFreshAndBookmarkStatus } from './helpers';
 import { visibilityFilter } from './routes/posts/helpers.ts';
@@ -35,8 +34,6 @@ export async function enrichPostsForFeed(
     enrichPostsWithAttachments(posts, db),
     enrichPostsWithReactions(posts, db, currentUserId),
   ]);
-  // Response only: full Note bodies never go back into D1 or KV.
-  await hydrateRemotePostTexts(posts, env);
 }
 
 export async function enrichPostsWithPolls(
@@ -161,7 +158,7 @@ export async function enrichPostsWithQuotes(
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.id IN (${placeholders}) ${visibility.sql}`,
+       WHERE p.id IN (${placeholders}) AND p.actor_id IS NULL ${visibility.sql}`,
       )
       .bind(...quotedIds, ...visibility.params)
       .all<QuotedPostRow>();

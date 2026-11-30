@@ -1,9 +1,7 @@
 import { type Context } from 'hono';
 import { canUsePostColors } from '../../../../shared/entitlements.ts';
 import { hasPostColors } from '../../../../shared/post-colors.ts';
-import { enrichPostsWithRemoteAuthors } from '../../../lib/activitypub/authors';
 import type { FederationEnv } from '../../../lib/activitypub/fetch.ts';
-import { hydrateRemotePostTexts } from '../../../lib/activitypub/remote-note-text.ts';
 import {
   enrichPostsWithAttachments,
   MAX_ATTACHMENTS,
@@ -83,14 +81,12 @@ export async function ensureReactionsTable(db: D1Database): Promise<void> {
 
 export const RECOMMENDED_SELECT = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count,
   COALESCE(p.reply_count, 0) as reply_count, 
-  COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, (p.actor_id IS NOT NULL) AS is_remote, p.visibility`;
+  COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility`;
 
 /**
  * SQL predicate that limits rows of `posts p` to what a local viewer may see.
  *
  * - `public` / `unlisted` are visible to everyone.
- * - Remote Notes obey their stored visibility too: the inbound ActivityPub
- *   handler derives it from the Note's audience.
  * - `private` (Followers only) is visible to the post's author, to the thread's
  *   original author (`visibility_root_author_id`) and to local followers of the
  *   original author (falling back to the poster for legacy rows), so a private
@@ -118,9 +114,6 @@ export function visibilityFilter(currentUserId: string | null | undefined): {
         p.user_id = ? OR p.visibility_root_author_id = ? OR EXISTS (
           SELECT 1 FROM follows
           WHERE follower_id = ? AND followee_id = COALESCE(p.visibility_root_author_id, p.user_id)
-        ) OR EXISTS (
-          SELECT 1 FROM ap_following f
-          WHERE f.local_user_id = ? AND f.target_actor_url = p.actor_id AND f.status = 'accepted'
         )
       ))
       OR (COALESCE(p.visibility, 'public') = 'direct' AND (
@@ -131,7 +124,7 @@ export function visibilityFilter(currentUserId: string | null | undefined): {
         )
       ))
     )`,
-    params: [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId],
+    params: [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId],
   };
 }
 
@@ -187,9 +180,6 @@ export async function enrichFeedPosts(
     enrichPostsWithAttachments(posts, db),
     enrichPostsWithReactions(posts, db, currentUserId),
   ]);
-  await enrichPostsWithRemoteAuthors(posts as Array<Record<string, unknown>>, db);
-  // Response-only: the DB and any shared cache keep the 200-character preview.
-  await hydrateRemotePostTexts(posts, env);
 }
 
 export async function autoRestoreIfEligible(db: D1Database, postId: string): Promise<void> {

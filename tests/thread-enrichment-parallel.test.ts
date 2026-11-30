@@ -147,12 +147,11 @@ describe('thread enrichment is batched and off the critical path', () => {
       'enrichPostsForFeed must operate on the merged array, not just one post',
     );
 
-    // Remote authors must run after feed enrichment: enrichPostsWithQuotes
-    // populates quoted_post, which the author helper also inspects.
-    const feedIndex = threadSrc.indexOf('await enrichPostsForFeed(');
-    const authorsIndex = threadSrc.indexOf('await enrichPostsWithRemoteAuthors(');
-    assert.ok(feedIndex > -1 && authorsIndex > -1, 'both batched enrichers must be awaited');
-    assert.ok(feedIndex < authorsIndex, 'remote-author enrichment must follow feed enrichment');
+    assert.ok(threadSrc.includes('await enrichPostsForFeed('), 'the batched enricher must be awaited');
+    assert.ok(
+      !threadSrc.includes('enrichPostsWithRemoteAuthors'),
+      'remote author decoration is gone: local-only reads must not fetch remote profiles',
+    );
   });
 
   it('/thread schedules the embedding existence check and dispatch via waitUntil', () => {

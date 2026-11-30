@@ -1,6 +1,7 @@
-// Remote Note bodies are never persisted in full: `posts.text` keeps its
-// original 200-character CHECK for every row, and the browser fetches the full
-// Note on demand. These tests exercise the real migrated SQLite schema.
+// Remote Notes are mirrored only as hidden rows for outbound federation; no
+// remote body is displayed or hydrated. `posts.text` keeps its original
+// 200-character CHECK for every row. These tests exercise the real migrated
+// SQLite schema.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createTestDatabase } from './helpers/d1.ts';
@@ -23,7 +24,7 @@ async function insertPost(
 }
 
 describe('posts text constraint', () => {
-  it('keeps the 200-character CHECK for local and remote posts alike', async () => {
+  it('keeps the 200-character CHECK for local posts and hidden mirrors alike', async () => {
     const db = createTestDatabase();
     try {
       await insertPost(db, 'local-ok', 'a'.repeat(200), null);
@@ -37,7 +38,7 @@ describe('posts text constraint', () => {
       await assert.rejects(
         () => insertPost(db, 'remote-too-long', 'あ'.repeat(250), 'https://remote.example/users/alice'),
         /CHECK constraint failed/,
-        'remote posts must be truncated at ingest, not stored in full',
+        'mirror rows must not smuggle a full remote body past the CHECK',
       );
 
       const stored = await db

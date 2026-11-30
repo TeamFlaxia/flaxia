@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
-import { enrichPostsWithRemoteAuthors } from '../../../lib/activitypub/authors';
 import { normalizeReactionEmoji, REMOTE_LIKE_EMOJI } from '../../../lib/activitypub/reactions.ts';
 import { enrichPostsWithAttachments } from '../../../lib/attachments';
 import { sendPushToAll, waitUntil } from '../../../lib/notify';
@@ -270,7 +269,7 @@ engagement.get('/bookmarks', requireAuth, async (c) => {
         LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
         INNER JOIN bookmarks b ON b.post_id = p.id AND b.user_id = ?
-        WHERE p.status = 'published' AND p.hidden = 0 AND p.created_at < ? ${visibility.sql}
+        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL AND p.created_at < ? ${visibility.sql}
         ORDER BY p.created_at DESC
         LIMIT ?
       `;
@@ -284,7 +283,7 @@ engagement.get('/bookmarks', requireAuth, async (c) => {
         LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
         INNER JOIN bookmarks b ON b.post_id = p.id AND b.user_id = ?
-        WHERE p.status = 'published' AND p.hidden = 0 ${visibility.sql}
+        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL ${visibility.sql}
         ORDER BY p.created_at DESC
         LIMIT ?
       `;
@@ -317,7 +316,6 @@ engagement.get('/bookmarks', requireAuth, async (c) => {
     await enrichPostsWithQuotes(posts as PostRow[], c.env.DB, userId);
     await enrichPostsWithAttachments(posts as PostRow[], c.env.DB);
     await enrichPostsWithReactions(posts as PostRow[], c.env.DB, userId);
-    await enrichPostsWithRemoteAuthors(posts as Array<Record<string, unknown>>, c.env.DB);
 
     const nextCursor = posts.length === limit ? posts[posts.length - 1].created_at : null;
 
@@ -349,7 +347,7 @@ engagement.get('/freshs', requireAuth, async (c) => {
         LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
         INNER JOIN freshs f ON f.post_id = p.id AND f.user_id = ?
-        WHERE p.status = 'published' AND p.hidden = 0 AND p.created_at < ? ${visibility.sql}
+        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL AND p.created_at < ? ${visibility.sql}
         ORDER BY p.created_at DESC
         LIMIT ?
       `;
@@ -363,7 +361,7 @@ engagement.get('/freshs', requireAuth, async (c) => {
         LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
         INNER JOIN freshs f ON f.post_id = p.id AND f.user_id = ?
-        WHERE p.status = 'published' AND p.hidden = 0 ${visibility.sql}
+        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL ${visibility.sql}
         ORDER BY p.created_at DESC
         LIMIT ?
       `;
@@ -406,7 +404,6 @@ engagement.get('/freshs', requireAuth, async (c) => {
 
     await enrichPostsWithReactions(posts as PostRow[], c.env.DB, userId);
     await enrichPostsWithAttachments(posts as PostRow[], c.env.DB);
-    await enrichPostsWithRemoteAuthors(posts as Array<Record<string, unknown>>, c.env.DB);
 
     const nextCursor = posts.length === limit ? posts[posts.length - 1].created_at : null;
 

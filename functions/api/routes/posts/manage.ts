@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { buildDeleteActivity } from '../../../lib/activitypub/activities';
-import { enrichPostsWithRemoteAuthors } from '../../../lib/activitypub/authors';
 import { deliverToFollowers, deliverToInbox, resolveActorInbox } from '../../../lib/activitypub/delivery';
 import { audienceFor, type Visibility } from '../../../lib/activitypub/note';
 import { extractMentionHandles } from '../../../lib/activitypub/text.ts';
@@ -576,7 +575,7 @@ manage.get('/posts/:id', async (c) => {
 
     const visibility = visibilityFilter(c.get('user')?.id);
     const post = (await c.env.DB.prepare(
-      'SELECT p.*, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, u.frozen_at as author_frozen_at FROM posts p LEFT JOIN users u ON p.user_id = u.id LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.id = ? ' +
+      'SELECT p.*, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, u.frozen_at as author_frozen_at FROM posts p LEFT JOIN users u ON p.user_id = u.id LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.id = ? AND p.actor_id IS NULL ' +
         visibility.sql,
     )
       .bind(postId, ...visibility.params)
@@ -642,7 +641,6 @@ manage.get('/posts/:id', async (c) => {
     await enrichPostsWithQuotes([post as PostRow], c.env.DB, c.get('user')?.id);
     await enrichPostsWithAttachments([post as PostRow], c.env.DB);
     await enrichPostsWithReactions([post as PostRow], c.env.DB, c.get('user')?.id);
-    await enrichPostsWithRemoteAuthors([post], c.env.DB);
 
     return c.json(post);
   } catch (error: unknown) {

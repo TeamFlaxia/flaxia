@@ -145,11 +145,11 @@ feed.get('/posts', async (c) => {
       // Filter by hashtag using json_each
       if (cursor) {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND EXISTS (SELECT 1 FROM json_each(p.hashtags) WHERE value = ?) AND p.created_at < ? ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL AND EXISTS (SELECT 1 FROM json_each(p.hashtags) WHERE value = ?) AND p.created_at < ? ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
         params = [hashtag, cursor, ...blockParam, ...visibility.params, limit];
       } else {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND EXISTS (SELECT 1 FROM json_each(p.hashtags) WHERE value = ?) ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL AND EXISTS (SELECT 1 FROM json_each(p.hashtags) WHERE value = ?) ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
         params = [hashtag, ...blockParam, ...visibility.params, limit];
       }
     } else if (following && currentUserId) {
@@ -157,7 +157,7 @@ feed.get('/posts', async (c) => {
       if (cursor) {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count,
           COALESCE(p.reply_count, 0) as reply_count, 
-          COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.ap_object_id
+          COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at
           FROM posts p 
           LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
@@ -166,18 +166,15 @@ feed.get('/posts', async (c) => {
               SELECT followee_id FROM follows WHERE follower_id = ?
             )
             OR p.user_id = ?
-            OR (p.actor_id IS NOT NULL AND EXISTS (
-              SELECT 1 FROM ap_following f
-              WHERE f.local_user_id = ? AND f.target_actor_url = p.actor_id AND f.status != 'rejected'
-            ))
           )
+          AND p.actor_id IS NULL
           AND p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.created_at < ? ${feedFilter} ${visibility.sql}
           ORDER BY p.created_at DESC LIMIT ?`;
-        params = [currentUserId, currentUserId, currentUserId, cursor, ...blockParam, ...visibility.params, limit];
+        params = [currentUserId, currentUserId, cursor, ...blockParam, ...visibility.params, limit];
       } else {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count,
           COALESCE(p.reply_count, 0) as reply_count, 
-          COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.ap_object_id
+          COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at
           FROM posts p 
           LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
@@ -186,29 +183,26 @@ feed.get('/posts', async (c) => {
               SELECT followee_id FROM follows WHERE follower_id = ?
             )
             OR p.user_id = ?
-            OR (p.actor_id IS NOT NULL AND EXISTS (
-              SELECT 1 FROM ap_following f
-              WHERE f.local_user_id = ? AND f.target_actor_url = p.actor_id AND f.status != 'rejected'
-            ))
           )
+          AND p.actor_id IS NULL
           AND p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL ${feedFilter} ${visibility.sql}
           ORDER BY p.created_at DESC LIMIT ?`;
-        params = [currentUserId, currentUserId, currentUserId, ...blockParam, ...visibility.params, limit];
+        params = [currentUserId, currentUserId, ...blockParam, ...visibility.params, limit];
       }
     } else if (username) {
       // Username filter - show posts from specific user
       if (cursor) {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.username = ? AND p.hidden = 0 AND p.status = 'published' ${EXACT_DUPLICATE_FILTER} AND p.created_at < ? ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.username = ? AND p.actor_id IS NULL AND p.hidden = 0 AND p.status = 'published' ${EXACT_DUPLICATE_FILTER} AND p.created_at < ? ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
         params = [username, cursor, ...visibility.params, limit];
       } else {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.username = ? AND p.hidden = 0 AND p.status = 'published' ${EXACT_DUPLICATE_FILTER} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.username = ? AND p.actor_id IS NULL AND p.hidden = 0 AND p.status = 'published' ${EXACT_DUPLICATE_FILTER} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
         params = [username, ...visibility.params, limit];
       }
     } else {
-      // Global timeline. Federated posts belong to the Federated tab and to
-      // the Following tab (when the viewer follows that actor), never here.
+      // Global timeline is local-only. Mirrored remote rows exist solely to
+      // address outbound federation actions and never appear in any feed.
       if (cursor) {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL AND p.created_at < ? ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
@@ -265,7 +259,7 @@ feed.get('/posts', async (c) => {
     // Return total count when filtering by hashtag
     if (hashtag) {
       const countResult = await c.env.DB.prepare(`
-        SELECT COUNT(*) as count FROM posts p WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND EXISTS (SELECT 1 FROM json_each(p.hashtags) WHERE value = ?) ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
+        SELECT COUNT(*) as count FROM posts p WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL AND EXISTS (SELECT 1 FROM json_each(p.hashtags) WHERE value = ?) ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
       `)
         .bind(hashtag, ...visibility.params)
         .first<{ count: number }>();
@@ -306,7 +300,9 @@ feed.get('/posts/trending', async (c) => {
       const cached = await kvCacheGet<{ posts: Record<string, unknown>[] }>(c, cacheKey);
       if (cached) {
         // User-agnostic cache: re-apply the current user's visibility and block rules.
-        const visible = await filterVisiblePosts(c.env.DB, currentUserId, cached.posts);
+        const visible = (await filterVisiblePosts(c.env.DB, currentUserId, cached.posts)).filter(
+          (post) => !post.actor_id,
+        );
         const posts = await filterBlockedAuthors(c.env.DB, currentUserId, visible);
         await enrichFeedPosts(posts as PostRow[], c.env.DB, currentUserId, c.env);
         return c.json({ posts });
@@ -326,7 +322,7 @@ feed.get('/posts/trending', async (c) => {
       FROM posts p
       LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
-      WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL ${EXACT_DUPLICATE_FILTER} AND p.created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') ${visibility.sql}
+      WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL ${EXACT_DUPLICATE_FILTER} AND p.created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') ${visibility.sql}
       ORDER BY score DESC, p.created_at DESC
       LIMIT ?
     `;

@@ -16,14 +16,15 @@ tags.get('/tags/trending', async (c) => {
     const validRecentCount = Number.isNaN(recentCount) || recentCount < 10 || recentCount > 1000 ? 100 : recentCount;
 
     // These aggregates are cached and served publicly, so they must only count
-    // posts that are public for everybody. Remote Notes remain eligible.
+    // local posts that are public for everybody. Mirrored remote rows are not
+    // displayed anywhere and must never influence trending tags.
     const visibility = visibilityFilter(null);
 
     const result = await c.env.DB.prepare(`
 WITH recent_posts AS (
   SELECT p.id, p.hashtags, p.ai_tags
   FROM posts p
-  WHERE p.hidden = 0 AND p.status = 'published'
+  WHERE p.hidden = 0 AND p.status = 'published' AND p.actor_id IS NULL
     ${visibility.sql}
   ORDER BY p.created_at DESC
   LIMIT ?
@@ -81,7 +82,7 @@ tags.get('/tags/suggest', async (c) => {
     const result = await c.env.DB.prepare(`
       SELECT DISTINCT value AS tag, COUNT(*) AS count
       FROM posts p, json_each(p.hashtags)
-      WHERE p.hidden = 0 AND p.status = 'published'
+      WHERE p.hidden = 0 AND p.status = 'published' AND p.actor_id IS NULL
         ${visibility.sql}
         AND LOWER(value) LIKE ?
       GROUP BY value

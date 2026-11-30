@@ -10,16 +10,12 @@ import {
   remoteLookupRateLimitKey,
   toRemoteLookupDto,
 } from '../../../lib/activitypub/lookup.ts';
-import { hydrateRemotePostTexts } from '../../../lib/activitypub/remote-note-text.ts';
-import { htmlToText } from '../../../lib/activitypub/text.ts';
-import { enrichPostsWithAttachments } from '../../../lib/attachments.ts';
 import { getMeWithSession, getSessionToken } from '../../../lib/auth';
 import { clampLimit } from '../../../lib/pagination';
 import { checkRateLimit, getClientIp } from '../../../lib/rate-limit';
 import { USER_TITLE_COLUMNS, USER_TITLE_JOIN } from '../../../lib/titles';
 import { requireAuth } from '../../helpers';
 import type { Bindings, Variables } from '../../types';
-import { visibilityFilter } from '../posts/helpers.ts';
 
 export const social = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -317,105 +313,6 @@ social.get('/remote/lookup', async (c) => {
     // Never expose a raw federation error to the client.
     return c.json({ error: 'Remote lookup failed' }, 502);
   }
-});
-
-// GET /remote/actors/:domain/:username - the profile of an account of another instance
-social.get('/remote/actors/:domain/:username', async (c) => {
-  const domain = c.req.param('domain');
-  const username = c.req.param('username');
-  if (!domain || !username) {
-    return c.json({ error: 'Missing account' }, 400);
-  }
-
-  type RemoteActorRow = {
-    actor_url: string;
-    preferred_username: string | null;
-    display_name: string | null;
-    icon_url: string | null;
-    domain: string | null;
-    inbox_url: string | null;
-    summary?: string | null;
-  };
-  const actorQuery = (includeSummary: boolean): Promise<RemoteActorRow | null> =>
-    c.env.DB.prepare(
-      `SELECT actor_url, preferred_username, display_name, icon_url, domain${includeSummary ? ', summary' : ''}, inbox_url
-       FROM ap_actors WHERE domain = ? AND preferred_username = ? LIMIT 1`,
-    )
-      .bind(domain.toLowerCase(), username)
-      .first<RemoteActorRow>();
-
-  let actor: RemoteActorRow | null;
-  try {
-    actor = await actorQuery(true);
-  } catch {
-    // A deployment that has not applied the summary migration yet still serves
-    // the rest of the profile.
-    actor = await actorQuery(false);
-  }
-
-  if (!actor) {
-    return c.json({ error: 'Remote account not found' }, 404);
-  }
-
-  // Remote summaries are HTML; the profile UI renders plain text only.
-  const summaryText = actor.summary ? htmlToText(actor.summary).trim() : '';
-  const bio = summaryText || null;
-
-  // Whether the account that is signed in follows this account.
-  const user = c.get('user');
-  let following = false;
-  let followState: string | null = null;
-  if (user) {
-    const state = await c.env.DB.prepare(
-      'SELECT status FROM ap_following WHERE local_user_id = ? AND target_actor_url = ? LIMIT 1',
-    )
-      .bind(user.id, actor.actor_url)
-      .first<{ status: string }>();
-    followState = state?.status ?? null;
-    following = followState === 'accepted';
-  }
-
-  // Reuse the viewer already resolved for followState above: a signed-in
-  // follower may read the remote actor's followers-only posts, a stranger may
-  // not. enrichPostsWithAttachments has no viewer parameter, so the predicate
-  // has to be enforced by the query itself.
-  const visibility = visibilityFilter(user?.id ?? null);
-  const posts = await c.env.DB.prepare(
-    `SELECT id, text, created_at, fresh_count, reload_count, reply_count, ap_object_id, actor_id
-     FROM posts p WHERE p.actor_id = ? AND p.status = 'published' AND p.hidden = 0 ${visibility.sql}
-     ORDER BY p.created_at DESC LIMIT 50`,
-  )
-    .bind(actor.actor_url, ...visibility.params)
-    .all<{
-      id: string;
-      text: string;
-      created_at: string;
-      fresh_count: number;
-      reload_count: number;
-      reply_count: number;
-      ap_object_id: string | null;
-      actor_id: string | null;
-    }>();
-
-  const remotePosts = posts.results ?? [];
-  await enrichPostsWithAttachments(remotePosts, c.env.DB);
-  await hydrateRemotePostTexts(remotePosts, c.env);
-
-  return c.json({
-    actor: {
-      actor_url: actor.actor_url,
-      preferred_username: actor.preferred_username,
-      display_name: actor.display_name,
-      icon_url: actor.icon_url,
-      domain: actor.domain,
-      inbox_url: actor.inbox_url,
-      summary: bio,
-      bio,
-    },
-    following,
-    follow_state: followState,
-    posts: remotePosts,
-  });
 });
 
 // GET /users/suggest?q=prefix - suggest usernames matching prefix

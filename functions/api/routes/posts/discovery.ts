@@ -74,7 +74,7 @@ discovery.get('/posts/:id/similar', async (c) => {
 
     const postsResult = await c.env.DB.prepare(
       `${RECOMMENDED_SELECT} FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.id IN (${similarIds.map(() => '?').join(',')}) AND p.status = 'published' AND p.hidden = 0 ${EXACT_DUPLICATE_FILTER} ${visibility.sql}`,
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.id IN (${similarIds.map(() => '?').join(',')}) AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 ${EXACT_DUPLICATE_FILTER} ${visibility.sql}`,
     )
       .bind(...similarIds, ...visibility.params)
       .all();

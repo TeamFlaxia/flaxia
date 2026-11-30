@@ -1,14 +1,9 @@
 import { buildAcceptActivity } from './activities.ts';
-import { actorUrl, localActorUsername, localProfileUsername, noteUrl } from './actor.ts';
-import { storeRemoteAttachments } from './attachments.ts';
-import { audienceEntries, isPublicAddress } from './context.ts';
+import { actorUrl, noteUrl } from './actor.ts';
 import { deliverToInbox } from './delivery.ts';
-import { type FederationEnv, normalizeActorSummary, resolveRemoteActor } from './fetch.ts';
+import { type FederationEnv, resolveRemoteActor } from './fetch.ts';
 import { actorSignOptions } from './keys.ts';
 import { handleMove } from './move.ts';
-import { type Visibility } from './note.ts';
-import { readLikeReaction, removeRemoteReaction, syncRemoteReaction } from './reactions.ts';
-import { remotePostText } from './text.ts';
 
 export { REMOTE_LIKE_EMOJI } from './reactions.ts';
 
@@ -162,12 +157,6 @@ export async function handleIncomingActivity(env: HandlerEnv, incoming: Incoming
       case 'Undo':
         await handleUndo(env, activity, actorId, username);
         break;
-      case 'Delete':
-        await handleDelete(env, activity, actorId, username);
-        break;
-      case 'Update':
-        await handleUpdate(env, activity, actorId, username);
-        break;
       case 'Block':
         await handleBlock(env, activity, actorId, username);
         break;
@@ -183,94 +172,14 @@ export async function handleIncomingActivity(env: HandlerEnv, incoming: Incoming
   }
 }
 
-interface NoteTag {
-  type?: unknown;
-  name?: unknown;
-  href?: unknown;
-}
-
-/** The maximum number of local users one inbound Note can mention. */
-const MAX_INBOUND_MENTIONS = 10;
-
-/** Audience on the Create/Note; bto/bcc/audience resolve mentions but never widen visibility. */
-function inboundAudience(activity: Record<string, unknown>, object: Record<string, unknown>): string[] {
-  const values: string[] = [];
-  for (const source of [activity, object]) {
-    for (const field of ['to', 'cc', 'bto', 'bcc', 'audience']) {
-      values.push(...audienceEntries(source[field]));
-    }
-  }
-  return [...new Set(values)];
-}
-
-/** True when a URL is exactly the given actor's followers collection. */
-function isFollowersCollection(value: string, actorId: string): boolean {
-  try {
-    const expected = new URL(actorId);
-    const actual = new URL(value);
-    if (expected.origin !== actual.origin || !['http:', 'https:'].includes(actual.protocol)) return false;
-    const path = expected.pathname.replace(/\/$/, '');
-    return actual.pathname.replace(/\/$/, '') === `${path}/followers`;
-  } catch {
-    return false;
-  }
-}
-
-/** Inverse of `audienceFor()` in note.ts: map an inbound Note's audience to a visibility. */
-export function visibilityFromInboundAudience(
-  activity: Record<string, unknown>,
-  object: Record<string, unknown>,
-  actorId: string,
-): Visibility {
-  const to: string[] = [];
-  const cc: string[] = [];
-  for (const source of [activity, object]) {
-    to.push(...audienceEntries(source.to));
-    cc.push(...audienceEntries(source.cc));
-  }
-  // A Note with no audience at all is addressed (at most) to the inbox that
-  // received it. Defaulting to public would publish a private conversation
-  // just because the sender omitted the addressing fields.
-  if (to.length === 0 && cc.length === 0) return 'direct';
-  if (to.some(isPublicAddress)) return 'public';
-  if (cc.some(isPublicAddress)) return 'unlisted';
-  if ([...to, ...cc].some((value) => isFollowersCollection(value, actorId))) return 'private';
-  return 'direct';
-}
-
-/** Local usernames named directly in an inbound audience. */
-function localAddressees(audience: string[], baseUrl: string): string[] {
-  const usernames = new Set<string>();
-  for (const value of audience) {
-    const username = localActorUsername(value, baseUrl) ?? localProfileUsername(value, baseUrl);
-    if (username) usernames.add(username);
-  }
-  return [...usernames];
-}
-
-interface LocalMention {
-  username: string;
-  user_id: string;
-}
-
-/** Resolve local addressees/mentions to the `{username, user_id}` rows visibilityFilter reads. */
-async function resolveLocalMentions(env: HandlerEnv, usernames: string[]): Promise<LocalMention[]> {
-  const names = [...new Set(usernames)].slice(0, MAX_INBOUND_MENTIONS);
-  if (names.length === 0) return [];
-  const placeholders = names.map(() => '?').join(',');
-  const rows = await env.DB.prepare(`SELECT id, username FROM users WHERE username IN (${placeholders}) COLLATE NOCASE`)
-    .bind(...names)
-    .all<{ id: string; username: string }>();
-  const seen = new Set<string>();
-  const mentions: LocalMention[] = [];
-  for (const row of rows.results ?? []) {
-    if (seen.has(row.id)) continue;
-    seen.add(row.id);
-    mentions.push({ username: row.username, user_id: row.id });
-  }
-  return mentions;
-}
-
+/**
+ * Store a hidden mirror of an inbound Note.
+ *
+ * Remote content is never displayed: every read query is local-only. The row
+ * exists only so outbound engagement (federated-actions.ts) can address the
+ * original object and actor. No body, media, hashtags, mentions or
+ * notifications are derived from the incoming Note.
+ */
 async function handleCreate(
   env: HandlerEnv,
   activity: Record<string, unknown>,
@@ -282,14 +191,6 @@ async function handleCreate(
     console.log('Ignoring Create activity with non-Note object');
     return;
   }
-
-  const content = object.content;
-  if (typeof content !== 'string') {
-    console.error('Note missing content');
-    return;
-  }
-
-  const text = remotePostText(content);
 
   // The Note must be attributed to the signing actor; otherwise any holder of
   // a federated signing key could publish content under another actor's name.
@@ -314,9 +215,8 @@ async function handleCreate(
     return;
   }
 
-  // Only actors the target user follows may publish here (`ap_following`).
-  // A `sent` follow can already receive posts from an auto-accepting instance;
-  // a rejected follow cannot.
+  // Only actors the target user follows may be mirrored. A `sent` follow can
+  // already receive posts from an auto-accepting instance; a rejected one cannot.
   const followRel = await env.DB.prepare(
     "SELECT id FROM ap_following WHERE local_user_id = ? AND target_actor_url = ? AND status != 'rejected'",
   )
@@ -327,144 +227,43 @@ async function handleCreate(
     return;
   }
 
-  // The object id must live on the actor's origin (prevents id spoofing).
+  // The object id must live on the actor's origin (prevents id spoofing) and is
+  // the only useful field of the mirror: outbound Likes address this object.
   const objectId = typeof object.id === 'string' ? object.id : null;
-  if (objectId) {
-    try {
-      if (new URL(objectId).origin !== new URL(actorId).origin) {
-        console.error('Note id origin does not match the actor:', objectId);
-        return;
-      }
-    } catch {
-      console.error('Note id is not a URL:', objectId);
+  if (!objectId) {
+    console.error('Note missing object id');
+    return;
+  }
+  try {
+    if (new URL(objectId).origin !== new URL(actorId).origin) {
+      console.error('Note id origin does not match the actor:', objectId);
       return;
     }
-  }
-
-  // The Note is the post identity even if resent under another activity id.
-  const existingNote = objectId
-    ? await env.DB.prepare('SELECT id FROM posts WHERE ap_object_id = ? LIMIT 1').bind(objectId).first()
-    : null;
-  if (existingNote) {
-    console.log('Note already exists:', objectId);
+  } catch {
+    console.error('Note id is not a URL:', objectId);
     return;
   }
 
-  const parentId = localPostIdFromNoteUrl(object.inReplyTo, env.BASE_URL);
-  let rootId: string | null = null;
-  let depth = 0;
-  if (parentId) {
-    const parent = await env.DB.prepare('SELECT id, root_id, depth FROM posts WHERE id = ?')
-      .bind(parentId)
-      .first<{ id: string; root_id: string | null; depth: number | null }>();
-    if (parent) {
-      rootId = parent.root_id ?? parent.id;
-      depth = (parent.depth ?? 0) + 1;
-    }
+  // The Note is the post identity even if resent under another activity id.
+  const existingNote = await env.DB.prepare('SELECT id FROM posts WHERE ap_object_id = ? LIMIT 1')
+    .bind(objectId)
+    .first();
+  if (existingNote) {
+    console.log('Note already mirrored:', objectId);
+    return;
   }
-
-  const hashtags: string[] = [];
-  const mentionedUsernames: string[] = [];
-  const tags = Array.isArray(object.tag) ? (object.tag as NoteTag[]) : [];
-  for (const tag of tags) {
-    if (tag.type === 'Hashtag' && typeof tag.name === 'string') {
-      const name = tag.name.replace(/^#/, '').trim();
-      if (name && !hashtags.includes(name)) hashtags.push(name);
-    } else if (tag.type === 'Mention' && typeof tag.href === 'string') {
-      const mention = localProfileUsername(tag.href, env.BASE_URL);
-      if (mention && !mentionedUsernames.includes(mention)) {
-        mentionedUsernames.push(mention);
-      }
-    }
-  }
-  if (hashtags.length === 0) {
-    for (const hashtag of text.matchAll(/#([\p{L}\p{N}_]{1,50})/gu)) {
-      if (hashtag[1] && !hashtags.includes(hashtag[1])) hashtags.push(hashtag[1]);
-    }
-  }
-
-  // The audience of the Create/Note decides who may read it locally. Without
-  // this mapping every signed Note would inherit the DB default `public`,
-  // turning a direct message or a followers-only post into a public one.
-  const audience = inboundAudience(activity, object);
-  const visibility = visibilityFromInboundAudience(activity, object, actorId);
-  const mentions = await resolveLocalMentions(env, [...localAddressees(audience, env.BASE_URL), ...mentionedUsernames]);
 
   const postId = randomPostId();
-
-  // A remote Note belongs to the instance, not to the local account that
-  // happened to receive it. `user_id = ''` keeps the post out of every local
-  // profile and disables local edit/delete ownership, while the response
-  // decorator presents the remote actor as the author.
-  const actorProfile = await env.DB.prepare(
-    'SELECT preferred_username, domain FROM ap_actors WHERE actor_url = ? LIMIT 1',
-  )
-    .bind(actorId)
-    .first<{ preferred_username: string | null; domain: string | null }>();
-  let actorHost = actorProfile?.domain ?? '';
-  if (!actorHost) {
-    try {
-      actorHost = new URL(actorId).hostname;
-    } catch {
-      actorHost = '';
-    }
-  }
-  const remoteUsername = actorProfile?.preferred_username ? `${actorProfile.preferred_username}@${actorHost}` : actorId;
-
+  // `user_id = ''` and `actor_id` keep this row off every local profile and
+  // feed. The empty text has no remote content to display or hydrate.
   await env.DB.prepare(`
-    INSERT INTO posts (id, user_id, username, text, hashtags, mentions, status, parent_id, root_id, depth, actor_id, ap_object_id, visibility, created_at)
-    VALUES (?, '', ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    INSERT INTO posts (id, user_id, username, text, hashtags, mentions, status, actor_id, ap_object_id, created_at)
+    VALUES (?, '', ?, '', '[]', '[]', 'published', ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
   `)
-    .bind(
-      postId,
-      remoteUsername,
-      text,
-      JSON.stringify(hashtags),
-      JSON.stringify(mentions),
-      parentId,
-      rootId,
-      depth,
-      actorId,
-      objectId,
-      visibility,
-    )
+    .bind(postId, actorId, actorId, objectId)
     .run();
 
-  await storeRemoteAttachments(env.DB, postId, object); // media stays remote; archives are links
-
-  await notifyMentions(env, mentionedUsernames, remoteUsername, postId, actorId);
-
-  console.log('Note received and stored:', postId);
-}
-
-async function notifyMentions(
-  env: HandlerEnv,
-  mentionedUsernames: string[],
-  authorUsername: string,
-  postId: string,
-  actorId: string,
-): Promise<void> {
-  const targets = mentionedUsernames.filter((name) => name.toLowerCase() !== authorUsername.toLowerCase());
-  if (targets.length === 0) return;
-  try {
-    const placeholders = targets.map(() => '?').join(',');
-    const mentioned = await env.DB.prepare(
-      `SELECT id, username FROM users WHERE username IN (${placeholders}) COLLATE NOCASE`,
-    )
-      .bind(...targets)
-      .all<{ id: string; username: string }>();
-    if (!mentioned.results || mentioned.results.length === 0) return;
-
-    const actorData = JSON.stringify({ username: authorUsername, display_name: authorUsername });
-    const statements = mentioned.results.map((user) =>
-      env.DB.prepare(
-        'INSERT INTO notifications (id, user_id, type, post_id, actor_id, actor_data) VALUES (?, ?, ?, ?, ?, ?)',
-      ).bind(randomId(), user.id, 'mention', postId, actorId, actorData),
-    );
-    await env.DB.batch(statements);
-  } catch (error) {
-    console.error('Failed to create mention notifications for ActivityPub post:', error);
-  }
+  console.log('Remote Note mirrored (not displayed):', postId);
 }
 
 async function handleFollow(
@@ -526,8 +325,8 @@ async function handleFollow(
 
   if (actor) {
     await env.DB.prepare(`
-      INSERT INTO ap_actors (actor_url, inbox_url, shared_inbox_url, public_key_pem, preferred_username, display_name, icon_url, domain, summary, fetched_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      INSERT INTO ap_actors (actor_url, inbox_url, shared_inbox_url, public_key_pem, preferred_username, display_name, icon_url, domain, fetched_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       ON CONFLICT(actor_url) DO UPDATE SET
         inbox_url = excluded.inbox_url,
         shared_inbox_url = excluded.shared_inbox_url,
@@ -536,7 +335,6 @@ async function handleFollow(
         display_name = excluded.display_name,
         icon_url = excluded.icon_url,
         domain = excluded.domain,
-        summary = excluded.summary,
         fetched_at = excluded.fetched_at
     `)
       .bind(
@@ -548,7 +346,6 @@ async function handleFollow(
         actor.displayName,
         actor.iconUrl,
         actor.domain,
-        actor.summary,
       )
       .run();
   }
@@ -727,10 +524,6 @@ async function handleLike(
     .run();
   const isNew = (inserted.meta?.changes ?? 0) > 0;
 
-  // Reconcile the actor's single reaction even on a replay: Misskey changes a
-  // stamp by sending another Like with a different emoji. Counters and the
-  // notification still follow the unique like row, so this never double counts.
-  await syncRemoteReaction(env.DB, postId, actorId, readLikeReaction(activity).emoji);
   if (!isNew) {
     console.log('Like already exists:', postId, actorId);
     return;
@@ -746,23 +539,6 @@ async function handleLike(
     .bind(postId)
     .run();
 
-  if (post.user_id) {
-    try {
-      // Idempotent: a delivered Like that is retried with a new activity id
-      // still only produces one notification per (post, actor).
-      await env.DB.prepare(`
-        INSERT INTO notifications (id, user_id, type, post_id, actor_id)
-        SELECT ?, ?, 'ap_like', ?, ?
-        WHERE NOT EXISTS (
-          SELECT 1 FROM notifications WHERE user_id = ? AND post_id = ? AND type = 'ap_like' AND actor_id = ?
-        )
-      `)
-        .bind(randomId(), post.user_id, postId, actorId, post.user_id, postId, actorId)
-        .run();
-    } catch (error) {
-      console.error('Failed to create Like notification:', error);
-    }
-  }
   console.log('Like recorded:', postId, actorId);
 }
 
@@ -829,15 +605,6 @@ async function handleAnnounce(
     .bind(postId)
     .run();
 
-  if (post.user_id) {
-    try {
-      await env.DB.prepare('INSERT INTO notifications (id, user_id, type, post_id, actor_id) VALUES (?, ?, ?, ?, ?)')
-        .bind(randomId(), post.user_id, 'ap_announce', postId, actorId)
-        .run();
-    } catch (error) {
-      console.error('Failed to create Announce notification:', error);
-    }
-  }
   console.log('Share recorded:', postId, actorId);
 }
 
@@ -880,11 +647,6 @@ async function handleUndo(
             .bind(postId, actorId)
             .run();
         }
-        // A bare Undo names no reaction: retract every row of the verified
-        // actor so a Misskey custom emoji cannot be left behind. Local users
-        // own their rows and are never affected.
-        const reaction = readLikeReaction(object);
-        await removeRemoteReaction(env.DB, postId, actorId, reaction.explicit ? reaction.emoji : null);
         console.log('Like removed:', postId, actorId);
       }
       break;
@@ -931,93 +693,6 @@ async function handleUndo(
     default:
       console.log('Unknown undo object type:', object.type);
   }
-}
-
-async function handleDelete(
-  env: HandlerEnv,
-  activity: Record<string, unknown>,
-  actorId: string,
-  username: string,
-): Promise<void> {
-  const object = objectOf(activity);
-  const objectUrl = object?.id;
-  if (typeof objectUrl !== 'string') {
-    console.error('Delete activity missing object');
-    return;
-  }
-
-  // A deleted actor loses its follower relation and its posts. Peers send the
-  // actor URL either as a bare string object or as a Person/Tombstone object.
-  const isActorDelete =
-    objectUrl === actorId &&
-    (typeof activity.object === 'string' || object?.type === 'Person' || object?.type === 'Tombstone');
-  if (isActorDelete) {
-    const userId = await localUserId(env, username);
-    if (userId) {
-      await env.DB.prepare('DELETE FROM ap_followers WHERE local_user_id = ? AND actor_url = ?')
-        .bind(userId, actorId)
-        .run();
-    }
-    await env.DB.prepare('UPDATE posts SET status = ?, hidden = 1 WHERE actor_id = ?').bind('deleted', actorId).run();
-    console.log('Remote actor deleted:', actorId);
-    return;
-  }
-
-  const postId = await resolveLikeTarget(env, objectUrl);
-  if (!postId) {
-    console.log('Deleted object is not a local post:', objectUrl);
-    return;
-  }
-  const post = await env.DB.prepare('SELECT actor_id FROM posts WHERE id = ?')
-    .bind(postId)
-    .first<{ actor_id: string | null }>();
-  if (!post) return;
-  if (post.actor_id !== actorId) {
-    console.warn('Ignoring Delete of a post owned by another actor');
-    return;
-  }
-  await env.DB.prepare('UPDATE posts SET status = ?, hidden = 1 WHERE id = ?').bind('deleted', postId).run();
-  console.log('Post deleted by its author:', postId);
-}
-
-async function handleUpdate(
-  env: HandlerEnv,
-  activity: Record<string, unknown>,
-  actorId: string,
-  username: string,
-): Promise<void> {
-  const object = objectOf(activity);
-  if (!object) {
-    console.error('Update activity missing object');
-    return;
-  }
-  if (activity.actor !== actorId || (object.attributedTo && object.attributedTo !== actorId)) {
-    console.warn('Ignoring Update from a mismatched actor');
-    return;
-  }
-  if (object.type !== 'Person' && object.type !== 'Service' && object.type !== 'Application') {
-    console.log('Ignoring unsupported ActivityPub Update:', object.type);
-    return;
-  }
-
-  const displayName = typeof object.name === 'string' ? object.name : null;
-  const preferredUsername = typeof object.preferredUsername === 'string' ? object.preferredUsername : null;
-  // A partial Update (for example only a new display name) must not wipe a bio
-  // we already cached. An explicit summary — even an empty one — replaces it.
-  const hasSummary = typeof object.summary === 'string';
-  const summary = hasSummary ? normalizeActorSummary(object.summary) : null;
-  await env.DB.prepare(`
-    UPDATE ap_actors SET display_name = ?, preferred_username = ?,
-      summary = CASE WHEN ? = 1 THEN ? ELSE summary END,
-      fetched_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    WHERE actor_url = ?
-  `)
-    .bind(displayName, preferredUsername, hasSummary ? 1 : 0, summary, actorId)
-    .run();
-  await env.DB.prepare('UPDATE ap_followers SET display_name = ?, username = ? WHERE actor_url = ?')
-    .bind(displayName, preferredUsername, actorId)
-    .run();
-  console.log('Remote actor profile updated:', actorId);
 }
 
 async function handleBlock(

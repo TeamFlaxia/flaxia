@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
 import type { PostVisibility } from '../../../../shared/types/post.ts';
-import { enrichPostsWithRemoteAuthors } from '../../../lib/activitypub/authors';
 import { extractMentionHandles } from '../../../lib/activitypub/text.ts';
 import { embedPost, screenPostImages } from '../../../lib/crowd';
 import { sendPushToAll, waitUntil } from '../../../lib/notify';
@@ -121,7 +120,7 @@ replies.get('/posts/:id/replies', async (c) => {
 
     // Verify parent post exists, is published, and is visible to this viewer
     const parentPost = await c.env.DB.prepare(
-      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, fresh_count, COALESCE(reload_count, 0) as reload_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, p.actor_id, p.ap_object_id, visibility FROM posts p WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 " +
+      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, fresh_count, COALESCE(reload_count, 0) as reload_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, visibility FROM posts p WHERE p.id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 " +
         visibility.sql,
     )
       .bind(postId, ...visibility.params)
@@ -131,22 +130,22 @@ replies.get('/posts/:id/replies', async (c) => {
       return c.json({ error: 'Post not found' }, 404);
     }
 
-    let query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, p.visibility,
+    let query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
        u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.parent_id = ? AND p.status = 'published' AND p.hidden = 0 ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
+       WHERE p.parent_id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
        ORDER BY p.created_at ASC LIMIT ?`;
     const params: Array<unknown> = [postId, ...visibility.params, limit];
 
     if (cursor) {
-      query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, p.visibility,
+      query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
        u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.parent_id = ? AND p.status = 'published' AND p.hidden = 0 ${EXACT_DUPLICATE_FILTER} ${visibility.sql} AND p.created_at < ?
+       WHERE p.parent_id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 ${EXACT_DUPLICATE_FILTER} ${visibility.sql} AND p.created_at < ?
        ORDER BY p.created_at ASC LIMIT ?`;
       params.splice(1 + visibility.params.length, 0, cursor);
     }
@@ -169,13 +168,9 @@ replies.get('/posts/:id/replies', async (c) => {
       parentPost as Record<string, unknown>,
       ...(replies as Array<Record<string, unknown>>),
     ];
-    // Authors run after feed enrichment so quoted_post is already populated.
     await enrichPostsForFeed(allPosts as PostRow[], c.env.DB, currentUserId, c.env);
-    await enrichPostsWithRemoteAuthors(allPosts, c.env.DB);
 
-    // Trigger vector embedding for unprocessed posts in background. Snapshot
-    // the stored preview because enrichment may replace `text` with the full
-    // Note on the response object.
+    // Trigger vector embedding for unprocessed posts in background.
     const toEmbed = allPosts.filter((p) => p.text).map((p) => ({ id: p.id, preview: p.text }));
     if (toEmbed.length > 0) {
       const existingRows = await c.env.DB.prepare(
@@ -216,7 +211,7 @@ replies.get('/posts/:id/thread', async (c) => {
     }
 
     const post = await c.env.DB.prepare(
-      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, thumbnail_key, game_description, game_title, fresh_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, p.actor_id, p.ap_object_id, visibility FROM posts p WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 " +
+      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, thumbnail_key, game_description, game_title, fresh_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, visibility FROM posts p WHERE p.id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 " +
         visibility.sql,
     )
       .bind(postId, ...visibility.params)
@@ -229,12 +224,12 @@ replies.get('/posts/:id/thread', async (c) => {
     const rootId = (post as Record<string, unknown>).root_id || (post as Record<string, unknown>).id;
 
     const rootPost = await c.env.DB.prepare(
-      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, p.visibility,
+      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
        u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 ${visibility.sql}`,
+       WHERE p.id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 ${visibility.sql}`,
     )
       .bind(rootId, ...visibility.params)
       .first();
@@ -244,12 +239,12 @@ replies.get('/posts/:id/thread', async (c) => {
     }
 
     const repliesResult = await c.env.DB.prepare(
-      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.actor_id, p.ap_object_id, p.visibility,
+      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
        u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
        FROM posts p
        LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.root_id = ? AND p.status = 'published' AND p.hidden = 0 AND p.id != ? ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
+       WHERE p.root_id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 AND p.id != ? ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
        ORDER BY p.created_at ASC LIMIT 200`,
     )
       .bind(rootId, rootId, ...visibility.params)
@@ -263,17 +258,13 @@ replies.get('/posts/:id/thread', async (c) => {
 
     // Root and replies were fetched in one pass. Enrich the merged array once:
     // the shared feed helper runs polls + quotes + attachments + reactions +
-    // viewer flags in a single Promise.all instead of eight serial awaits, and
-    // the remote-author lookup must run AFTER it so quoted posts are enriched.
+    // viewer flags in a single Promise.all instead of eight serial awaits.
     const allPosts: Array<Record<string, unknown>> = [
       rootPost as Record<string, unknown>,
       ...(replies as Array<Record<string, unknown>>),
     ];
-    // Snapshot previews before enrichment replaces any remote body with the
-    // full Note; background embedding must only ever see stored text.
     const embedPreviews = allPosts.filter((p) => p.text).map((p) => ({ id: p.id, preview: p.text }));
     await enrichPostsForFeed(allPosts as PostRow[], c.env.DB, currentUserId, c.env);
-    await enrichPostsWithRemoteAuthors(allPosts, c.env.DB);
 
     // Vector embedding is background work. Neither the existence query nor the
     // embedPost dispatch may hold up the thread response.
