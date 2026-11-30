@@ -572,7 +572,7 @@ describe('tag aggregate read paths', () => {
     assert.deepEqual(visible.body, { tags: [{ tag: 'visibletag', count: 1 }] });
   });
 
-  it('keeps public remote posts eligible in tag aggregates', async () => {
+  it('excludes hidden remote mirrors from tag aggregates', async () => {
     await seedPost({
       id: 'tag-remote',
       text: 'remote #remotetag',
@@ -581,12 +581,12 @@ describe('tag aggregate read paths', () => {
     });
     const app = appFor(tags, null);
     const suggest = await requestJson(app, '/tags/suggest?q=remotet');
-    assert.deepEqual(suggest.body, { tags: [{ tag: 'remotetag', count: 1 }] });
+    assert.deepEqual(suggest.body, { tags: [] });
     const trending = await requestJson(app, '/tags/trending?recent_count=100');
     const trendingTags = (trending.body as { tags: Array<{ tag: string }> }).tags;
     assert.deepEqual(
       trendingTags.map((tag) => tag.tag),
-      ['remotetag'],
+      [],
     );
   });
 
@@ -616,94 +616,13 @@ describe('per viewer access to tag aggregates is intentionally public', () => {
   });
 });
 
-describe('remote actor profile read path', () => {
-  const REMOTE_ACTOR = 'https://remote.example/users/remoteuser';
-  const PATH = '/remote/actors/remote.example/remoteuser';
-  // Mirrored remote notes are stored under a local account. Use one nobody
-  // follows, so the only way to see followers-only posts is ap_following.
-  const OWNER: User = {
-    id: 'remote-owner',
-    email: 'remote-owner@test.com',
-    username: 'remoteowner',
-    display_name: 'Remote Owner',
-    bio: '',
-    created_at: NOW,
-  };
-
-  async function seedRemotePosts(): Promise<void> {
-    await db
-      .prepare(
-        `INSERT INTO users (id, email, password_hash, username, display_name, bio, created_at)
-         VALUES (?, ?, '', ?, ?, '', ?)`,
-      )
-      .bind(OWNER.id, OWNER.email, OWNER.username, OWNER.display_name, NOW)
-      .run();
-    await db
-      .prepare(
-        `INSERT INTO ap_actors (actor_url, inbox_url, preferred_username, display_name, domain, fetched_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(REMOTE_ACTOR, `${REMOTE_ACTOR}/inbox`, 'remoteuser', 'Remote User', 'remote.example', NOW)
-      .run();
-    await seedPost({
-      id: 'remote-public',
-      author: OWNER,
-      text: 'REMOTE PUBLIC',
-      actorId: REMOTE_ACTOR,
-      createdAt: NOW,
-    });
-    await seedPost({
-      id: 'remote-private',
-      author: OWNER,
-      text: 'REMOTE PRIVATE SECRET',
-      visibility: 'private',
-      actorId: REMOTE_ACTOR,
-      createdAt: AFTER,
-    });
-    await seedPost({
-      id: 'remote-direct',
-      author: OWNER,
-      text: 'REMOTE DIRECT SECRET',
-      visibility: 'direct',
-      mentions: [{ username: 'bob', user_id: BOB.id }],
-      actorId: REMOTE_ACTOR,
-      createdAt: '2026-11-28T00:00:00.000Z',
-    });
-  }
-
-  function remoteIds(body: unknown): string[] {
-    return ((body as { posts: Array<{ id: string }> }).posts ?? []).map((post) => post.id);
-  }
-
-  it('never shows private or direct remote posts to anonymous or unrelated visitors', async () => {
-    await seedRemotePosts();
-
-    for (const viewer of [null, CAROL]) {
-      const response = await requestJson(appFor(social, viewer), PATH);
-      assert.equal(response.status, 200, response.text);
-      assert.deepEqual(remoteIds(response.body), ['remote-public']);
-      assert.equal(response.text.includes('REMOTE PRIVATE SECRET'), false);
-      assert.equal(response.text.includes('REMOTE DIRECT SECRET'), false);
+describe('remote actor profile read path is removed', () => {
+  it('does not expose a remote profile for any viewer', async () => {
+    const path = '/remote/actors/remote.example/remoteuser';
+    for (const viewer of [null, CAROL, BOB, ALICE]) {
+      const response = await requestJson(appFor(social, viewer), path);
+      assert.equal(response.status, 404, response.text);
     }
-
-    const mentioned = await requestJson(appFor(social, BOB), PATH);
-    assert.deepEqual(remoteIds(mentioned.body), ['remote-direct', 'remote-public']);
-    assert.equal(mentioned.text.includes('REMOTE PRIVATE SECRET'), false);
-  });
-
-  it('lets a local follower of the remote actor read its followers-only posts', async () => {
-    await seedRemotePosts();
-    await db
-      .prepare(
-        `INSERT INTO ap_following (id, local_user_id, target_actor_url, target_inbox_url, status)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .bind('ap-follow-1', ALICE.id, REMOTE_ACTOR, `${REMOTE_ACTOR}/inbox`, 'accepted')
-      .run();
-
-    const follower = await requestJson(appFor(social, ALICE), PATH);
-    assert.deepEqual(remoteIds(follower.body), ['remote-private', 'remote-public']);
-    assert.equal(follower.text.includes('REMOTE DIRECT SECRET'), false);
   });
 });
 

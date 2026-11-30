@@ -138,7 +138,7 @@ search.get('/search', async (c) => {
     }
 
     const visibility = visibilityFilter(c.get('user')?.id);
-    // General search is local-only; federated posts live in the Federated tab.
+    // General search is local-only; mirrored remote Notes are excluded.
     const whereClause = `WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL AND (${conditions.join(' AND ')}) ${EXACT_DUPLICATE_FILTER} ${visibility.sql}`;
 
     const selectColumns = `

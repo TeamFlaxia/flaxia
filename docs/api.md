@@ -361,6 +361,17 @@ search) include the badge and title fields described in
 ### Inbox (ActivityPub)
 `POST /api/inbox`
 - Receives federated activities (Follow, Like, Announce, Undo, Create)
+- An inbound `Create` Note is stored as a hidden mirror, not shown in any local
+  feed; Like/Announce still update Fresh/reload counters
+
+### Federated actions (still live)
+`POST /api/federated/posts/:id/reply`
+`POST /api/federated/posts/:id/boost`
+`DELETE /api/federated/posts/:id/boost`
+- Authenticated, signed ActivityPub actions on a mirrored public Note; the
+  federated actions mounted under the app's `/api` route remain available
+- `GET /api/federated/posts` (the ranked Federated feed) was removed, as were
+  the Federated tab and remote profile pages. There is no federated read API.
 
 ### Outbox
 `GET /api/actors/:username/outbox`

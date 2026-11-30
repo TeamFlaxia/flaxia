@@ -4,11 +4,11 @@
   "functions/api/market/checkout.ts": ["D1Database", "Fetcher", "R2Bucket"],
   "functions/api/ogp-player/[id].ts": ["D1Database"],
   "functions/api/routes/activitypub.ts": ["c.env"],
-  "functions/api/routes/admin.ts": ["D1Database", "R2Bucket", "c.env"],
+  "functions/api/routes/admin.ts": ["c.env"],
   "functions/api/routes/admin/ads.ts": ["c.env"],
   "functions/api/routes/admin/maintenance.ts": ["c.env"],
   "functions/api/routes/admin/moderation.ts": ["c.env"],
-  "functions/api/routes/admin/post-helpers.ts": ["D1Database", "R2Bucket"],
+  "functions/api/routes/admin/post-helpers.ts": ["D1Database"],
   "functions/api/routes/admin/users.ts": ["c.env"],
   "functions/api/routes/ads.ts": ["c.env"],
   "functions/api/routes/auth.ts": ["c.env"],
@@ -23,7 +23,7 @@
   "functions/api/routes/media.ts": ["c.env"],
   "functions/api/routes/multiplayer.ts": ["c.env"],
   "functions/api/routes/polls.ts": ["c.env"],
-  "functions/api/routes/post-versions.ts": ["D1Database", "R2Bucket", "c.env"],
+  "functions/api/routes/post-versions.ts": ["c.env"],
   "functions/api/routes/posts/composer.ts": ["c.env"],
   "functions/api/routes/posts/counter.ts": ["D1Database", "c.env"],
   "functions/api/routes/posts/discovery.ts": ["Vectorize", "c.env"],
@@ -90,6 +90,6 @@
   "functions/lib/web-index.ts": ["D1Database", "R2Bucket", "Vectorize"],
   "functions/lib/wvfs-zip-server.ts": ["R2Bucket", "R2Object"],
   "functions/sitemap.xml.ts": ["D1Database", "ExecutionContext", "R2Bucket", "c.env"],
-  "src/routes/api/[...path]/+server.ts": ["ExecutionContext"],
-  "src/lib/game-loader-routes.ts": ["c.env"]
+  "src/lib/game-loader-routes.ts": ["c.env"],
+  "src/routes/api/[...path]/+server.ts": ["ExecutionContext"]
 }

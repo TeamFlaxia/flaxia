@@ -66,7 +66,7 @@ owned in `user_titles` before it can be equipped.
 |---|---|---|
 | id | TEXT | nanoid, PK |
 | user_id | TEXT | FK → users(id) |
-| text | TEXT | ≤ 200 chars for every post; remote previews are folded at 200 and the full Note is fetched by the browser on demand |
+| text | TEXT | ≤ 200 chars for every stored post (no UI folding / on-demand Note fetch) |
 | hashtags | TEXT | JSON array |
 | payload_key | TEXT | R2 key for ZIP/SWF |
 | payload_type | TEXT | 'zip', 'swf', 'image', 'audio' |
@@ -85,7 +85,7 @@ in the `mentions` JSON (`user_id`). For a remote Note (`actor_id IS NOT NULL`),
 derives `public` / `unlisted` / `private` / `direct` from the `to`/`cc` audience
 of the inbound Create/Note (read from both the activity and the object) and
 stores the result instead of leaving the column at its default. Every read path
-— timeline, search v2, thread, single-post and remote profile — applies the
+— timeline, search v2, thread and single-post — applies the
 same visibility predicate (see `visibilityFilter` in
 `functions/api/routes/posts/helpers.ts`); ActivityPub note/outbox endpoints
 never expose non-public posts.
@@ -211,6 +211,16 @@ bookmark) do not rewrite the FTS row.
 | post_id | TEXT | FK → posts(id) |
 | actor_url | TEXT | Remote actor URL |
 | PRIMARY KEY | (post_id, actor_url) | |
+
+### Legacy federated discovery tables
+
+`ap_pool_metrics`, `ap_pool_language`, `ap_actor_rank` and
+`ap_discovery_locks` backed the removed inbound popularity pool and ranked
+Federated feed. Migration `0158_clear_federated_pool_data.sql` deleted their
+data (`DELETE`, replay safe). The **tables are intentionally left in place** so
+older deployments and replayed migrations can still run their DDL; no current
+code reads or writes them. Inbox-delivered remote posts in `posts` are not
+touched. See `docs/activitypub.md`.
 
 ## Ads Tables
 

@@ -1,5 +1,5 @@
 // Legacy-compatible bridge: the carousel UI is owned by MediaCarousel.svelte.
-// Pure URL helpers stay exported here for RemoteProfilePage and unit tests.
+// Pure URL helpers stay exported here for the callers and unit tests.
 import { mount, unmount } from 'svelte';
 import type { MediaCue } from '../../shared/post-cues.ts';
 import type { PostAttachment } from '../../shared/types/post.ts';

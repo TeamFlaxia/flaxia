@@ -225,28 +225,33 @@ The compatibility date lives only in `wrangler.worker.toml` (currently
 `wrangler.worker.toml` sets the same name, so a plain
 `npx wrangler deploy --config wrangler.worker.toml` targets the consumer too.
 
-### Federated discovery and actor ranking crons
+### Scheduled jobs
 
-The same worker runs two scheduled jobs against D1 (see `docs/activitypub.md`):
+The same worker keeps its delivery queue consumer and these scheduled crons
+(`wrangler.worker.toml`):
 
-| Cron | Job | Tables |
-|---|---|---|
-| `17 3 * * *` | `runActorRanking()` — PageRank over the local follow/like/reaction graph | `ap_actor_rank` (migration 0156) |
-| `5 * * * *` | `runPoolDiscovery()` + `prunePool()` — AP Outbox sampling | `ap_pool_metrics`, `ap_pool_language`, `post_attachments` (migration 0157) |
+| Cron | Job |
+|---|---|
+| `0 4 * * *` | Dataset export plus cleanup: stale pending posts, pending account/Mail deletions, unreferenced profile images, stale trust scores, expired bug-report reservations, and a bounded pending-embedding drain |
+| `30 4 * * *` | ActivityPub **DLQ retention**: delete dead letters older than `AP_DLQ_RETENTION_DAYS` (14) from `ap_dlq` |
+| `0 * * * *` | Common Crawl ingestion drain and game-title backfill |
 
-Apply migrations (`npm run migrate:prod`) before deploying the worker; the new
-migrations are replay safe. Optional vars in `wrangler.worker.toml`:
+Apply migrations (`npm run migrate:prod`) before deploying the worker; they are
+replay safe. The ActivityPub **delivery queue, its dead-letter queue and the
+DLQ retention cron are unchanged** — only the inbound discovery side was
+removed.
 
-* `AP_POOL_SEED_DOMAINS` — comma-separated seed instances (defaults include
-  `mstdn.jp` and `mstdn.plus`); seed domains are kept under the instance caps.
-* `AP_POOL_SEED_ACTORS` — comma-separated actor URLs or `@user@domain` handles
-  with reserved slots even when their rank is 0. Handles are resolved through
-  WebFinger; no other WebFinger-driven actor discovery is performed.
-* `AP_POOL_PREFERRED_LANGUAGE` — `contentMap` preference (default `ja`).
-
-No vendor REST endpoint is contacted. The on-demand 4-instance discovery path
-in `functions/api/routes/federated-discovery.ts` forwards the same vars, so the
-Pages app and the cron worker use the same generic AP pipeline.
+The former `17 3 * * *` actor-ranking cron (`ap_actor_rank`) and
+`5 * * * *` pool-discovery/prune cron (`ap_pool_metrics`, `ap_pool_language`)
+no longer exist. `functions/lib/activitypub/ap-pool.ts`,
+`functions/lib/activitypub/actor-rank.ts` and
+`functions/api/routes/federated-discovery.ts` were deleted, along with the
+`AP_POOL_SEED_DOMAINS`, `AP_POOL_SEED_ACTORS` and
+`AP_POOL_PREFERRED_LANGUAGE` bindings. Migration
+`0158_clear_federated_pool_data.sql` empties those tables; they remain on disk
+only for migration replay safety (see `docs/activitypub.md`). Outbound
+ActivityPub — delivery, inbox, WebFinger/actor documents and the signed
+reply/boost actions — stays live.
 
 ## Sandbox Worker
 

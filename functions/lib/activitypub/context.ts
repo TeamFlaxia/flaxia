@@ -8,7 +8,7 @@
 export const AS2_CONTEXT = 'https://www.w3.org/ns/activitystreams';
 export const SECURITY_CONTEXT = 'https://w3id.org/security/v1';
 
-/** The canonical "public" collection every federated timeline understands. */
+/** The canonical "public" collection every ActivityPub peer understands. */
 export const PUBLIC_COLLECTION = 'https://www.w3.org/ns/activitystreams#Public';
 
 /** Compact/relative spellings peers use for the same collection. */

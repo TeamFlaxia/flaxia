@@ -34,6 +34,13 @@ wrangler pages deployment tail
 npx wrangler deploy functions/queue-worker.ts --config wrangler.worker.toml --name flaxia-ap-delivery
 ```
 
+The queue worker still runs: it consumes the ActivityPub delivery queue, its
+dead-letter queue and the daily DLQ retention cron, plus dataset export and
+cleanup jobs. Outbound federation (delivery, inbox and the signed reply/boost
+actions) is unchanged. The inbound discovery pool, ranked Federated feed and
+remote profile views were removed; see `docs/activitypub.md` and
+`docs/deployment.md`.
+
 ## Architecture
 
 - **Runtime**: Cloudflare Pages + Workers

@@ -102,14 +102,6 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     });
   }
 
-  // Inbound federated notes are surfaced by the Federated tab, not by the
-  // local-only Global timeline or general search.
-  async function posts(): Promise<Array<{ id: string; text: string }>> {
-    const response = await fetch(`${BASE}/api/federated/posts?limit=50`);
-    const body = (await response.json()) as { posts?: Array<{ id: string; text: string }> };
-    return body.posts ?? [];
-  }
-
   async function createPost(text: string): Promise<string> {
     const response = await api('/api/posts/commit', { method: 'POST', body: JSON.stringify({ text }) });
     if (!response.ok) throw new Error(`the post failed: ${response.status} ${await response.text()}`);
@@ -119,15 +111,11 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     return id;
   }
 
-  async function postView(id: string): Promise<{ reload_count: number; hidden: number; status: string }> {
+  async function postView(
+    id: string,
+  ): Promise<{ fresh_count: number; reload_count: number; hidden: number; status: string }> {
     const response = await api(`/api/posts/${id}`);
-    return (await response.json()) as { reload_count: number; hidden: number; status: string };
-  }
-
-  async function notifications(): Promise<Array<{ type: string; post_id: string }>> {
-    const response = await api('/api/notifications');
-    const body = (await response.json()) as { notifications?: Array<{ type: string; post_id: string }> };
-    return body.notifications ?? [];
+    return (await response.json()) as { fresh_count: number; reload_count: number; hidden: number; status: string };
   }
 
   it('names the peer under test', () => {
@@ -247,17 +235,6 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     assert.ok(delivered, `the peer did not receive the note: ${timeline.map((status) => status.content).join(' | ')}`);
   });
 
-  it('receives a note of the peer', async () => {
-    const text = `a note of the peer ${Date.now()}`;
-    await peer.post(text);
-
-    const received = await waitFor(async () => {
-      const list = await posts();
-      return list.some((post) => post.text.includes(text));
-    }, 90_000);
-    assert.ok(received, 'the note of the peer did not arrive');
-  });
-
   it('signs the activities it delivers', async () => {
     // The remote instance follows the account of the instance under test, so
     // it receives everything the instance publishes. The key of the instance
@@ -278,21 +255,6 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
       assert.equal(delivery.signatureValid, true, 'a delivered activity carried an invalid signature');
       assert.equal(delivery.digestValid, true, 'a delivered activity carried an invalid digest');
     }
-  });
-
-  it('publishes the profile of a remote account', async () => {
-    const peerAccount = await peer.account();
-    const response = await fetch(
-      `${BASE}/api/remote/actors/${encodeURIComponent(new URL(peer.origin).hostname)}/${encodeURIComponent(peerAccount.username)}`,
-    );
-    assert.equal(response.status, 200);
-    const body = (await response.json()) as {
-      actor?: { actor_url?: string; preferred_username?: string | null };
-      posts?: Array<{ id: string }>;
-    };
-    assert.equal(body.actor?.preferred_username, peerAccount.username);
-    assert.ok(body.actor?.actor_url?.startsWith(peer.origin), 'the profile names the actor of the peer');
-    assert.ok((body.posts ?? []).length > 0, 'the notes of the peer are listed');
   });
 
   it('publishes a note with the same shape as the note of the peer', async () => {
@@ -332,11 +294,10 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     const delivered = await remote.deliver(`${BASE}/api/inbox`, like);
     assert.equal(delivered.status, 202);
 
-    const liked = await waitFor(
-      async () => (await notifications()).some((item) => item.type === 'ap_like' && item.post_id === postId),
-      30_000,
-    );
-    assert.ok(liked, 'the Like of a local post must notify its author');
+    // AP Like notifications were removed with the inbound display views; the
+    // Fresh counter is the surviving observable effect of an accepted Like.
+    const liked = await waitFor(async () => (await postView(postId)).fresh_count >= 1, 30_000);
+    assert.ok(liked, 'the Like of a local post must update its Fresh counter');
 
     const undo = {
       id: `${remote.origin}/activities/undo-like-${Date.now()}`,
@@ -348,16 +309,13 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     const undone = await remote.deliver(`${BASE}/api/inbox`, undo);
     assert.equal(undone.status, 202);
 
-    // The instance has no public view of remote like rows. A fresh Like after
-    // the Undo is the observable proof that the row was actually removed: an
+    const removed = await waitFor(async () => (await postView(postId)).fresh_count === 0, 30_000);
+    assert.ok(removed, 'Undo-Like must reverse the Fresh counter');
+
+    // A fresh Like after the Undo proves the row was actually removed: an
     // undelivered Undo would make the second Like a no-op.
-    const before = (await notifications()).filter((item) => item.type === 'ap_like' && item.post_id === postId).length;
     await remote.deliver(`${BASE}/api/inbox`, { ...like, id: `${like.id}-again` });
-    const reLiked = await waitFor(
-      async () =>
-        (await notifications()).filter((item) => item.type === 'ap_like' && item.post_id === postId).length > before,
-      30_000,
-    );
+    const reLiked = await waitFor(async () => (await postView(postId)).fresh_count >= 1, 30_000);
     assert.ok(reLiked, 'Undo-Like must remove the like so a new Like can be recorded');
   });
 
@@ -441,7 +399,7 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     assert.deepEqual(differences, [], `the Delete activity differs:\n${formatDifferences(differences)}`);
   });
 
-  it('hides a remote post when its author deletes it', async () => {
+  it('accepts an inbound Delete for a remote note', async () => {
     // The local account follows the remote instance, so it accepts its notes.
     const followed = await api('/api/remote-follow', {
       method: 'POST',
@@ -454,24 +412,17 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
 
     const text = `a remote post to delete ${Date.now()}`;
     const noteId = `${remote.origin}/notes/delete-${Date.now()}`;
-    // This scenario checks the guest feed, so the Note must really be public.
-    // A Note addressed only to one actor is correctly stored as direct and is
-    // deliberately absent from that feed.
+    // The Note is public so the Create is accepted. Inbound Notes are stored
+    // only as hidden mirrors: the old assertion that looked them up through
+    // the removed Federated feed is gone, but the inbox contract stays.
     const created = await remote.deliver(`${BASE}/api/inbox`, {
       id: `${remote.origin}/activities/create-for-delete-${Date.now()}`,
       type: 'Create',
       actor: remote.actor.actorUrl,
-      // A shared inbox needs a local addressee to route to, and the guest feed
-      // needs the Public collection to treat the Note as public.
       to: [`${BASE}/api/actors/${account.username}`, PUBLIC_COLLECTION],
       object: { id: noteId, type: 'Note', attributedTo: remote.actor.actorUrl, content: text },
     });
     assert.equal(created.status, 202);
-
-    const received = await waitFor(async () => (await posts()).some((post) => post.text.includes(text)), 60_000);
-    assert.ok(received, 'the remote note did not arrive');
-    const postId = (await posts()).find((post) => post.text.includes(text))?.id ?? '';
-    assert.ok(postId);
 
     const removed = await remote.deliver(`${BASE}/api/inbox`, {
       id: `${remote.origin}/activities/delete-${Date.now()}`,
@@ -481,7 +432,5 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
       object: { id: noteId, type: 'Tombstone' },
     });
     assert.equal(removed.status, 202);
-    const hidden = await waitFor(async () => (await api(`/api/posts/${postId}`)).status === 410, 30_000);
-    assert.ok(hidden, 'a post deleted by its author must no longer be served');
   });
 });

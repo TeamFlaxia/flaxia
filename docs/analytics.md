@@ -18,7 +18,7 @@ record count and total recorded dwell time.
 | Total users / posts | Currently retained local accounts and their posts, across all time |
 | New users | `users.created_at` within the period |
 | Posts | `posts.created_at`, joined to local `users`; includes replies and hidden posts |
-| Freshs | Retained `freshs` rows by `created_at`; remote ActivityPub likes are excluded |
+| Freshs | Retained `freshs` rows by `created_at`; remote ActivityPub likes are excluded (they only update a post's denormalized counter, so they never appear here) |
 | Play records / duration | `user_game_plays` rows and sum of `dwell_ms`; not unique game launches |
 | Game rankings | Selected-period play records by retained local accounts for published, visible root posts with a ZIP or SWF payload; the two lists sort by record count and total dwell time |
 | Engaged users | Distinct local user IDs with a post, Fresh, or play record, deduplicated separately for each day and the whole period |

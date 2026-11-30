@@ -170,7 +170,7 @@ async function remoteProfileIds(viewer: User | null): Promise<{ status: number; 
 }
 
 describe('pending remote follows', () => {
-  it('never grants access to a followers-only remote note while the follow is unsent/pending/rejected', async () => {
+  it('never exposes a followers-only remote mirror on local read paths', async () => {
     seedRemotePrivatePost();
     assert.deepEqual(await visibleRemoteIds(ALICE.id), [], 'no follow at all must not grant access');
 
@@ -180,30 +180,23 @@ describe('pending remote follows', () => {
       assert.deepEqual(await visibleRemoteIds(ALICE.id), [], `ap_following status ${status} must not grant access`);
     }
 
+    // Inbound Notes are hidden mirrors: even an accepted follow does not add
+    // them to any local feed, so no viewer may see the private text here.
     db.prepare("UPDATE ap_following SET status = 'accepted' WHERE local_user_id = ?").bind(ALICE.id).run();
-    assert.deepEqual(await visibleRemoteIds(ALICE.id), ['remote-private'], 'an accepted follow must grant access');
+    assert.deepEqual(await visibleRemoteIds(ALICE.id), [], 'an accepted follow must not surface a hidden mirror');
     assert.deepEqual(await visibleRemoteIds(BOB.id), [], 'another local user must still be denied');
   });
 
-  it('does not expose the private note on the remote profile during a pending follow', async () => {
+  it('no longer exposes a remote profile endpoint', async () => {
     seedRemotePrivatePost();
     seedRemoteFollow('sent');
 
-    for (const viewer of [null, BOB]) {
+    for (const viewer of [null, BOB, ALICE]) {
       const response = await remoteProfileIds(viewer);
-      assert.equal(response.status, 200, response.text);
-      assert.deepEqual(response.ids, [], `${viewer?.username ?? 'anonymous'} must not see the private note`);
+      assert.equal(response.status, 404, response.text);
+      assert.deepEqual(response.ids, []);
       assert.equal(response.text.includes('REMOTE PRIVATE SECRET'), false);
     }
-    const pending = await remoteProfileIds(ALICE);
-    assert.equal(pending.status, 200, pending.text);
-    assert.deepEqual(pending.ids, [], 'a sent follow request is not an accepted follow');
-    assert.equal(pending.text.includes('REMOTE PRIVATE SECRET'), false);
-
-    db.prepare("UPDATE ap_following SET status = 'accepted' WHERE local_user_id = ?").bind(ALICE.id).run();
-    const accepted = await remoteProfileIds(ALICE);
-    assert.deepEqual(accepted.ids, ['remote-private'], 'the post becomes visible once the follow is accepted');
-    assert.equal(accepted.text.includes('REMOTE PRIVATE SECRET'), true);
   });
 });
 

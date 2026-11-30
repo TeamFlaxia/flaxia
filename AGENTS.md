@@ -87,9 +87,10 @@ CI run with npm).
 - New SNS UI code uses `flaxia-render` (source `packages/flaxia-render/`, app boundary `src/lib/render/index.ts`) and `src/lib/layout/`; `innerHTML` is not a rendering primitive for dynamic content (see `docs/rendering.md`)
 
 ## Important Constraints
-- Post text: ≤ 200 characters for every stored post; imported Fediverse posts fold after the first 200 in the UI (`shared/post-text.ts`) and the browser fetches the full Note on demand — no full text is persisted
+- Post text: ≤ 200 characters for every stored post
 - Payload size: ≤ 10MB (post), ≤ 200MB (ads)
 - Global and Following timelines: reverse chronological (`GET /api/posts`). For You: ranked recommendations (`GET /api/posts/recommended`); see `docs/architecture.md`.
+- Federation is **outbound-only at the UI level**: ActivityPub delivery/inbox and the signed reply/boost actions stay, but the inbound Federated timeline/Federated tab and remote profile views are removed. Inbound `Create` Notes are kept only as hidden mirrors; inbound Like/Announce still update counters. See `docs/activitypub.md`.
 - `allow-same-origin` banned on all iframes
 - CSP enforced via HTTP headers (not `<meta>`)
 - 3-column layout (240px / 600px / 350px)

@@ -31,7 +31,7 @@ owns which data so a future split (or a rollback) has a fixed reference.
 |---|---|---|---|---|
 | Pages app `flaxia` | `wrangler.toml`, `functions/api/[[route]].ts` | `flaxia.app` | D1 `flaxia`, R2 `flaxia-content`, KV `CACHE`, Vectorize `flaxia-posts-768` | `deploy-pages` |
 | `flaxia-sandbox` | `wrangler.sandbox.toml`, `src/sandbox-worker.ts` | `sandbox.flaxia.app` | D1 `flaxia`, R2 `flaxia-content` | `deploy-sandbox` |
-| `flaxia-ap-delivery` | `wrangler.worker.toml`, `functions/queue-worker.ts` | No public origin (queue consumer + cron) | D1 `flaxia` (incl. `ap_actor_rank`, `ap_pool_*`, `post_attachments`), R2 `flaxia-content` / `flaxia-exports`, KV `CACHE` / `EXPORT_KV`, queue `activitypub-delivery` (+ DLQ) | `deploy-queue` |
+| `flaxia-ap-delivery` | `wrangler.worker.toml`, `functions/queue-worker.ts` | No public origin (queue consumer + cron) | D1 `flaxia` (incl. legacy empty `ap_pool_*` / `ap_actor_rank` tables, `post_attachments`, `ap_dlq`), R2 `flaxia-content` / `flaxia-exports`, KV `CACHE` / `EXPORT_KV`, queue `activitypub-delivery` (+ DLQ) | `deploy-queue` |
 | `notif-stream` | `do-worker/wrangler.toml` | Durable Object worker only | Durable Object storage (notification streams) | `deploy-do` |
 | `multiplayer-worker` | `multiplayer-worker/wrangler.toml` | Durable Object worker only | Durable Object storage (rooms, matchmaking) | `deploy-multiplayer` |
 
@@ -39,14 +39,21 @@ The Mail Worker is no longer a deploy unit in this repo. Flaxia keeps only the
 Pages proxy, the SPA UI, and `MAIL_SERVICE`; the Worker, its migrations, and its
 D1/R2/queues live in the `flaxia-mail` repo.
 
-`flaxia-ap-delivery` also owns two scheduled jobs in the same D1 database:
-`17 3 * * *` recomputes `ap_actor_rank` from the local social graph (PageRank
-over follows, accepted follow links, likes and actor-URL reactions) and
-`5 * * * *` samples public ActivityPub Notes from actor Outboxes into
-`ap_pool_metrics`. The Pages app reads those scores when serving the Federated
-tab; it never calls a vendor REST discovery API. `AP_POOL_SEED_ACTORS` and
-`AP_POOL_SEED_DOMAINS` are forwarding env vars on both sides. See
-`docs/activitypub.md` for the algorithm and `docs/deployment.md` for rollout.
+`flaxia-ap-delivery` also owns scheduled jobs in the same D1 database:
+`0 4 * * *` runs dataset export plus cleanup (pending posts, pending account
+and Mail deletions, profile media, trust scores, bug-report reservations),
+`30 4 * * *` prunes expired `ap_dlq` rows and `0 * * * *` drains Common Crawl
+ingestion and game-title backfill. The **delivery queue, its dead-letter queue
+and the DLQ retention cron stay**; outbound ActivityPub delivery/inbox and the
+signed reply/boost actions are unchanged.
+
+The inbound discovery side is gone: the `17 3 * * *` actor-ranking cron and the
+`5 * * * *` Outbox pool-sampling cron, their `ap-pool.ts` / `actor-rank.ts`
+modules, `federated-discovery.ts`, the `AP_POOL_*` vars and the Federated tab /
+remote profile UI were all removed. Migration `0158` cleared the pool tables;
+they remain in D1 only for replay safety and are not read by the Pages app. See
+`docs/activitypub.md` for the current contract and `docs/deployment.md` for
+rollout.
 
 ## Distribution
 
@@ -148,7 +155,7 @@ and the `MAIL_SERVICE` binding.
   ports, and `createCloudflareServices` is currently used by
   `functions/api/routes/media.ts` alone. Media upload
   (`functions/lib/media-upload.ts`) is fully port-based, but the remaining
-  baseline is **94 files / 151 violations** in
+  baseline is **93 files / 145 violations** in
   `tests/architecture-baseline.json`. Until the Db port covers more routes, a
   split would copy Cloudflare-specific data access across repositories.
 

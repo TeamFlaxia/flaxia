@@ -371,6 +371,21 @@ SRP-6a を採用し、パスワードはサーバーに送信されません。
 | POST | `/api/actors/:username/inbox` | リモート Inbox |
 | POST | `/api/inbox` | ローカル Inbox |
 
+`/api/inbox` が受け取った `Create` Note はローカルのタイムラインには表示されない
+非表示ミラーとして保存されます。Like / Announce は Fresh / Reload カウンタを更新し続けます。
+
+**Federated フィードの読み取り API（`GET /api/federated/posts`）は削除済み** で、
+Federated タブとリモートプロフィール画面も廃止されました。ただし連合アクションは残ります:
+
+| メソッド | パス | 説明 |
+|---|---|---|
+| POST | `/api/federated/posts/:id/reply` | ミラー化された公開 Note へ署名付きで返信 |
+| POST | `/api/federated/posts/:id/boost` | Announce を送信 |
+| DELETE | `/api/federated/posts/:id/boost` | Announce を Undo |
+
+これらはアプリの `/api` ルートにマウントされた federated actions で、送信（outbound）
+ActivityPub は変更ありません。
+
 ---
 
 ## 16. 課金

@@ -10,8 +10,8 @@ export const TRENDING_CANDIDATE_WINDOW_DAYS = 14;
 export const CLIENT_RANK_VECTOR_BATCH_MAX = 120;
 
 export const RECOMMENDATION_TRUST_FILTER = `AND COALESCE(u.trust_score, 1.0) >= ${RECOMMENDATION_MIN_TRUST}`;
-// For You is local-only. Remote rows (which carry an actor id) belong to the
-// Federated tab; excluding them at the source keeps them out of candidate slots.
+// For You is local-only. Remote rows (which carry an actor id) are hidden
+// mirrors; excluding them at the source keeps them out of candidate slots.
 export const LOCAL_ONLY_FILTER = 'AND p.actor_id IS NULL';
 
 // Engagement source: a bounded log-ish trending formula. `?` is the current

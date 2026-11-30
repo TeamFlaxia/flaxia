@@ -219,7 +219,7 @@ describe('GET /api/posts/recommended — viewer language affinity', () => {
         assert.deepEqual(
           feedIds,
           ['en-post', 'ja-post'],
-          `federated posts belong to the Federated tab (client_rank=${clientRank})`,
+          `remote mirrors are excluded from For You (client_rank=${clientRank})`,
         );
       }
     }

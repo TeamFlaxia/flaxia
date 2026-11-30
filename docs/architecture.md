@@ -147,6 +147,12 @@ fixed file count. Major areas include:
 - HTTP Signatures (src: `functions/lib/activitypub/signature.ts`)
 - Supports: Follow, Accept, Reject, Like (Fresh), Announce (Share), Undo,
   Note (Create), Delete, Update, Block, Move
+- Federation is outbound-facing: delivery/inbox and the signed `/api/federated/posts/:id/{reply,boost}`
+  actions stay, but the Federated timeline/tab and remote profile views were
+  removed. Inbound `Create` Notes are stored as hidden mirrors (not in any
+  local feed); inbound Like/Announce still update counters. The old discovery
+  pool (`ap-pool.ts`, `actor-rank.ts`, `AP_POOL_*`) is gone — see
+  `docs/activitypub.md`.
 - The specification of the implementation is `docs/activitypub.md`
 
 ## SvelteKit SSR

@@ -307,7 +307,7 @@ describe('GET /api/posts/recommended — visibility', () => {
       for (const viewer of [null, ALICE, BOB]) {
         assert.ok(
           !(await getIds(path, viewer)).includes('remote-pub'),
-          `${path}: federated posts belong to the Federated tab, not For You`,
+          `${path}: remote mirrors are excluded from For You`,
         );
       }
     }

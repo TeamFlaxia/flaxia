@@ -54,8 +54,9 @@ docs/                       # Developer documentation
 - Keep `functions/** → src/**` imports at 0; share through `shared/`.
 
 ## Constraints (NON-NEGOTIABLE)
-- Post text ≤ 200 chars for every stored post; imported Fediverse previews fold after 200 chars in the UI and the browser fetches the full Note on demand. Free uploads ≤ 25MB/file; Flaxia+ ≤ 128MB/file (256MB per post).
+- Post text ≤ 200 chars for every stored post. Free uploads ≤ 25MB/file; Flaxia+ ≤ 128MB/file (256MB per post).
 - Global and Following timelines: reverse chronological (`GET /api/posts`). For You: ranked (`GET /api/posts/recommended`); see `docs/architecture.md`.
+- Federation display is removed: no Federated timeline/tab and no remote profile views. Outbound ActivityPub delivery/inbox and the signed reply/boost actions stay; inbound `Create` Notes are hidden mirrors and Like/Announce still update counters (see `docs/activitypub.md`).
 - `allow-same-origin` banned on all game iframes.
 - `Sponsored` label mandatory on all ad cards.
 - `click_url` with `javascript:` scheme must be rejected.

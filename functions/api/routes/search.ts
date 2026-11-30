@@ -99,7 +99,7 @@ async function searchPosts(
   const visibility = visibilityFilter(options.currentUserId);
   const where: string[] = [
     "d.document_type = 'post'",
-    // Federated posts belong to the Federated tab, not to general search.
+    // Mirrored remote Notes are not part of general search.
     'p.actor_id IS NULL',
     "p.status = 'published'",
     'p.hidden = 0',
