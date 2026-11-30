@@ -56,12 +56,6 @@ WEB_EMBEDDINGS_ENABLED = "0"
 CROWD_ORCHESTRATOR_URL = "https://crowd.flaxia.app"
 MAIL_DOMAIN = "flaxia.app"
 MAPS_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-# Federated ActivityPub pool. The admin "force federation scan" endpoint runs
-# discovery on Pages, so it needs the same seeds as the scheduled AP worker in
-# wrangler.worker.toml (the worker reads its own config, not this one).
-AP_POOL_SEED_DOMAINS = ""
-AP_POOL_SEED_ACTORS = "https://mstdn.jp/users/GPKIZUNA,https://mstdn.jp/users/mike_mstdn,https://mstdn.jp/users/nzchao,https://misskey.io/users/9vpyuew5hkv80ec5,https://misskey.io/users/9l58253wnt,https://misskey.io/users/9d2s5zjous"
-AP_POOL_PREFERRED_LANGUAGE = "ja"
 
 # Keep file-source scanning disabled until the Crowd worker/node release is deployed.
 CROWD_SCAN_FILE_SOURCES = "0"

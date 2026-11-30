@@ -29,20 +29,6 @@ CROWD_ORCHESTRATOR_URL = "https://crowd.flaxia.app"
 CC_DOMAINS = ""
 CC_CRAWL = ""
 WEB_EMBEDDINGS_ENABLED = "0"
-# Federated popularity pool (ActivityPub only; no Mastodon/Misskey REST calls).
-# Optional: override the default seed instances (comma separated domains).
-# Empty keeps the built-in list, which includes mstdn.jp and mstdn.plus.
-AP_POOL_SEED_DOMAINS = ""
-# Actor URLs (or @user@domain handles) with reserved discovery slots, even
-# when their PageRank is 0. These were picked from the public ActivityPub
-# follower collections of active accounts (mstdn.jp official @mastodon and
-# misskey.io official), not merely from valid actor documents: each is a
-# Person with an outbox, a non-empty followers/following graph, and recent
-# public Notes (2026-11-25 … 2026-11-29) with Japanese text/contentMap.
-AP_POOL_SEED_ACTORS = "https://mstdn.jp/users/GPKIZUNA,https://mstdn.jp/users/mike_mstdn,https://mstdn.jp/users/nzchao,https://misskey.io/users/9vpyuew5hkv80ec5,https://misskey.io/users/9l58253wnt,https://misskey.io/users/9d2s5zjous"
-# Preferred language for AP `contentMap` selection (default "ja"); content
-# without language metadata falls back to Japanese script detection.
-AP_POOL_PREFERRED_LANGUAGE = "ja"
 # Optional: destination for the Arcade dwell dataset. Set HF_TOKEN as a secret:
 #   npx wrangler secret put HF_TOKEN --config wrangler.worker.toml
 # HF_REPO = "youruser/flaxia-arcade-dwell"
@@ -64,9 +50,8 @@ binding = "BUCKET"
 bucket_name = "flaxia-content"
 
 [triggers]
-crons = ["0 4 * * *", "17 3 * * *", "30 4 * * *", "0 * * * *", "5 * * * *"]
-# 17 3 * * * recomputes ap_actor_rank from follows/followers/likes/reactions;
-# 5 * * * * runs the AP-outbox-only popularity pool and prunes stale rows.
+crons = ["0 4 * * *", "30 4 * * *", "0 * * * *"]
+# 30 4 * * * prunes expired ActivityPub dead letters (delivery is unaffected).
 
 # The worker both consumes deliveries and produces the activities it has to
 # answer (Accept for a Follow, Undo, ...). Without the producer binding

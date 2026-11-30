@@ -2,8 +2,6 @@
 // route so the handler stays within the file-size ratchet and the ranking
 // maths can be unit-tested without a dev server.
 
-import { POOL_JOIN_SQL, POOL_SCORE_SQL } from './activitypub/ap-pool.ts';
-import { EXACT_DUPLICATE_FILTER } from './post-visibility.ts';
 import type { ActionSignals } from './recommendation-scoring.ts';
 import { RECOMMENDATION_MIN_TRUST } from './trust.ts';
 
@@ -25,23 +23,12 @@ export interface ScoredPost {
   score: number;
 }
 
-export function buildPoolCandidateSql(filterSql: string): string {
-  return `SELECT p.id, ${POOL_SCORE_SQL} AS pool_score
-    FROM posts p ${POOL_JOIN_SQL}
-    LEFT JOIN users u ON p.user_id = u.id
-    WHERE p.actor_id IS NOT NULL AND p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL ${EXACT_DUPLICATE_FILTER}
-      ${filterSql} ${RECOMMENDATION_TRUST_FILTER} AND p.created_at >= ? AND p.created_at <= ?
-    ORDER BY pool_score DESC LIMIT ?`;
-}
-
 export function diversifyPosts(items: ScoredPost[], maxCount: number, maxPerUser: number): ScoredPost[] {
   const userCounts = new Map<string, number>();
   const result: ScoredPost[] = [];
   for (const item of items) {
     if (result.length >= maxCount) break;
-    // Remote posts share an empty user_id; key by actor so one federated
-    // author cannot take every slot (and so they are not capped to 2 total).
-    const authorId = String(item.post.actor_id || item.post.user_id || '');
+    const authorId = String(item.post.user_id || '');
     const count = userCounts.get(authorId) || 0;
     if (count >= maxPerUser) continue;
     userCounts.set(authorId, count + 1);

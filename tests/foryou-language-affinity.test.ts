@@ -113,7 +113,7 @@ beforeEach(() => {
     createdAt: new Date(asOfMs - 2 * 3600_000).toISOString(),
   });
   // Strong engagement would rank this first if For You did not exclude remote
-  // rows at the source.
+  // rows at the source (the actor_id is enough; no pool row is needed).
   seedPost({
     id: 'remote-post',
     author: AUTHOR_JA,
@@ -153,11 +153,6 @@ function seedPost(post: SeedPost): void {
       post.engagementHotness ?? 1,
     )
     .run();
-  if (post.remote) {
-    db.prepare('INSERT INTO ap_pool_metrics (post_id, instance, score, fetched_at) VALUES (?, ?, ?, ?)')
-      .bind(post.id, 'social.example', 5, post.createdAt)
-      .run();
-  }
 }
 
 function envFor(database: TestDatabase): Bindings {

@@ -221,40 +221,12 @@ function seedRemote(db: TestDatabase, id: string, objectUrl: string): void {
   )
     .bind(id, PREVIEW, NOW, ACTOR, objectUrl)
     .run();
-  db.prepare('INSERT INTO ap_pool_metrics (post_id, instance, score, fetched_at) VALUES (?, ?, ?, ?)')
-    .bind(id, 'remote.example', 5, NOW)
-    .run();
 }
 
-const { default: federatedRoute } = await import('../functions/api/routes/federated.ts');
 const { replies: repliesRoute } = await import('../functions/api/routes/posts/replies.ts');
 const { social } = await import('../functions/api/routes/users/social.ts');
 
 describe('full text in API responses', () => {
-  it('hydrates the federated feed without changing the stored row or KV', async () => {
-    const { db, env: bindings, kvWrites } = freshDb();
-    seedRemote(db, 'remote-1', OBJECT_URL);
-    const calls = noteFetch();
-    const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
-    app.route('/', federatedRoute);
-
-    const response = await app.request('http://localhost/federated/posts?limit=5', {}, bindings);
-    assert.equal(response.status, 200);
-    const body = (await response.json()) as { posts: Array<Record<string, unknown>> };
-    assert.equal(body.posts[0].text, FULL);
-    assert.equal(body.posts[0].remote_text_complete, true);
-    assert.deepEqual(
-      calls.map((call) => call.url),
-      [OBJECT_URL],
-    );
-
-    const stored = await db.prepare('SELECT text FROM posts WHERE id = ?').bind('remote-1').first<{ text: string }>();
-    assert.equal(stored?.text, PREVIEW, 'the database keeps only the preview');
-    const columns = await db.prepare('PRAGMA table_info(posts)').all<{ name: string }>();
-    assert.ok(!columns.results.some((column) => column.name.includes('full')), 'no full-text column was added');
-    assert.deepEqual(kvWrites, [], 'the full body is never written to KV');
-  });
-
   it('hydrates a remote thread reply but never a local root', async () => {
     const { db, env: bindings } = freshDb();
     db.prepare(

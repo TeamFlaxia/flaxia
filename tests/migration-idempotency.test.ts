@@ -27,6 +27,7 @@ const IDEMPOTENT_MIGRATIONS = new Set([
   '0155_ap_pool_language.sql',
   '0156_ap_actor_rank.sql',
   '0157_remote_attachment_documents.sql',
+  '0158_clear_federated_pool_data.sql',
 ]);
 const POOL_INDEXES = ['idx_ap_pool_fetched', 'idx_ap_pool_instance', 'idx_ap_pool_score'];
 
@@ -80,13 +81,15 @@ describe('migration replay idempotency', () => {
     }
   });
 
-  it('replays migrations on the same database without failing AP files or losing pool rows/indexes', () => {
+  it('replays migrations on the same database without failing AP files or losing pool indexes', () => {
     const db = new DatabaseSync(':memory:');
     try {
       db.exec('PRAGMA foreign_keys = ON;');
       applyMigrations(db, migrationFiles);
       assert.deepEqual(poolIndexes(db), POOL_INDEXES);
 
+      // Seed derived rows so the replay below proves the cleanup migration
+      // removes them without breaking any of the earlier AP DDL.
       db.exec(
         `INSERT INTO ap_pool_metrics (post_id, instance, favourites, reblogs, score, fetched_at)
          VALUES ('pool-1', 'mastodon.test', 3, 2, 4.25, '2026-01-01T00:00:00.000Z');
@@ -107,33 +110,12 @@ describe('migration replay idempotency', () => {
         'the opt-in AP migrations must be safe to replay on an already-migrated database',
       );
 
-      const row = db
-        .prepare(
-          'SELECT post_id, instance, favourites, reblogs, score, fetched_at FROM ap_pool_metrics WHERE post_id = ?',
-        )
-        .get('pool-1') as Record<string, unknown> | undefined;
-      assert.ok(row, 'the pool row must survive a migration replay');
-      assert.equal(row.instance, 'mastodon.test');
-      assert.equal(row.favourites, 3);
-      assert.equal(row.reblogs, 2);
-      assert.equal(row.score, 4.25);
-      assert.equal(row.fetched_at, '2026-01-01T00:00:00.000Z');
-      const language = db.prepare('SELECT language FROM ap_pool_language WHERE post_id = ?').get('pool-1') as
-        | { language: string }
-        | undefined;
-      assert.equal(language?.language, 'ja', 'the pool language must survive a migration replay');
-      const rank = db
-        .prepare('SELECT actor_id, domain, rank FROM ap_actor_rank WHERE actor_id = ?')
-        .get('https://mastodon.test/users/alice') as { actor_id: string; domain: string; rank: number } | undefined;
-      assert.deepEqual(
-        rank && { actor_id: rank.actor_id, domain: rank.domain, rank: rank.rank },
-        {
-          actor_id: 'https://mastodon.test/users/alice',
-          domain: 'mastodon.test',
-          rank: 0.42,
-        },
-        'an actor score must survive a migration replay',
-      );
+      // 0158 deliberately wipes derived discovery data on every replay, while
+      // leaving the tables (and their indexes) in place for DDL compatibility.
+      for (const table of ['ap_pool_metrics', 'ap_pool_language', 'ap_actor_rank', 'ap_discovery_locks']) {
+        const count = db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as { count: number };
+        assert.equal(count.count, 0, `${table} must be empty after the cleanup migration replays`);
+      }
       assert.deepEqual(poolIndexes(db), POOL_INDEXES, 'the pool indexes must survive a replay');
 
       // The exact regression: 0151 used bare CREATE TABLE/CREATE INDEX, so its
@@ -142,11 +124,7 @@ describe('migration replay idempotency', () => {
         applyMigrations(db, ['0151_ap_pool.sql']);
         applyMigrations(db, ['0151_ap_pool.sql']);
       });
-      const count = db.prepare('SELECT COUNT(*) AS count FROM ap_pool_metrics').get() as { count: number };
-      assert.equal(count.count, 1);
       assert.deepEqual(poolIndexes(db), POOL_INDEXES);
-      const ranks = db.prepare('SELECT COUNT(*) AS count FROM ap_actor_rank').get() as { count: number };
-      assert.equal(ranks.count, 1, '0156 must be replay safe');
       const attachmentKinds = db
         .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'post_attachments'")
         .get() as { sql: string };

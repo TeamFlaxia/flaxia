@@ -164,12 +164,6 @@ async function seedPost(post: SeedPost): Promise<void> {
     .prepare(`INSERT INTO posts (${columns}) VALUES (${placeholders})`)
     .bind(...bind)
     .run();
-  if (post.remote) {
-    await db
-      .prepare('INSERT INTO ap_pool_metrics (post_id, instance, score, fetched_at) VALUES (?, ?, ?, ?)')
-      .bind(post.id, 'social.example', 5, createdAt)
-      .run();
-  }
 }
 
 /**

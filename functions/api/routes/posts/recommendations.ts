@@ -15,7 +15,6 @@ import {
   NEW_AUTHOR_BOOST_POSITION_RATIO,
 } from '../../../lib/recommendation-adjustments.ts';
 import {
-  buildPoolCandidateSql,
   CLIENT_RANK_VECTOR_BATCH_MAX,
   candidateRankScore,
   compareScoredPosts,
@@ -40,30 +39,6 @@ import type { Bindings, PostRow, Variables } from '../../types';
 import { enrichFeedPosts, RECOMMENDED_SELECT, visibilityFilter } from './helpers.ts';
 
 export const recommendations = new Hono<{ Bindings: Bindings; Variables: Variables }>();
-
-// Kept as a route export for existing importers; the implementation is pure.
-export { buildPoolCandidateSql };
-
-async function loadPoolCandidates(
-  db: D1Database,
-  limit: number,
-  asOfMs: number,
-  filterSql: string,
-  filterParams: string[],
-): Promise<{ ids: string[]; scoreById: Map<string, number> }> {
-  const cutoff = new Date(asOfMs - TRENDING_CANDIDATE_WINDOW_DAYS * 86400_000).toISOString();
-  const result = await db
-    .prepare(buildPoolCandidateSql(filterSql))
-    .bind(...filterParams, cutoff, new Date(asOfMs).toISOString(), limit)
-    .all<{ id: string; pool_score: number | null }>();
-  const rows = result.results ?? [];
-  const scoreById = new Map<string, number>();
-  for (const row of rows) {
-    const score = Number(row.pool_score);
-    scoreById.set(String(row.id), Number.isFinite(score) ? Math.max(0, score) : 0);
-  }
-  return { ids: rows.map((row) => String(row.id)), scoreById };
-}
 
 async function attachRecommendationVectors(
   db: D1Database,
@@ -154,7 +129,7 @@ async function loadClientRankedCandidatePage(
   const trendingCutoff = new Date(asOfMs - TRENDING_CANDIDATE_WINDOW_DAYS * 86400_000).toISOString();
   const sourceLimit = Math.min(limit * 2, 200);
 
-  const [recentResult, trendingResult, followingResult, poolCandidates] = await Promise.all([
+  const [recentResult, trendingResult, followingResult] = await Promise.all([
     db
       .prepare(
         `${RECOMMENDED_SELECT} FROM posts p LEFT JOIN users u ON p.user_id = u.id
@@ -189,10 +164,6 @@ async function loadClientRankedCandidatePage(
           .bind(trendingCutoff, asOfIso, currentUserId, ...blockParams, ...visibilityParams, sourceLimit)
           .all<Record<string, unknown>>()
       : Promise.resolve(null),
-    loadPoolCandidates(db, sourceLimit, asOfMs, `${blockFilter} ${visibilitySql}`, [
-      ...blockParams,
-      ...visibilityParams,
-    ]),
   ]);
 
   const recentPosts = recentResult.results ?? [];
@@ -202,7 +173,6 @@ async function loadClientRankedCandidatePage(
     followingPosts.map((post) => String(post.id)),
     trendingPosts.map((post) => String(post.id)),
     recentPosts.map((post) => String(post.id)),
-    poolCandidates.ids,
   );
   if (candidateIds.length === 0) {
     return loadClientRankedCandidatePage(
@@ -296,7 +266,6 @@ async function loadClientRankedCandidatePage(
         popularity,
         freshness,
         contentQuality,
-        poolScore: poolCandidates.scoreById.get(id),
         historyPenalty,
         languageAffinity: languageAffinity(post, viewerLanguage),
         actionSignals: deriveActionSignals(post, maxReloads),
@@ -415,7 +384,7 @@ recommendations.get('/posts/recommended', async (c) => {
     const recentCutoff = new Date(asOfMs - RECENT_CANDIDATE_WINDOW_HOURS * 3600_000).toISOString();
     const trendingCutoff = new Date(asOfMs - TRENDING_CANDIDATE_WINDOW_DAYS * 86400_000).toISOString();
 
-    const [recentResult, trendingResult, followingResult, poolCandidates] = await Promise.all([
+    const [recentResult, trendingResult, followingResult] = await Promise.all([
       db
         .prepare(
           `${RECOMMENDED_SELECT} FROM posts p LEFT JOIN users u ON p.user_id = u.id
@@ -450,10 +419,6 @@ recommendations.get('/posts/recommended', async (c) => {
             .bind(trendingCutoff, asOfIso, currentUserId, ...blockParams, ...visibilityParams, limit * 4)
             .all<Record<string, unknown>>()
         : Promise.resolve(null),
-      loadPoolCandidates(db, limit * 4, asOfMs, `${blockFilter} ${visibilitySql}`, [
-        ...blockParams,
-        ...visibilityParams,
-      ]),
     ]);
 
     const recentPosts = recentResult.results || [];
@@ -463,7 +428,6 @@ recommendations.get('/posts/recommended', async (c) => {
       followingPosts.map((post) => String(post.id)),
       trendingPosts.map((post) => String(post.id)),
       recentPosts.map((post) => String(post.id)),
-      poolCandidates.ids,
     );
     if (candidateIds.length === 0) {
       const page = await loadRecommendedArchivePage(db, currentUserId, limit, undefined, undefined, asOfMs);
@@ -547,7 +511,6 @@ recommendations.get('/posts/recommended', async (c) => {
         popularity,
         freshness,
         contentQuality,
-        poolScore: poolCandidates.scoreById.get(id),
         historyPenalty,
         languageAffinity: languageAffinity(post, viewerLanguage),
         actionSignals: deriveActionSignals(post, maxReloads),
