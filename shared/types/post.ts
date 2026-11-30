@@ -22,14 +22,6 @@ export interface QuotedPost {
   display_name?: string | null;
   avatar_key?: string | null;
   avatar_url?: string | null;
-  actor_id?: string | null;
-  is_remote?: boolean;
-  /** ActivityPub object URL of an imported Note; used for on-demand client fetch. */
-  ap_object_id?: string | null;
-  /** True when the API already replaced the stored preview with the full Note. */
-  remote_text_complete?: boolean;
-  /** Internal remote profile path (`/@domain/user`) for federated authors. */
-  profile_path?: string | null;
   visibility?: PostVisibility;
   badge_type?: string | null;
   name_color?: string | null;
@@ -79,14 +71,6 @@ export interface Post {
   display_name?: string;
   avatar_key?: string;
   avatar_url?: string | null;
-  actor_id?: string | null;
-  is_remote?: boolean;
-  /** ActivityPub object URL of an imported Note; used for on-demand client fetch. */
-  ap_object_id?: string | null;
-  /** True when the API already replaced the stored preview with the full Note. */
-  remote_text_complete?: boolean;
-  /** Internal remote profile path (`/@domain/user`) for federated authors. */
-  profile_path?: string | null;
   visibility?: PostVisibility;
   badge_type?: string | null;
   name_color?: string | null;
@@ -171,10 +155,6 @@ export interface PostHeaderProps {
   display_name?: string;
   avatar_key?: string;
   avatar_url?: string | null;
-  /** Remote actor URL; when set, the profile link opens it in a new tab. */
-  profile_url?: string | null;
-  /** Preferred internal path to the author's profile (`/@domain/user`). */
-  profile_path?: string | null;
   badge_type?: string | null;
   name_color?: string | null;
   equipped_title_id?: string | null;
@@ -194,14 +174,6 @@ export interface PostTextProps {
   authorId?: string;
   /** Author's current badge; text colors are a Flaxia+ entitlement. */
   badgeType?: string | null;
-  /** Imported Fediverse posts fold after 200 characters; local posts never fold. */
-  foldRemote?: boolean;
-  /** Used to dedupe the browser-only full-text fetch across remounts. */
-  postId?: string;
-  /** Object URL of the remote Note, fetched by the browser only on expand. */
-  apObjectId?: string | null;
-  /** Server supplied the full Note already; never fetch it in the browser. */
-  remoteTextComplete?: boolean;
 }
 
 export interface PostStageProps {

@@ -14,7 +14,6 @@ const FILES = [
   'src/routes/explore/+page.svelte',
   'src/routes/search/+page.svelte',
   'src/routes/profile/[username]/+page.svelte',
-  'src/routes/@[domain]/[username]/+page.svelte',
 ];
 
 async function listComponents(dir: string, accept: (name: string) => boolean): Promise<string[]> {

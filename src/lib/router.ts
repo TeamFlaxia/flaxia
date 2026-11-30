@@ -8,9 +8,7 @@ export type RouteView =
   | 'login'
   | 'register'
   | 'profile'
-  | 'remote-profile'
   | 'explore'
-  | 'federated'
   | 'search'
   | 'translate'
   | 'notifications'
@@ -36,8 +34,6 @@ export interface RouteInfo {
   view: RouteView;
   postId: string | null;
   username: string | null;
-  /** The instance of a remote account, for the view `remote-profile`. */
-  remoteDomain?: string | null;
   tag: string | null;
   adminTab?: 'analytics' | 'alerts' | 'hidden' | 'users' | 'ads' | 'counter';
   searchQuery?: string;
@@ -92,11 +88,6 @@ export function parseRoute(path: string, search: string): RouteInfo | null {
     return { view: 'explore', postId: null, username: null, tag };
   }
 
-  // Federated popularity timeline - public, no auth required
-  if (cleanPath === '/federated') {
-    return { view: 'federated', postId: null, username: null, tag: null };
-  }
-
   // Search route - public, no auth required
   if (cleanPath === '/search') {
     const urlParams = new URLSearchParams(search);
@@ -132,18 +123,6 @@ export function parseRoute(path: string, search: string): RouteInfo | null {
   const threadMatch = cleanPath.match(/^\/thread\/([^/]+)$/);
   if (threadMatch) {
     return { view: 'thread', postId: threadMatch[1], username: null, tag: null };
-  }
-
-  // The profile of a remote account: /@:domain/:username
-  const remoteProfileMatch = cleanPath.match(/^\/@([^/]+)\/([^/]+)$/);
-  if (remoteProfileMatch?.[1] && remoteProfileMatch?.[2]) {
-    return {
-      view: 'remote-profile',
-      postId: null,
-      username: decodeURIComponent(remoteProfileMatch[2]),
-      remoteDomain: decodeURIComponent(remoteProfileMatch[1]),
-      tag: null,
-    };
   }
 
   // Profile routes - matches both /users/:username and /profile/:username

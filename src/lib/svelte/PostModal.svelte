@@ -1,7 +1,6 @@
 <script lang="ts">
 import { mount, onDestroy, onMount, unmount } from 'svelte';
 import type { Post, QuotedPost } from '../../../shared/types/post.ts';
-import type { RemoteReplyTarget } from '../composer/reply-submit.ts';
 import { t } from '../i18n.ts';
 import { getModalCount, registerModal } from '../modal-state.ts';
 import { iconHtml } from '../post/icon-html.ts';
@@ -29,13 +28,11 @@ interface ComposerApi {
 let {
   currentUser = null,
   quotedPost = null,
-  replyToRemote = null,
   onPostCreated,
   onClose,
 }: {
   currentUser?: CurrentUser | null;
   quotedPost?: QuotedPost | null;
-  replyToRemote?: RemoteReplyTarget | null;
   onPostCreated: (post: Post) => void;
   onClose: () => void;
 } = $props();
@@ -73,7 +70,6 @@ onMount(() => {
     props: {
       currentUser: currentUser ?? undefined,
       quotedPost,
-      replyToRemote,
       onPostCreated: (post: Post) => onPostCreated(post),
       onDraftSaved: refreshDrafts,
     },

@@ -162,19 +162,13 @@ export function parseMentions(mentions?: string): Map<string, string> {
   return map;
 }
 
-/** Internal route for a cross-instance handle. */
-export function remoteMentionPath(username: string, domain: string): string {
-  return `/@${encodeURIComponent(domain)}/${encodeURIComponent(username)}`;
-}
-
 /**
- * Mentions use one domain-aware token: `@user@domain` stays a single link to
- * the remote profile, while `@user` keeps the local `/profile/user` target.
+ * Local mentions only. A cross-instance `@user@domain` handle is never
+ * linkified to a remote profile; the trailing `@` keeps it out of the match.
  */
-const MENTION_REGEX =
-  /(?<![a-zA-Z0-9_.@-])@([a-zA-Z0-9_]{1,30})(?:@((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}))?(?![a-zA-Z0-9_])/g;
+const MENTION_REGEX = /(?<![a-zA-Z0-9_.@-])@([a-zA-Z0-9_]{1,30})(?![a-zA-Z0-9_@])/g;
 
-/** Convert @username and @user@domain mentions to clickable spans. */
+/** Convert local @username mentions to clickable spans. */
 export function linkifyMentions(container: HTMLElement, mentions?: string): void {
   const mentionMap = parseMentions(mentions);
 
@@ -199,36 +193,21 @@ export function linkifyMentions(container: HTMLElement, mentions?: string): void
       }
 
       const username = match[1];
-      const domain = match[2] ?? null;
-      if (domain) {
+      const userExists = mentionMap.has(username.toLowerCase());
+      if (userExists) {
         const span = document.createElement('span');
         span.className = 'mention-link';
-        span.textContent = `@${username}@${domain}`;
+        span.textContent = `@${username}`;
         span.style.cursor = 'pointer';
-        span.dataset.mentionTarget = remoteMentionPath(username, domain);
+        span.dataset.mentionTarget = `/profile/${encodeURIComponent(username)}`;
+        // Same lazy import as the hashtag handler: no pushState, no custom
+        // bridge event, and no stopPropagation (PostCard's fallback still runs).
         span.addEventListener('click', () => {
-          void import('../navigation.ts').then(({ navigate }) => navigate(remoteMentionPath(username, domain)));
+          void import('../navigation.ts').then(({ navigate }) => navigate(`/profile/${encodeURIComponent(username)}`));
         });
         fragment.appendChild(span);
       } else {
-        const userExists = mentionMap.has(username.toLowerCase());
-        if (userExists) {
-          const span = document.createElement('span');
-          span.className = 'mention-link';
-          span.textContent = `@${username}`;
-          span.style.cursor = 'pointer';
-          span.dataset.mentionTarget = `/profile/${encodeURIComponent(username)}`;
-          // Same lazy import as the hashtag handler: no pushState, no custom
-          // bridge event, and no stopPropagation (PostCard's fallback still runs).
-          span.addEventListener('click', () => {
-            void import('../navigation.ts').then(({ navigate }) =>
-              navigate(`/profile/${encodeURIComponent(username)}`),
-            );
-          });
-          fragment.appendChild(span);
-        } else {
-          fragment.appendChild(document.createTextNode(`@${username}`));
-        }
+        fragment.appendChild(document.createTextNode(`@${username}`));
       }
 
       lastIndex = match.index + match[0].length;

@@ -23,12 +23,9 @@ let { children } = $props();
 const OWN_META_ROUTES: ReadonlySet<string> = new Set([
   '/thread/[id]',
   '/users/[username]',
-  '/@[domain]/[username]',
   '/arcade',
   '/arcade/[id]',
   '/download',
-  // `/federated` has no route-specific title/canonical: it uses the generic
-  // OG/Twitter/JSON-LD tags from this layout.
   '/docs',
   '/docs/[slug]',
   '/about',
@@ -41,7 +38,6 @@ const OWN_META_ROUTES: ReadonlySet<string> = new Set([
 const OWN_TITLE_ROUTES: ReadonlySet<string> = new Set([
   '/thread/[id]',
   '/users/[username]',
-  '/@[domain]/[username]',
   '/arcade',
   '/arcade/[id]',
   '/docs',
@@ -56,7 +52,6 @@ const OWN_TITLE_ROUTES: ReadonlySet<string> = new Set([
 const SELF_TITLE_TAG_ROUTES: ReadonlySet<string> = new Set([
   '/thread/[id]',
   '/users/[username]',
-  '/@[domain]/[username]',
   '/arcade',
   '/arcade/[id]',
 ]);

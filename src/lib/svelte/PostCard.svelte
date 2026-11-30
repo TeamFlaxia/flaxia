@@ -3,7 +3,6 @@ import { onDestroy, onMount } from 'svelte';
 import { canUsePostColors } from '../../../shared/entitlements.ts';
 import { stripPostColors } from '../../../shared/post-colors.ts';
 import { stripMediaCues } from '../../../shared/post-cues.ts';
-import { isRemotePost } from '../../../shared/post-text.ts';
 import { type Post, PostCardMode, type QuotedPost, type ReactionSummary } from '../../../shared/types/post.ts';
 import { showSignInPrompt } from '../../components/SignInPrompt.ts';
 import { t } from '../i18n.ts';
@@ -367,8 +366,6 @@ function handleQuote(): void {
       display_name: p.display_name,
       avatar_key: p.avatar_key,
       avatar_url: p.avatar_url,
-      actor_id: p.actor_id,
-      is_remote: p.is_remote,
       badge_type: p.badge_type,
       name_color: p.name_color,
       text: p.text,
@@ -441,7 +438,6 @@ function toggleMenu(): void {
   const isOwn = props.currentUser?.username === props.post.username;
   const options = {
     isOwnPost: isOwn,
-    isRemote: Boolean(props.post.is_remote),
     showPinOption: props.showPinOption,
     pinned: props.pinned,
     payloadKey: props.post.payload_key,
@@ -566,10 +562,6 @@ export function updatePost(next: Partial<Post>): void {
         mentions: currentMentions,
         enablePostRefs: props.enablePostRefs,
         badgeType: props.post.badge_type,
-        foldRemote: isRemotePost(props.post),
-        postId: props.post.id,
-        apObjectId: props.post.ap_object_id,
-        remoteTextComplete: props.post.remote_text_complete,
       });
       if (props.currentUser) {
         linkPreviewLoaded = true;
@@ -618,10 +610,6 @@ onMount(() => {
     mentions: props.post.mentions,
     enablePostRefs: props.enablePostRefs,
     badgeType: props.post.badge_type,
-    foldRemote: isRemotePost(props.post),
-    postId: props.post.id,
-    apObjectId: props.post.ap_object_id,
-    remoteTextComplete: props.post.remote_text_complete,
   });
   if (props.post.poll) {
     /* PollWidget renders from props below */
@@ -719,8 +707,6 @@ onDestroy(() => {
         display_name={props.post.display_name}
         avatar_key={props.post.avatar_key}
         avatar_url={props.post.avatar_url}
-        profile_url={props.post.actor_id}
-        profile_path={props.post.profile_path}
         badge_type={props.post.badge_type}
         name_color={props.post.name_color}
         equipped_title_id={props.post.equipped_title_id}

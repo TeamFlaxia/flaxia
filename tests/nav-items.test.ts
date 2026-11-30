@@ -18,9 +18,10 @@ describe('navItemsFor', () => {
     }
   });
 
-  it('keeps federated out of the left rail (it is a home timeline tab)', () => {
-    assert.equal(ids(false).includes('federated'), false);
-    assert.equal(ids(true).includes('federated'), false);
+  it('keeps retired federation views out of the left rail', () => {
+    for (const signedIn of [false, true]) {
+      for (const id of ids(signedIn)) assert.doesNotMatch(id, /federated|remote/);
+    }
   });
 
   it('adds notifications and bookmarks once signed in', () => {

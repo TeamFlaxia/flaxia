@@ -20,11 +20,10 @@ describe('parseRoute', () => {
     assert.equal(parseRoute('/nope', '')?.view, 'timeline');
   });
 
-  it('parses the profile of a remote account', () => {
-    const route = parseRoute('/@remote.example/alice', '');
-    assert.equal(route?.view, 'remote-profile');
-    assert.equal(route?.username, 'alice');
-    assert.equal(route?.remoteDomain, 'remote.example');
+  it('no longer has remote-profile or federated routes', () => {
+    for (const path of ['/@remote.example/alice', '/federated', '/federated/']) {
+      assert.equal(parseRoute(path, '')?.view, 'timeline', `${path} must fall back to the local timeline`);
+    }
   });
 
   it('parses thread, profile, and arcade routes', () => {

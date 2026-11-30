@@ -58,30 +58,3 @@ test('follower list modal rolls the visible state back on failure', async () => 
     'a non-OK HTTP response must restore the original following state',
   );
 });
-
-test('remote profile toggles the visible state before awaiting the federation request', async () => {
-  const source = await read('src/lib/svelte/RemoteProfilePage.svelte');
-  const body = toggleFollowBody(source);
-
-  const fetchAt = body.indexOf('await fetch(');
-  const optimisticAt = body.indexOf('following = !following');
-
-  assert.ok(fetchAt !== -1, 'toggleFollow should call fetch');
-  assert.ok(optimisticAt !== -1, 'toggleFollow should flip following optimistically');
-  assert.ok(optimisticAt < fetchAt, 'the optimistic flip must happen before await fetch(');
-
-  assert.match(body, /if \(followBusy\) return/);
-  assert.doesNotMatch(source, /disabled=\{followBusy\}/, 'button must not be disabled for the whole request');
-});
-
-test('remote profile rolls the visible state back on failure', async () => {
-  const source = await read('src/lib/svelte/RemoteProfilePage.svelte');
-  const body = toggleFollowBody(source);
-
-  assert.match(catchBody(body), /following\s*=\s*!following/, 'catch must restore the original following state');
-  assert.match(
-    notOkBody(body),
-    /following\s*=\s*!following/,
-    'a non-OK HTTP response must restore the original following state',
-  );
-});

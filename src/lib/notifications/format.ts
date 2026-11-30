@@ -63,11 +63,6 @@ function groupedSegments(actors: Notification['actors']): TextSegment[] {
   return out;
 }
 
-function domainFromActorId(actorId: string | null | undefined): string {
-  const actorUrl = actorId || 'external user';
-  return actorUrl.includes('://') ? new URL(actorUrl).hostname : actorUrl;
-}
-
 export function notificationSegments(n: Notification): TextSegment[] {
   switch (n.type) {
     case 'fresh':
@@ -99,26 +94,10 @@ export function notificationSegments(n: Notification): TextSegment[] {
       return n.actor ? [...actorSegments(n.actor), text(t('notifications.mentioned_you', { actor: '' }))] : [];
     case 'quote':
       return n.actor ? [...actorSegments(n.actor), text(t('notifications.quoted_your_post', { actor: '' }))] : [];
-    case 'ap_follow': {
-      if (n.actor) return [...actorSegments(n.actor), text(t('notifications.followed_you', { actor: '' }))];
-      let info: { display_name?: string; username?: string; domain?: string } | null = null;
-      if (n.actor_data) {
-        try {
-          info = JSON.parse(n.actor_data);
-        } catch {
-          info = null;
-        }
-      }
-      if (info) {
-        const name = info.display_name || info.username || t('notifications.user_fallback_ja');
-        return [text(t('notifications.follow_external', { domain: info.domain || 'external', name }))];
-      }
-      return [text(t('notifications.follow_external_fallback', { domain: domainFromActorId(n.actor_id) }))];
-    }
-    case 'ap_announce': {
-      if (n.actor) return [...actorSegments(n.actor), text(t('notifications.boosted_your_post', { actor: '' }))];
-      return [text(t('notifications.boost_external', { domain: domainFromActorId(n.actor_id) }))];
-    }
+    case 'ap_follow':
+      return n.actor ? [...actorSegments(n.actor), text(t('notifications.followed_you', { actor: '' }))] : [];
+    case 'ap_announce':
+      return n.actor ? [...actorSegments(n.actor), text(t('notifications.boosted_your_post', { actor: '' }))] : [];
     case 'poll_ended':
       return [text(t('notifications.poll_ended'))];
     default:

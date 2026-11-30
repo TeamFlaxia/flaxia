@@ -11,8 +11,8 @@ import { checkImageSizeLimit, renderFilePreview } from '../file-preview.ts';
 import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
 import { attachIcons } from '../icons.ts';
-// Shared http(s) check for remote ActivityPub media (same rule as the search
-// and remote-profile avatar renderers), used by the mention avatar markup.
+// Shared http(s) check for remote ActivityPub media, used by the mention
+// avatar markup. Outbound @user@domain mentions stay supported.
 // biome-ignore lint/correctness/noUnusedImports: used in markup
 import { isAbsoluteMediaUrl } from '../media/attachments.ts';
 import { nativeApiHref } from '../native-api.ts';

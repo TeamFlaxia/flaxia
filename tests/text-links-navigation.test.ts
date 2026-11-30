@@ -72,7 +72,7 @@ test('text link clicks leave history to the SvelteKit router', () => {
   );
 });
 
-test('hashtags and mentions navigate through the shared helper with the right targets', async () => {
+test('hashtags and local mentions navigate through the shared helper with the right targets', async () => {
   const { linkifyHashtags, linkifyMentions } = await import('../src/lib/post/text-links.ts');
 
   const hashtags = document.createElement('div');
@@ -101,17 +101,17 @@ test('hashtags and mentions navigate through the shared helper with the right ta
   const links = Array.from(mentions.querySelectorAll('.mention-link')) as HTMLElement[];
   assert.deepEqual(
     links.map((link) => link.textContent),
-    ['@bob@example.org', '@known'],
-    'a mention with no known local user must stay plain text',
+    ['@known'],
+    'only known local users become links',
   );
   assert.deepEqual(
     links.map((link) => link.getAttribute('data-mention-target')),
-    ['/@example.org/bob', '/profile/known'],
-    'the DOM must expose the internal profile targets',
+    ['/profile/known'],
+    'the DOM must expose the local profile target',
   );
 
-  assert.deepEqual(await clickAndNavigate(links[0]), ['/@example.org/bob'], 'remote mentions use the internal route');
-  assert.deepEqual(await clickAndNavigate(links[1]), ['/profile/known'], 'local mentions use the profile route');
-  assert.equal(bubbled, 2, 'mention clicks must bubble to the PostCard fallback handler');
+  assert.deepEqual(await clickAndNavigate(links[0]), ['/profile/known'], 'local mentions use the profile route');
+  assert.equal(bubbled, 1, 'mention clicks must bubble to the PostCard fallback handler');
   assert.ok(mentions.textContent?.includes('@unknown'), 'an unrecognised mention is not a link');
+  assert.ok(mentions.textContent?.includes('@bob@example.org'), 'cross-instance handles stay plain text');
 });

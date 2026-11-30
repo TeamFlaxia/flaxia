@@ -231,15 +231,6 @@ test('docs routes cover the index and article slugs', async () => {
   assert.match(article, /lib\/svelte\/DocsPage\.svelte/);
 });
 
-test('remote profile route renders the Svelte component directly', async () => {
-  const route = await read('src/routes/@[domain]/[username]/+page.svelte');
-  assert.match(route, /lib\/svelte\/RemoteProfilePage\.svelte/);
-  assert.match(route, /ShellLayout/);
-  const component = await read('src/lib/svelte/RemoteProfilePage.svelte');
-  assert.match(component, /remote-profile-page/);
-  assert.match(component, /profile-follow-button/);
-});
-
 test('legal pages render the Svelte component directly', async () => {
   const content = await read('src/lib/docs/ssr-content.ts');
   assert.match(content, /markdownToHtml/, 'legal markdown is rendered in the SSR load');
@@ -359,9 +350,6 @@ test('remote media URLs are rendered directly and archives stay links', async ()
   const carousel = await read('src/components/MediaCarousel.ts');
   assert.match(carousel, /isAbsoluteMediaUrl/);
   assert.match(carousel, /src: attachmentUrl\(att\)/);
-  const remote = await read('src/lib/svelte/RemoteProfilePage.svelte');
-  assert.match(remote, /remote-post-attachments/);
-  assert.match(remote, /attachmentUrl\(att\)/);
 });
 
 test('post counters stay in sync across every mounted card', async () => {
