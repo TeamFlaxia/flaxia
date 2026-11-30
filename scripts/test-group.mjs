@@ -42,6 +42,8 @@ const groups = {
     'timeline-pull-to-refresh',
     'media-upload-ports',
     'mail-contract-wiring',
+    // Pure unit test for notification text formatting (no dev server required).
+    'notification-format',
     'no-npm-publish',
     'crowd-node-entry',
     'upload-limits',

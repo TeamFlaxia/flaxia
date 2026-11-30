@@ -10,7 +10,7 @@
   "functions/api/routes/posts/replies.ts": 809,
   "functions/api/routes/tests.ts": 554,
   "functions/api/routes/vault.ts": 808,
-  "functions/lib/activitypub/handlers.ts": 730,
+  "functions/lib/activitypub/handlers.ts": 762,
   "functions/lib/auth.ts": 639,
   "functions/lib/crowd.ts": 1563,
   "functions/lib/flaxia-auth.ts": 678,
