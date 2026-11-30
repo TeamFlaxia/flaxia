@@ -539,6 +539,26 @@ async function handleLike(
     .bind(postId)
     .run();
 
+  // The counter and the notification are separate effects of the same Like.
+  // A hidden inbound mirror has no local owner, so it never notifies anyone.
+  if (post.user_id) {
+    try {
+      // Idempotent: a delivered Like retried with a new activity id still
+      // produces one notification per (post, actor).
+      await env.DB.prepare(`
+        INSERT INTO notifications (id, user_id, type, post_id, actor_id)
+        SELECT ?, ?, 'ap_like', ?, ?
+        WHERE NOT EXISTS (
+          SELECT 1 FROM notifications WHERE user_id = ? AND post_id = ? AND type = 'ap_like' AND actor_id = ?
+        )
+      `)
+        .bind(randomId(), post.user_id, postId, actorId, post.user_id, postId, actorId)
+        .run();
+    } catch (error) {
+      console.error('Failed to create Like notification:', error);
+    }
+  }
+
   console.log('Like recorded:', postId, actorId);
 }
 
@@ -604,6 +624,18 @@ async function handleAnnounce(
   )
     .bind(postId)
     .run();
+
+  // Announce notifications follow the unique share row. A replay is already
+  // rejected above, and a hidden inbound mirror has no local owner to notify.
+  if (post.user_id) {
+    try {
+      await env.DB.prepare('INSERT INTO notifications (id, user_id, type, post_id, actor_id) VALUES (?, ?, ?, ?, ?)')
+        .bind(randomId(), post.user_id, 'ap_announce', postId, actorId)
+        .run();
+    } catch (error) {
+      console.error('Failed to create Announce notification:', error);
+    }
+  }
 
   console.log('Share recorded:', postId, actorId);
 }

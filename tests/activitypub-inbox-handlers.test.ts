@@ -540,9 +540,14 @@ describe('ActivityPub inbox handlers', () => {
     assert.equal(like?.post_id, 'post-1');
 
     const notification = await db
-      .prepare("SELECT type FROM notifications WHERE type = 'ap_like'")
-      .first<{ type: string }>();
-    assert.equal(notification, null, 'remote activity must not appear in notifications');
+      .prepare('SELECT user_id, type, post_id, actor_id FROM notifications WHERE type = ?')
+      .bind('ap_like')
+      .first<{ user_id: string; type: string; post_id: string; actor_id: string }>();
+    assert.deepEqual(
+      { ...notification },
+      { user_id: 'local-1', type: 'ap_like', post_id: 'post-1', actor_id: REMOTE_ACTOR },
+      'the author must be notified about the remote like',
+    );
 
     await handleIncomingActivity(envFor(db), {
       actorId: REMOTE_ACTOR,
@@ -560,6 +565,8 @@ describe('ActivityPub inbox handlers', () => {
       .bind(REMOTE_ACTOR)
       .first<{ post_id: string }>();
     assert.equal(like, null);
+    const removed = await db.prepare('SELECT type FROM notifications WHERE type = ?').bind('ap_like').first();
+    assert.equal(removed, null, 'Undo-Like must remove the notification');
   });
 
   it('records an announce of a local post and removes it again', async () => {
@@ -587,9 +594,14 @@ describe('ActivityPub inbox handlers', () => {
     assert.equal(counter?.reload_count, 1);
 
     const notification = await db
-      .prepare("SELECT type FROM notifications WHERE type = 'ap_announce'")
-      .first<{ type: string }>();
-    assert.equal(notification, null, 'remote activity must not appear in notifications');
+      .prepare('SELECT user_id, type, post_id, actor_id FROM notifications WHERE type = ?')
+      .bind('ap_announce')
+      .first<{ user_id: string; type: string; post_id: string; actor_id: string }>();
+    assert.deepEqual(
+      { ...notification },
+      { user_id: 'local-1', type: 'ap_announce', post_id: 'post-1', actor_id: REMOTE_ACTOR },
+      'the author must be notified about the remote announce',
+    );
 
     await handleIncomingActivity(envFor(db), {
       actorId: REMOTE_ACTOR,
@@ -612,6 +624,39 @@ describe('ActivityPub inbox handlers', () => {
       .bind(REMOTE_ACTOR)
       .first<{ post_id: string }>();
     assert.equal(share, null);
+    const removed = await db.prepare('SELECT type FROM notifications WHERE type = ?').bind('ap_announce').first();
+    assert.equal(removed, null, 'Undo-Announce must remove the notification');
+  });
+
+  it('does not notify for engagement with a hidden inbound mirror', async () => {
+    const mirrorId = 'mirror-1';
+    const mirrorObject = `${REMOTE}/notes/hidden-mirror`;
+    await db
+      .prepare(`
+        INSERT INTO posts (id, user_id, username, text, hashtags, mentions, status, actor_id, ap_object_id, created_at)
+        VALUES (?, '', ?, '', '[]', '[]', 'published', ?, ?, '2026-01-01T00:00:00.000Z')
+      `)
+      .bind(mirrorId, REMOTE_ACTOR, REMOTE_ACTOR, mirrorObject)
+      .run();
+
+    for (const type of ['Like', 'Announce']) {
+      await handleIncomingActivity(envFor(db), {
+        actorId: REMOTE_ACTOR,
+        username: 'alice',
+        activity: {
+          id: `${REMOTE}/activities/mirror-${type.toLowerCase()}`,
+          type,
+          actor: REMOTE_ACTOR,
+          object: mirrorObject,
+        },
+      });
+    }
+
+    const notifications = await db
+      .prepare("SELECT type FROM notifications WHERE post_id = ? AND type IN ('ap_like', 'ap_announce')")
+      .bind(mirrorId)
+      .all<{ type: string }>();
+    assert.deepEqual(notifications.results ?? [], [], 'a hidden mirror has no local author to notify');
   });
 
   it('removes a follower when the follow is undone', async () => {

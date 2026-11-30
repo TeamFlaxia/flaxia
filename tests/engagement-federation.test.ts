@@ -250,11 +250,11 @@ describe('inbound Like and Undo keep the public Fresh counter in sync', () => {
         'local-post',
         REMOTE_ALICE,
       ),
-      0,
+      1,
     );
 
     // A retry with a new activity id reaches handleLike, but INSERT OR IGNORE
-    // on (post_id, actor_id) must not bump the counters.
+    // on (post_id, actor_id) must not bump the counters or add a notification.
     await sendLike(db, 'like-1-retry', note);
     // The identical activity id is claimed already and skipped even earlier.
     await sendLike(db, 'like-1', note);
@@ -271,7 +271,7 @@ describe('inbound Like and Undo keep the public Fresh counter in sync', () => {
         'local-post',
         REMOTE_ALICE,
       ),
-      0,
+      1,
     );
   });
 
@@ -279,7 +279,7 @@ describe('inbound Like and Undo keep the public Fresh counter in sync', () => {
     const note = `${BASE}/api/notes/local-post`;
     // A retried delivery races the original: every copy has a distinct
     // activity id, so only the (post_id, actor_id) uniqueness can protect the
-    // public counter.
+    // public counter and notification.
     await Promise.all(Array.from({ length: 8 }, (_, index) => sendLike(db, `like-concurrent-${index}`, note)));
 
     assert.deepEqual(await countersFor(db, 'local-post'), { fresh_count: 1, engagement_hotness: 3 });
@@ -294,7 +294,7 @@ describe('inbound Like and Undo keep the public Fresh counter in sync', () => {
         'local-post',
         REMOTE_ALICE,
       ),
-      0,
+      1,
     );
   });
 

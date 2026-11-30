@@ -118,6 +118,12 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     return (await response.json()) as { fresh_count: number; reload_count: number; hidden: number; status: string };
   }
 
+  async function notifications(): Promise<Array<{ type: string; post_id: string }>> {
+    const response = await api('/api/notifications');
+    const body = (await response.json()) as { notifications?: Array<{ type: string; post_id: string }> };
+    return body.notifications ?? [];
+  }
+
   it('names the peer under test', () => {
     assert.ok(PEER_KIND, 'FLAXIA_FEDERATION_PEER must be set to run the federation suite');
     assert.equal(peer.name, PEER_KIND);
@@ -294,8 +300,11 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     const delivered = await remote.deliver(`${BASE}/api/inbox`, like);
     assert.equal(delivered.status, 202);
 
-    // AP Like notifications were removed with the inbound display views; the
-    // Fresh counter is the surviving observable effect of an accepted Like.
+    const notified = await waitFor(
+      async () => (await notifications()).some((item) => item.type === 'ap_like' && item.post_id === postId),
+      30_000,
+    );
+    assert.ok(notified, 'the Like of a local post must notify its author');
     const liked = await waitFor(async () => (await postView(postId)).fresh_count >= 1, 30_000);
     assert.ok(liked, 'the Like of a local post must update its Fresh counter');
 
@@ -311,11 +320,22 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
 
     const removed = await waitFor(async () => (await postView(postId)).fresh_count === 0, 30_000);
     assert.ok(removed, 'Undo-Like must reverse the Fresh counter');
+    const notificationRemoved = await waitFor(
+      async () => !(await notifications()).some((item) => item.type === 'ap_like' && item.post_id === postId),
+      30_000,
+    );
+    assert.ok(notificationRemoved, 'Undo-Like must remove the Like notification');
 
     // A fresh Like after the Undo proves the row was actually removed: an
     // undelivered Undo would make the second Like a no-op.
+    const before = (await notifications()).filter((item) => item.type === 'ap_like' && item.post_id === postId).length;
     await remote.deliver(`${BASE}/api/inbox`, { ...like, id: `${like.id}-again` });
-    const reLiked = await waitFor(async () => (await postView(postId)).fresh_count >= 1, 30_000);
+    const reLiked = await waitFor(
+      async () =>
+        (await notifications()).filter((item) => item.type === 'ap_like' && item.post_id === postId).length > before &&
+        (await postView(postId)).fresh_count >= 1,
+      30_000,
+    );
     assert.ok(reLiked, 'Undo-Like must remove the like so a new Like can be recorded');
   });
 
@@ -332,6 +352,11 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     const delivered = await remote.deliver(`${BASE}/api/inbox`, announce);
     assert.equal(delivered.status, 202);
 
+    const notified = await waitFor(
+      async () => (await notifications()).some((item) => item.type === 'ap_announce' && item.post_id === postId),
+      30_000,
+    );
+    assert.ok(notified, 'the Announce of a local post must notify its author');
     const announced = await waitFor(async () => (await postView(postId)).reload_count >= 1, 30_000);
     assert.ok(announced, 'the Announce must count as a reload of the local post');
 
@@ -346,6 +371,11 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
     assert.equal(undone.status, 202);
     const removed = await waitFor(async () => (await postView(postId)).reload_count === 0, 30_000);
     assert.ok(removed, 'Undo-Announce must undo the reload count');
+    const notificationRemoved = await waitFor(
+      async () => !(await notifications()).some((item) => item.type === 'ap_announce' && item.post_id === postId),
+      30_000,
+    );
+    assert.ok(notificationRemoved, 'Undo-Announce must remove the Announce notification');
   });
 
   it('delivers a Delete of a local post as a Tombstone', async () => {
