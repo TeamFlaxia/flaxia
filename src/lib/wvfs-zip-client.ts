@@ -1,4 +1,5 @@
 import { createWvfsGameUrl } from '../../shared/wvfs-game-url.ts';
+import { shouldPreserveIframe } from './arcade/game-handover.js';
 import { registerGameFrame } from './game-badge-bridge.js';
 import { connectGameStorage, loadLegacyGameStorage } from './game-storage-broker.js';
 import { attachMultiplayerFrame, type MultiplayerFrameHandle } from './multiplayer-frame.js';
@@ -99,6 +100,12 @@ export async function executeWvfsZip(
     const handle: WvfsZipExecutorHandle = {
       postId,
       destroy: () => {
+        // A live handover (timeline -> Arcade) keeps the same sandboxed iframe
+        // alive; never tear down multiplayer/storage or reload it.
+        if (shouldPreserveIframe(iframe)) {
+          if (activeHandle?.postId === postId) activeHandle = null;
+          return;
+        }
         clearTimeout((iframe as HTMLIFrameElement & { _zipLoadTimeout?: number })._zipLoadTimeout);
         multiplayer?.destroy();
         multiplayer = null;
@@ -128,4 +135,11 @@ export async function executeWvfsZip(
     }
     throw error;
   }
+}
+
+/** Release the single-active handle WITHOUT destroying a preserved handover iframe. */
+export function releaseActiveZipHandle(postId?: string): void {
+  if (!activeHandle) return;
+  if (postId && activeHandle.postId !== postId) return;
+  activeHandle = null;
 }
