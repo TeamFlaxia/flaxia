@@ -4,6 +4,7 @@ import { lookupRemoteHandle } from '../lib/activitypub/lookup.ts';
 import { isAdmin } from '../lib/admin.ts';
 import { getMeWithSession, getSessionToken, type User } from '../lib/auth';
 import { NATIVE_APP_ORIGINS } from '../lib/native-origins';
+import { parseRange } from './range';
 import type { Bindings, Variables } from './types';
 
 // Shared security headers for all media responses
@@ -114,28 +115,6 @@ export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables:
   await next();
 };
 
-// Range request handling for audio/video
-export function parseRange(rangeHeader: string, fileSize: number): { start: number; end: number } | null {
-  const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
-  if (!match) return null;
-
-  let start = match[1] ? parseInt(match[1], 10) : undefined;
-  let end = match[2] ? parseInt(match[2], 10) : undefined;
-
-  if (start === undefined && end === undefined) return null;
-
-  if (start === undefined) {
-    start = Math.max(0, fileSize - end!);
-    end = fileSize - 1;
-  } else if (end === undefined) {
-    end = fileSize - 1;
-  }
-
-  if (start > end || start < 0 || end >= fileSize) return null;
-
-  return { start, end };
-}
-
 /**
  * Serve an R2 object, honouring HTTP Range requests.
  */
@@ -245,6 +224,9 @@ export function makeCacheKey(prefix: string, c: RouteContext, extra?: string, in
 // MIME type detection lives in the scan module so the file scanning pipeline
 // and the routes share one magic-byte table.
 export { detectMimeType, isAllowedImageMime } from '../lib/scan/mime';
+
+// Range parsing lives in its own module; re-exported for existing callers.
+export { parseRange } from './range';
 
 // Report helpers
 export type ReportCategory =
