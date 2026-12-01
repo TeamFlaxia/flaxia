@@ -64,13 +64,27 @@ export const requireAdmin = async (c: Context<{ Bindings: Bindings; Variables: V
 };
 
 // CSRF protection middleware
-export const allowedOrigins = new Set([
+export const allowedOrigins = new Set(['https://flaxia.app', ...NATIVE_APP_ORIGINS]);
+
+const devAllowedOrigins = new Set([
   'http://localhost:8787',
   'http://localhost:3000',
   'http://localhost:5173',
-  'https://flaxia.app',
-  ...NATIVE_APP_ORIGINS,
 ]);
+
+function isLocalEnvironment(env?: { ENVIRONMENT?: string; BASE_URL?: string }): boolean {
+  if (!env) return false;
+  if (env.ENVIRONMENT === 'development' || env.ENVIRONMENT === 'test') return true;
+  if (env.BASE_URL) {
+    try {
+      const host = new URL(env.BASE_URL).hostname;
+      return host === 'localhost' || host === '127.0.0.1';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 export function getBaseOrigin(c: { env: { BASE_URL?: string } }): string {
   try {
@@ -78,6 +92,16 @@ export function getBaseOrigin(c: { env: { BASE_URL?: string } }): string {
   } catch {
     return 'https://flaxia.app';
   }
+}
+
+export function isAllowedOrigin(
+  origin: string,
+  env?: { BASE_URL?: string; ENVIRONMENT?: string },
+): boolean {
+  if (allowedOrigins.has(origin)) return true;
+  if (env && origin === getBaseOrigin({ env })) return true;
+  if (isLocalEnvironment(env) && devAllowedOrigins.has(origin)) return true;
+  return false;
 }
 
 export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables: Variables }>, next: Next) => {
@@ -88,10 +112,11 @@ export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables:
   }
   const origin = c.req.header('Origin');
   if (origin) {
-    const baseOrigin = getBaseOrigin(c);
-    if (!allowedOrigins.has(origin) && origin !== baseOrigin) {
+    if (!isAllowedOrigin(origin, c.env)) {
       return c.json({ error: 'CSRF validation failed' }, 403);
     }
+  } else if (c.req.header('Sec-Fetch-Site') === 'cross-site') {
+    return c.json({ error: 'CSRF validation failed' }, 403);
   }
   await next();
 };

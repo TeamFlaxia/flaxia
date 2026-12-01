@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { getSession, getSessionToken, type User } from '../lib/auth';
 import { resolveMultiplayerTicket } from '../lib/multiplayer-ticket.ts';
-import { allowedOrigins, authMiddleware, csrfProtection, getBaseOrigin } from './helpers';
+import { authMiddleware, csrfProtection, isAllowedOrigin } from './helpers';
 import activitypubRouter from './routes/activitypub';
 import adminRouter from './routes/admin';
 import adsRouter from './routes/ads';
@@ -83,7 +83,7 @@ app.use(
   cors({
     origin: (origin, c) => {
       if (!origin) return '';
-      return allowedOrigins.has(origin) || origin === getBaseOrigin(c) ? origin : '';
+      return isAllowedOrigin(origin, c.env) ? origin : '';
     },
     allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization', 'X-Flaxia-Native-App', 'Idempotency-Key'],
@@ -176,10 +176,21 @@ app.route('/api/mail', mailRouter);
 // Public translation (extracted to routes/translate.ts) — Light Inference backend path
 app.route('/api', translateRouter);
 
+function isAllowedWebSocketOrigin(request: Request, env: Bindings): boolean {
+  const origin = request.headers.get('Origin');
+  if (origin) {
+    return isAllowedOrigin(origin, env);
+  }
+  return request.headers.get('Sec-Fetch-Site') !== 'cross-site';
+}
+
 export async function handleApi(request: Request, env: Bindings, context: ExecutionContext): Promise<Response> {
   // WebSocket 通知ストリーム — デスクトップアプリからの接続を受け付ける
   const url = new URL(request.url);
   if (url.pathname === '/api/ws/notifications' && request.headers.get('Upgrade') === 'websocket') {
+    if (!isAllowedWebSocketOrigin(request, env)) {
+      return new Response('Forbidden', { status: 403 });
+    }
     const sessionToken = getSessionToken(request) || url.searchParams.get('token');
     if (!sessionToken) return new Response('Unauthorized', { status: 401 });
     const session = await getSession(env, sessionToken);
@@ -193,6 +204,9 @@ export async function handleApi(request: Request, env: Bindings, context: Execut
 
   // WebSocket マルチプレイヤールーム
   if (url.pathname === '/api/ws/multiplayer' && request.headers.get('Upgrade') === 'websocket') {
+    if (!isAllowedWebSocketOrigin(request, env)) {
+      return new Response('Forbidden', { status: 403 });
+    }
     const roomId = url.searchParams.get('roomId');
     const gameId = url.searchParams.get('gameId');
     if (!roomId || !gameId) return new Response('Missing roomId or gameId', { status: 400 });
@@ -206,10 +220,11 @@ export async function handleApi(request: Request, env: Bindings, context: Execut
     if (!session) return new Response('Unauthorized', { status: 401 });
 
     // The room must exist: otherwise any UUID opens a phantom DO namespace.
-    const room = (await env.DB.prepare('SELECT max_players, host_id FROM multiplayer_rooms WHERE id = ?')
+    const room = (await env.DB.prepare('SELECT max_players, host_id, game_id FROM multiplayer_rooms WHERE id = ?')
       .bind(roomId)
-      .first()) as { max_players?: number; host_id?: string } | null;
+      .first()) as { max_players?: number; host_id?: string; game_id?: string } | null;
     if (!room) return new Response('Room not found', { status: 404 });
+    if (room.game_id && room.game_id !== gameId) return new Response('Game mismatch', { status: 400 });
 
     // Only members may open a socket: the DO trusts forwarded identity, so
     // the REST join/leave path is the single gate for membership.

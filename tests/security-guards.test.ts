@@ -125,13 +125,17 @@ describe('security guards', () => {
     // postMessage bridges. It must never be a credentialed CORS or CSRF origin.
     const api = readFileSync(join(ROOT, 'functions/api/[[route]].ts'), 'utf8');
     const helpers = readFileSync(join(ROOT, 'functions/api/helpers.ts'), 'utf8');
-    assert.ok(api.includes('allowedOrigins.has(origin)'), 'API CORS must use the shared origin allowlist');
+    assert.ok(api.includes('isAllowedOrigin(origin, c.env)'), 'API CORS must use the shared origin allowlist');
     assert.ok(
       helpers.includes('export const allowedOrigins = new Set('),
       'CSRF must define the shared origin allowlist',
     );
     assert.ok(!helpers.includes('SANDBOX_ORIGIN'), 'sandbox origin must not receive credentialed CORS');
     assert.ok(!helpers.includes('sandbox.flaxia.app'), 'sandbox origin must not bypass CSRF validation');
+    assert.ok(
+      api.includes('isAllowedWebSocketOrigin(request, env)'),
+      'WebSocket upgrade handlers must validate Origin / Sec-Fetch-Site',
+    );
   });
 
   it('does not gate test routes on request-derived data', () => {

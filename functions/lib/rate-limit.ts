@@ -53,7 +53,7 @@ export async function checkRateLimit(
     }
 
     await kv.put(windowKey, String(count + 1), {
-      expirationTtl: config.windowSeconds * 2, // Expire after 2 windows
+      expirationTtl: Math.max(60, config.windowSeconds * 2), // KV requires >= 60s TTL
     });
 
     return true;
