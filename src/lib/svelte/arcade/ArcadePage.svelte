@@ -20,8 +20,27 @@ import { signalSsrHandover } from '../../ssr-handover.ts';
 import { showToast } from '../../toast.ts';
 import { markRecommendationProfileDirty } from '../../vault/recommendation-profile.ts';
 import ArcadeHeader from './ArcadeHeader.svelte';
-import ArcadeModals from './ArcadeModals.svelte';
 import ArcadeStage from './ArcadeStage.svelte';
+
+// Lazy modal bundle: ArcadeModals pulls in ArcadeCommentsPanel -> PostCard /
+// ReplyComposer, which must stay out of the initial Arcade chunk. Loaded on
+// first open (comments/report/tutorial); cached for the component lifetime.
+type ArcadeModalsComponent = typeof import('./ArcadeModals.svelte').default;
+let ArcadeModals = $state<ArcadeModalsComponent | null>(null);
+let modalsLoading = false;
+
+async function loadArcadeModals(): Promise<void> {
+  if (ArcadeModals || modalsLoading) return;
+  modalsLoading = true;
+  try {
+    const { default: Component } = await import('./ArcadeModals.svelte');
+    ArcadeModals = Component;
+  } catch (error) {
+    console.error('Failed to load Arcade modals:', error);
+  } finally {
+    modalsLoading = false;
+  }
+}
 
 interface Props {
   sandboxOrigin: string;
@@ -414,6 +433,13 @@ function closeTutorial(): void {
   }
 }
 
+// Modals live in a lazily imported chunk; load it the first time any
+// comments/report/tutorial modal is opened.
+$effect(() => {
+  const modalsOpen = commentOpen || reportOpen || tutorialOpen;
+  if (modalsOpen && !ArcadeModals) void loadArcadeModals();
+});
+
 $effect(() => {
   const root = document.documentElement;
   root.classList.toggle('arcade-immersive', fakeFullscreen);
@@ -459,7 +485,7 @@ onMount(() => {
   });
   gesture.attach();
 
-  const links = addPreconnects(['https://unpkg.com', sandboxOrigin]);
+  const links = addPreconnects([sandboxOrigin]);
 
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -550,19 +576,21 @@ onMount(() => {
   />
 </div>
 
-<ArcadeModals
-  {game}
-  {sandboxOrigin}
-  {currentUser}
-  {commentOpen}
-  {reportOpen}
-  {tutorialOpen}
-  onCloseComments={() => (commentOpen = false)}
-  onCloseReport={() => (reportOpen = false)}
-  onCloseTutorial={closeTutorial}
-  onReplyCount={handleReplyCount}
-  onReplyCreated={handleReplyCreated}
-/>
+{#if (commentOpen || reportOpen || tutorialOpen) && ArcadeModals}
+  <ArcadeModals
+    {game}
+    {sandboxOrigin}
+    {currentUser}
+    {commentOpen}
+    {reportOpen}
+    {tutorialOpen}
+    onCloseComments={() => (commentOpen = false)}
+    onCloseReport={() => (reportOpen = false)}
+    onCloseTutorial={closeTutorial}
+    onReplyCount={handleReplyCount}
+    onReplyCreated={handleReplyCreated}
+  />
+{/if}
 
 <style>
   .arcade-page {
