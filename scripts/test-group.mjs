@@ -156,6 +156,8 @@ const groups = {
   'media-games': [
     'arcade-page',
     'arcade-html-title',
+    'arcade-fullscreen',
+    'arcade-game-handover',
     'media-stage-migration',
     'arcade-availability',
     'arcade-events',
