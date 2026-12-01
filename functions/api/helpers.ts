@@ -66,11 +66,7 @@ export const requireAdmin = async (c: Context<{ Bindings: Bindings; Variables: V
 // CSRF protection middleware
 export const allowedOrigins = new Set(['https://flaxia.app', ...NATIVE_APP_ORIGINS]);
 
-const devAllowedOrigins = new Set([
-  'http://localhost:8787',
-  'http://localhost:3000',
-  'http://localhost:5173',
-]);
+const devAllowedOrigins = new Set(['http://localhost:8787', 'http://localhost:3000', 'http://localhost:5173']);
 
 function isLocalEnvironment(env?: { ENVIRONMENT?: string; BASE_URL?: string }): boolean {
   if (!env) return false;
@@ -94,10 +90,7 @@ export function getBaseOrigin(c: { env: { BASE_URL?: string } }): string {
   }
 }
 
-export function isAllowedOrigin(
-  origin: string,
-  env?: { BASE_URL?: string; ENVIRONMENT?: string },
-): boolean {
+export function isAllowedOrigin(origin: string, env?: { BASE_URL?: string; ENVIRONMENT?: string }): boolean {
   if (allowedOrigins.has(origin)) return true;
   if (env && origin === getBaseOrigin({ env })) return true;
   if (isLocalEnvironment(env) && devAllowedOrigins.has(origin)) return true;
