@@ -8,6 +8,7 @@ import { openArcadeUpload, promptArcadeSignIn, toggleArcadeBookmark, toggleArcad
 import { ArcadeEventTracker } from '../../arcade/events.ts';
 import { ArcadeGameFeed } from '../../arcade/feed.ts';
 import { isDocumentFullscreen, toggleElementFullscreen } from '../../arcade/fullscreen.ts';
+import { consumeFullscreen, pending, pendingFullscreen } from '../../arcade/game-handover.ts';
 import { ArcadeDragGesture } from '../../arcade/gestures.ts';
 import type { ArcadeViewportApi } from '../../arcade/player.ts';
 import { addPreconnects } from '../../arcade/preconnect.ts';
@@ -419,6 +420,16 @@ $effect(() => {
   return () => root.classList.remove('arcade-immersive');
 });
 
+// Timeline -> Arcade handover can carry a fullscreen request; reproduce it
+// once the viewport + game are ready. `pending()` ties us to broker updates.
+$effect(() => {
+  const el = viewportEl;
+  const current = game;
+  if (!el || !current || fullscreen) return;
+  if (!pending() || !pendingFullscreen(current.postId)) return;
+  if (consumeFullscreen(current.postId)) void handleFullscreen();
+});
+
 onMount(() => {
   mounted = true;
   tracker = new ArcadeEventTracker();
@@ -567,6 +578,10 @@ onMount(() => {
 
   :global(html.arcade-immersive .left-nav),
   :global(html.arcade-immersive .right-panel) {
+    display: none;
+  }
+
+  :global(html.arcade-immersive .bottom-nav) {
     display: none;
   }
 </style>

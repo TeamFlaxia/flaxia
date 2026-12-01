@@ -554,3 +554,86 @@ body {
     width: 280px;
   }
 }
+
+/* ============================================================
+   Arcade QoL — full-width game area + bottom-nav clearance
+   ------------------------------------------------------------
+   The legacy shell caps `.main-container`/`.main-content`/`.arcade-page`
+   at 600px with high-specificity `#app` selectors; redesign's
+   `.main-container:has(.arcade-page)` loses on specificity. Scope a
+   full-width, flexible override to the Arcade route only.
+   ============================================================ */
+#app .main-container:has(.arcade-page) {
+  max-width: 100%;
+  width: 100%;
+}
+
+#app .main-container:has(.arcade-page):not(:has(.right-panel)) {
+  max-width: 100%;
+}
+
+#app .main-container:has(.arcade-page) > .main-content,
+#app .main-container:has(.arcade-page) .main-content {
+  max-width: none;
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  border-right: 0;
+}
+
+#app .main-container:has(.arcade-page) .arcade-page,
+#app .arcade-page {
+  max-width: none;
+  width: 100%;
+  margin-inline: 0;
+  border-right: 0;
+}
+
+.main-container:has(.arcade-page) .arcade-game-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  width: 100%;
+}
+
+/* Arcade already reserves the bottom bar itself; avoid stacking
+   `.main-content` padding + `.arcade-page` height on mobile. */
+@media (max-width: 768px) {
+  #app .main-container:has(.arcade-page) .main-content {
+    padding-bottom: 0;
+  }
+}
+
+/* Pseudo/native fullscreen: no bottom-nav, no reserved `--bottom-nav-h`. */
+html.arcade-immersive {
+  --bottom-nav-h: 0px;
+}
+
+html.arcade-immersive .bottom-nav {
+  display: none;
+}
+
+html.arcade-immersive #app .main-container:has(.arcade-page) .main-content,
+html.arcade-immersive #app .main-container:has(.arcade-page) .arcade-page {
+  padding-bottom: 0;
+}
+
+@media (max-width: 768px) {
+  html.arcade-immersive #app .arcade-page,
+  html.arcade-immersive .arcade-page {
+    height: 100dvh !important;
+    max-height: 100dvh;
+  }
+
+  html.arcade-immersive .arcade-game-container {
+    padding-bottom: 0;
+  }
+
+  html.arcade-immersive .arcade-viewport {
+    bottom: 0 !important;
+  }
+
+  html.arcade-immersive .arcade-nav-down {
+    bottom: 1rem !important;
+  }
+}

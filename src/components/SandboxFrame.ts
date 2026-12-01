@@ -39,14 +39,7 @@ export function createSandboxFrame(props: SandboxFrameProps): HTMLElement {
 function handleSandboxMessage(message: ParentMessage, iframe: HTMLIFrameElement): void {
   switch (message.type) {
     case 'REQUEST_FULLSCREEN':
-      if (iframe.requestFullscreen) {
-        iframe.requestFullscreen();
-      } else {
-        const webkitIframe = iframe as HTMLIFrameElement & { webkitRequestFullscreen?: () => Promise<void> };
-        if (webkitIframe.webkitRequestFullscreen) {
-          webkitIframe.webkitRequestFullscreen();
-        }
-      }
+      void requestIframeFullscreen(iframe);
       break;
 
     case 'REQUEST_FRESH':
@@ -64,5 +57,28 @@ function handleSandboxMessage(message: ParentMessage, iframe: HTMLIFrameElement)
         }),
       );
       break;
+  }
+}
+
+async function requestIframeFullscreen(iframe: HTMLIFrameElement): Promise<void> {
+  const target = iframe as HTMLIFrameElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+  const request = iframe.requestFullscreen?.bind(iframe) ?? target.webkitRequestFullscreen?.bind(iframe);
+  if (!request) {
+    notifyFullscreen(iframe, 'FULLSCREEN_DENIED');
+    return;
+  }
+  try {
+    await Promise.resolve(request());
+    notifyFullscreen(iframe, 'FULLSCREEN_GRANTED');
+  } catch {
+    notifyFullscreen(iframe, 'FULLSCREEN_DENIED');
+  }
+}
+
+function notifyFullscreen(iframe: HTMLIFrameElement, type: 'FULLSCREEN_GRANTED' | 'FULLSCREEN_DENIED'): void {
+  try {
+    iframe.contentWindow?.postMessage({ type }, '*');
+  } catch {
+    // The frame may have been removed while the request was in flight.
   }
 }

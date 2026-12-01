@@ -160,3 +160,5 @@ onMount(() => {
 </svelte:head>
 
 {@render children()}
+
+<div id="flaxia-game-stash" aria-hidden="true" hidden style="position:absolute;width:1px;height:1px;left:-10px;bottom:0;border:0;overflow:hidden;opacity:0;pointer-events:none"></div>

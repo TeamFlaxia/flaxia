@@ -19,8 +19,9 @@ export async function executeUniversalZip(
   mode: ZipExecutionMode = 'wvfs',
   url?: string,
   versionId?: string,
+  hideFullscreen: boolean = false,
 ): Promise<UniversalZipExecutorHandle> {
-  // Clean up any existing execution
+  // Clean up any existing execution. Never tear down a live handover.
   if (activeHandle) {
     activeHandle.destroy();
     activeHandle = null;
@@ -32,7 +33,7 @@ export async function executeUniversalZip(
     if (mode === 'sw') {
       handle = await executeSwZip(postId, containerEl, url, undefined, undefined, versionId);
     } else if (mode === 'wvfs') {
-      handle = await executeWvfsZip(postId, containerEl, url, false, true, versionId);
+      handle = await executeWvfsZip(postId, containerEl, url, hideFullscreen, true, versionId);
     } else {
       handle = await executeZip(postId, containerEl, url, versionId);
     }
@@ -73,7 +74,8 @@ export async function executeZipAuto(
   url?: string,
   versionId?: string,
   mode?: ZipExecutionMode,
+  hideFullscreen: boolean = true,
 ): Promise<UniversalZipExecutorHandle> {
   const resolved = mode ?? getOptimalZipMode();
-  return executeUniversalZip(postId, containerEl, resolved, url, versionId);
+  return executeUniversalZip(postId, containerEl, resolved, url, versionId, hideFullscreen);
 }

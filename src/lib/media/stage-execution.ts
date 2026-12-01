@@ -21,7 +21,8 @@ export async function runStageExecution(
   }
 
   if (post.swf_key?.startsWith('swf/')) {
-    const handle = await executeFlash(post.id, host);
+    // Flash is not Arcade-eligible; still hide its own fullscreen button on timeline.
+    const handle = await executeFlash(post.id, host, undefined, /* hideFullscreen */ true);
     return { destroy: () => handle.destroy() };
   }
 

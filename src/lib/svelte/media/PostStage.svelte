@@ -5,10 +5,14 @@ import { onDestroy, untrack } from 'svelte';
 import { parseMediaCues } from '../../../../shared/post-cues.ts';
 import { type Post, PostCardMode } from '../../../../shared/types/post.ts';
 import { buildMediaSlides } from '../../../components/MediaCarousel.js';
+import { begin, navigating, shouldPreserveIframe, stash } from '../../../lib/arcade/game-handover.ts';
 import { t } from '../../../lib/i18n.ts';
 import { canExecuteStage, hasStageMedia, isZipGame, stageBoxRatio, stageClassFor } from '../../../lib/media/stage.ts';
 import { runStageExecution, type StageExecutionHandle } from '../../../lib/media/stage-execution.ts';
 import { setMediaMuted } from '../../../lib/media-mute.ts';
+import { navigate } from '../../../lib/navigation.ts';
+import { releaseActiveZipHandle } from '../../../lib/wvfs-zip-client.ts';
+import ArcadeRoundButton from '../arcade/ArcadeRoundButton.svelte';
 import MediaCarousel from './MediaCarousel.svelte';
 import MediaSlide from './MediaSlide.svelte';
 import StageLaunchButton from './StageLaunchButton.svelte';
@@ -79,14 +83,37 @@ function onRootClick(event: MouseEvent): void {
   requestToggle();
 }
 
+function openInArcade(event: MouseEvent): void {
+  event.stopPropagation();
+  // Only Arcade-renderable ZIP/HTML5 games; Flash (swf) is intentionally excluded.
+  if (!executing || !isZip || !execHost) return;
+  const postId = currentPost.id;
+  const iframe = execHost.querySelector('iframe');
+  if (!(iframe instanceof HTMLIFrameElement)) return;
+  // Move in-game (memory) state: rescue the SAME sandboxed iframe, do not destroy/reload.
+  const token = begin({ postId, gameType: 'zip', fullscreen: true }, 'timeline', iframe);
+  stash(token, iframe);
+  releaseActiveZipHandle(postId);
+  navigating(token);
+  void navigate(`/arcade/${encodeURIComponent(postId)}`, {
+    state: { handoverToken: token, postId, fullscreen: true },
+    reset: false,
+  });
+}
+
 function destroyExecution(): void {
   executionToken++;
-  handle?.destroy();
-  handle = null;
+  const preserved =
+    !!execHost && Array.from(execHost.querySelectorAll('iframe')).some((frame) => shouldPreserveIframe(frame));
+  // A live handover keeps the same sandboxed iframe + multiplayer; never tear it down.
+  if (!preserved) {
+    handle?.destroy();
+    handle = null;
+  }
   execVersion = null;
   execPostId = null;
   execPayloadKey = null;
-  if (execHost) execHost.replaceChildren();
+  if (execHost && !preserved) execHost.replaceChildren();
 }
 
 async function ensureExecution(postToRun: Post, version: string | null): Promise<void> {
@@ -222,9 +249,27 @@ onDestroy(() => {
 
     <div class="post-stage-layer post-stage-layer--execution" hidden={!executing}>
       <div bind:this={execHost} class="post-stage-execution-host" style="display: contents;"></div>
+      {#if executing && canExecute && isZip && !isSwf}
+        <div class="stage-arcade-btn">
+          <ArcadeRoundButton icon="maximize" label={t('arcade.fullscreen')} onClick={openInArcade} />
+        </div>
+      {/if}
       {#if errorMessage !== null}
         <div class="stage-error">{errorMessage}</div>
       {/if}
     </div>
   {/if}
 </div>
+
+<style>
+  /* Arcade-style round button, overlaid inside the game canvas, bottom-right.
+     Sandboxed cross-origin iframes can't host app UI; overlay the container. */
+  .post-stage-layer--execution { position: relative; }
+  .stage-arcade-btn {
+    position: absolute;
+    inset-inline-end: 0.75rem;
+    bottom: 0.75rem;
+    z-index: 30;
+    pointer-events: auto;
+  }
+</style>

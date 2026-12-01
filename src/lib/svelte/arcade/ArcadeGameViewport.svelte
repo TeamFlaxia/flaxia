@@ -3,6 +3,7 @@
 // biome-ignore-all lint/correctness/noUnusedImports: Svelte markup reads these
 import { onMount } from 'svelte';
 import type { Game } from '../../../types/game.js';
+import { adopt, adoptable, complete, pending, shouldPreserveIframe } from '../../arcade/game-handover.ts';
 import {
   type ArcadeCaptureApi,
   type ArcadePlayerHandle,
@@ -74,6 +75,31 @@ function captureHooks() {
 }
 
 async function startZip(): Promise<void> {
+  if (cancelled) return;
+
+  // Timeline -> Arcade handover: adopt the SAME stashed sandboxed iframe
+  // (no reload, no src reset) instead of mounting a fresh zip player.
+  if (adoptable(game.postId)) {
+    const iframe = adopt(game.postId, zipHost, 'arcade');
+    if (iframe) {
+      // `htmlCapture` is separate (html5); wire capture on the adopted frame.
+      const capture = setupArcadeCapture(iframe, sandboxOrigin, captureHooks());
+      captureApi = capture;
+      player = {
+        capture,
+        focus: () => iframe.focus(),
+        destroy: () => {
+          /* handed-over; owned by broker */
+        },
+      };
+      loading = false;
+      const token = pending()?.token;
+      if (token !== undefined) complete(token);
+      return;
+    }
+    // adopt failed; fall through to existing mountZipPlayer
+  }
+
   try {
     const handle = await mountZipPlayer({
       game,
@@ -116,7 +142,11 @@ onMount(() => {
 
   return () => {
     cancelled = true;
-    player?.destroy();
+    // Never destroy a preserved handover iframe; owned by the broker.
+    // Adopted players already no-op destroy; this guards the rest.
+    const frames = [iframeEl ?? null, ...(zipHost ? Array.from(zipHost.querySelectorAll('iframe')) : [])];
+    const preserved = frames.some((frame) => shouldPreserveIframe(frame));
+    if (!preserved) player?.destroy();
     player = null;
     htmlCapture?.destroy();
     htmlCapture = null;
