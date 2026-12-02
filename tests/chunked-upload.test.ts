@@ -23,7 +23,7 @@ function split(bytes: Uint8Array, parts: number): Uint8Array[] {
 async function prepareZip(cookie: string) {
   const response = await fetch(`${BASE_URL}/api/posts/prepare`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ filename: 'game.zip', contentType: 'application/zip' }),
   });
   assert.equal(response.status, 200);
@@ -33,7 +33,7 @@ async function prepareZip(cookie: string) {
 async function prepareImage(cookie: string, name = 'chunked.png') {
   const response = await fetch(`${BASE_URL}/api/posts/prepare`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ files: [{ filename: name, contentType: 'image/png' }] }),
   });
   assert.equal(response.status, 200);
@@ -59,7 +59,7 @@ describe('chunked uploads', () => {
         `${BASE_URL}/api/upload/${upload.key}?uploadId=${uploadId}&part=${index + 1}&parts=${parts.length}`,
         {
           method: 'PUT',
-          headers: { 'Content-Type': 'image/png', Cookie: cookie },
+          headers: { 'Content-Type': 'image/png', Cookie: cookie, Origin: BASE_URL },
           body: part,
         },
       );
@@ -68,7 +68,7 @@ describe('chunked uploads', () => {
 
     const finalize = await fetch(
       `${BASE_URL}/api/upload/${upload.key}?uploadId=${uploadId}&parts=${parts.length}&finalize=1`,
-      { method: 'PUT', headers: { Cookie: cookie } },
+      { method: 'PUT', headers: { Cookie: cookie, Origin: BASE_URL } },
     );
     assert.equal(finalize.status, 200, await finalize.text());
 
@@ -78,7 +78,7 @@ describe('chunked uploads', () => {
 
     const commit = await fetch(`${BASE_URL}/api/posts/commit`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         postId: prepared.postId,
         text: 'chunked attachment',
@@ -115,7 +115,7 @@ describe('chunked uploads', () => {
         `${BASE_URL}/api/upload/${upload.key}?uploadId=${uploadId}&part=${index + 1}&parts=${parts.length}`,
         {
           method: 'PUT',
-          headers: { 'Content-Type': 'image/png', Cookie: cookie },
+          headers: { 'Content-Type': 'image/png', Cookie: cookie, Origin: BASE_URL },
           body: part,
         },
       );
@@ -124,7 +124,7 @@ describe('chunked uploads', () => {
 
     const finalize = await fetch(
       `${BASE_URL}/api/upload/${upload.key}?uploadId=${uploadId}&parts=${parts.length}&finalize=1`,
-      { method: 'PUT', headers: { Cookie: cookie } },
+      { method: 'PUT', headers: { Cookie: cookie, Origin: BASE_URL } },
     );
     assert.equal(finalize.status, 200, await finalize.text());
   });
@@ -153,7 +153,7 @@ describe('chunked uploads', () => {
 
     const finalize = await fetch(
       `${BASE_URL}/api/upload/${prepared.zipKey}?uploadId=${uploadId}&parts=${parts.length}&finalize=1`,
-      { method: 'PUT', headers: { Cookie: cookie } },
+      { method: 'PUT', headers: { Cookie: cookie, Origin: BASE_URL } },
     );
     assert.equal(finalize.status, 200, await finalize.text());
 
@@ -180,7 +180,7 @@ describe('chunked uploads', () => {
         `${BASE_URL}/api/upload/${upload.key}?uploadId=${uploadId}&part=${index + 1}&parts=${parts.length}`,
         {
           method: 'PUT',
-          headers: { 'Content-Type': 'image/png', Cookie: cookie },
+          headers: { 'Content-Type': 'image/png', Cookie: cookie, Origin: BASE_URL },
           body: part,
         },
       );
@@ -189,7 +189,7 @@ describe('chunked uploads', () => {
 
     const finalize = await fetch(
       `${BASE_URL}/api/upload/${upload.key}?uploadId=${uploadId}&parts=${parts.length}&finalize=1`,
-      { method: 'PUT', headers: { Cookie: cookie } },
+      { method: 'PUT', headers: { Cookie: cookie, Origin: BASE_URL } },
     );
     assert.equal(finalize.status, 413);
     const body = (await finalize.json()) as { error?: string };
@@ -205,7 +205,7 @@ describe('chunked uploads', () => {
 
     const first = await fetch(`${BASE_URL}/api/upload/${upload.key}?uploadId=${uploadId}&part=1&parts=2`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'image/png', Cookie: cookie },
+      headers: { 'Content-Type': 'image/png', Cookie: cookie, Origin: BASE_URL },
       body: part,
     });
     assert.equal(first.status, 200, await first.text());
@@ -224,14 +224,18 @@ describe('chunked uploads', () => {
 
     const noId = await fetch(`${BASE_URL}/api/upload/${upload.key}?part=1&parts=2`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'image/png', Cookie: cookie },
+      headers: { 'Content-Type': 'image/png', Cookie: cookie, Origin: BASE_URL },
       body: paddedPng(1024),
     });
     assert.equal(noId.status, 400);
 
     const tooManyParts = await fetch(
       `${BASE_URL}/api/upload/${upload.key}?uploadId=${crypto.randomUUID()}&part=1&parts=999`,
-      { method: 'PUT', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: paddedPng(1024) },
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/png', Cookie: cookie, Origin: BASE_URL },
+        body: paddedPng(1024),
+      },
     );
     assert.equal(tooManyParts.status, 400);
   });

@@ -17,7 +17,7 @@ async function seedSubscription(
 async function preparePost(cookie: string): Promise<string> {
   const res = await fetch(`${BASE_URL}/api/posts/prepare`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ filename: 'post.txt' }),
   });
   assert.ok(res.ok, `prepare failed: ${res.status}`);
@@ -30,7 +30,7 @@ async function commitPost(cookie: string, text: string, extra: Record<string, un
   const postId = await preparePost(cookie);
   return fetch(`${BASE_URL}/api/posts/commit`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ postId, text, ...extra }),
   });
 }
@@ -39,7 +39,7 @@ async function createPost(cookie: string, text: string): Promise<string> {
   const postId = await preparePost(cookie);
   const res = await fetch(`${BASE_URL}/api/posts/commit`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ postId, text }),
   });
   assert.ok(res.ok, `create post failed: ${res.status}`);
@@ -66,7 +66,7 @@ describe('post text colors API entitlement', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ text: '{red}hello{/red}' }),
     });
     await assertColorRejected(res);
@@ -100,7 +100,7 @@ describe('post text colors API entitlement', () => {
 
     const res = await fetch(`${BASE_URL}/api/posts/${postId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ text: '{red}now colored{/red}' }),
     });
     await assertColorRejected(res);
@@ -114,7 +114,7 @@ describe('post text colors API entitlement', () => {
     await seedSubscription(username, { status: 'canceled' });
     const res = await fetch(`${BASE_URL}/api/posts/${postId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ text: '{red}hello{/red}' }),
     });
     assert.equal(res.status, 200);
@@ -127,7 +127,7 @@ describe('post text colors API entitlement', () => {
 
     const reply = await fetch(`${BASE_URL}/api/posts/${parentId}/replies/commit`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         replyId: crypto.randomUUID(),
         text: '{red}reply{/red}',
@@ -146,7 +146,7 @@ describe('post text colors API entitlement', () => {
 
     const res = await fetch(`${BASE_URL}/api/posts/${parentId}/replies/commit`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         replyId: crypto.randomUUID(),
         text: '{red}reply{/red}',

@@ -146,7 +146,7 @@ describe('ActivityPub discovery endpoints', () => {
       outbox = `${BASE_URL}/api/actors/${user.username}/outbox`;
       const created = await fetch(`${BASE_URL}/api/posts/commit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: user.cookie },
+        headers: { 'Content-Type': 'application/json', Cookie: user.cookie, Origin: BASE_URL },
         body: JSON.stringify({ text }),
       });
       if (!created.ok) throw new Error(`the post failed: ${created.status} ${await created.text()}`);
@@ -208,7 +208,7 @@ describe('ActivityPub discovery endpoints', () => {
     it('excludes a deleted (hidden) post from the page', async () => {
       const deleted = await fetch(`${BASE_URL}/api/posts/${postId}`, {
         method: 'DELETE',
-        headers: { Cookie: user.cookie },
+        headers: { Cookie: user.cookie, Origin: BASE_URL },
       });
       assert.ok(deleted.ok, `the delete failed: ${await deleted.text()}`);
 

@@ -86,6 +86,9 @@ export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables:
     await next();
     return;
   }
+  if (c.req.path === '/api/inbox' || /^\/api\/actors\/[^/]+\/inbox\/?$/.test(c.req.path)) {
+    return next();
+  }
   const origin = c.req.header('Origin');
   if (origin) {
     const baseOrigin = getBaseOrigin(c);
