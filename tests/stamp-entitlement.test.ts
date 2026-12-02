@@ -40,7 +40,7 @@ async function assertUploadOk(res: Response, context: string): Promise<void> {
 async function createPost(cookie: string, text = 'hello badge'): Promise<string> {
   const prep = await fetch(`${BASE_URL}/api/posts/prepare`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ filename: 'post.txt' }),
   });
   assert.ok(prep.ok, `prepare failed: ${prep.status}`);
@@ -49,7 +49,7 @@ async function createPost(cookie: string, text = 'hello badge'): Promise<string>
 
   const commit = await fetch(`${BASE_URL}/api/posts/commit`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ postId: prepData.postId, text }),
   });
   assert.ok(commit.ok, `commit failed: ${commit.status}`);

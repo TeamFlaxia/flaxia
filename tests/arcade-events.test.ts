@@ -33,7 +33,7 @@ describe('POST /api/games/events', () => {
     const { cookie } = await freshUser();
     const res = await fetch(`${BASE_URL}/api/games/events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ events: [{ postId: 'p', eventType: 'view', dwellMs: 1 }] }),
     });
     assert.equal(res.status, 400);
@@ -43,7 +43,7 @@ describe('POST /api/games/events', () => {
     const { cookie } = await freshUser();
     const res = await fetch(`${BASE_URL}/api/games/events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ sessionId: 's', events: [] }),
     });
     assert.equal(res.status, 400);
@@ -53,7 +53,7 @@ describe('POST /api/games/events', () => {
     const { cookie } = await freshUser();
     const res = await fetch(`${BASE_URL}/api/games/events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         sessionId: 'test-session',
         events: [
@@ -89,7 +89,7 @@ describe('POST /api/games/events', () => {
     const { cookie } = await freshUser();
     const res = await fetch(`${BASE_URL}/api/games/events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         sessionId: 's2',
         events: [
@@ -115,7 +115,7 @@ describe('POST /api/games/events', () => {
     const { cookie } = await freshUser();
     const res = await fetch(`${BASE_URL}/api/games/events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         sessionId: 's3',
         events: [
@@ -131,7 +131,7 @@ describe('POST /api/games/events', () => {
     const { cookie } = await freshUser();
     const res = await fetch(`${BASE_URL}/api/games/events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         sessionId: 's4',
         events: [
@@ -170,7 +170,7 @@ describe('POST /api/games/events', () => {
     async function createGamePost(text: string): Promise<string> {
       const prep = await fetch(`${BASE_URL}/api/posts/prepare`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
         body: JSON.stringify({ filename: 'game.zip' }),
       });
       const prepData = (await prep.json()) as { postId?: string; zipUploadUrl?: string; zipKey?: string };
@@ -186,7 +186,7 @@ describe('POST /api/games/events', () => {
       assert.equal(upload.status, 200);
       const commit = await fetch(`${BASE_URL}/api/posts/commit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
         body: JSON.stringify({ postId: prepData.postId, zipKey: prepData.zipKey, text }),
       });
       assert.equal(commit.status, 200);
@@ -197,7 +197,7 @@ describe('POST /api/games/events', () => {
 
     const res = await fetch(`${BASE_URL}/api/games/events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         sessionId: 'mirror-session',
         events: [

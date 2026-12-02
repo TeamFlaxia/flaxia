@@ -52,14 +52,14 @@ async function loginAdmin(): Promise<string> {
 async function createTextPost(cookie: string, text = 'crowd test post'): Promise<string> {
   const prep = await fetch(`${BASE_URL}/api/posts/prepare`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ filename: 'post.txt' }),
   });
   const prepData = (await prep.json()) as { postId?: string };
   assert.ok(prepData.postId, 'prepare should return postId');
   const commit = await fetch(`${BASE_URL}/api/posts/commit`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ postId: prepData.postId, text }),
   });
   assert.equal(commit.status, 200, 'commit should publish the post');

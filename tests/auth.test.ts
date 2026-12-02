@@ -385,7 +385,7 @@ describe('SRP migration hardening', () => {
     const verifier = await computeVerifier('attacker-password-1', salt, 'pbkdf2-600k-v2');
     const res = await fetch(`${BASE_URL}/api/auth/upgrade-srp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         srp_salt: b64(salt),
         srp_verifier: b64(verifier),
@@ -405,7 +405,7 @@ describe('SRP migration hardening', () => {
     const verifier = await computeVerifier('ordinary-new-password', salt, 'pbkdf2-600k-v2');
     const res = await fetch(`${BASE_URL}/api/auth/upgrade-srp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         srp_salt: b64(salt),
         srp_verifier: b64(verifier),
@@ -430,7 +430,7 @@ describe('SRP migration hardening', () => {
     for (const extra of [{}, { legacy_password: 'wrong-password' }]) {
       const res = await fetch(`${BASE_URL}/api/auth/upgrade-srp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
         body: JSON.stringify({ ...payload, ...extra }),
       });
       assert.equal(res.status, 401);
@@ -446,7 +446,7 @@ describe('SRP migration hardening', () => {
     const verifier = await computeVerifier('legacy-password-3', salt, 'pbkdf2-600k-v2');
     const migrated = await fetch(`${BASE_URL}/api/auth/upgrade-srp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({
         srp_salt: b64(salt),
         srp_verifier: b64(verifier),

@@ -8,7 +8,7 @@ import { BASE_URL, resetDb, seedUserAndLogin, srpLogin, srpVerifierPayload } fro
 async function createPost(cookie: string, text = 'test post'): Promise<string> {
   const prep = await fetch(`${BASE_URL}/api/posts/prepare`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ filename: 'post.txt' }),
   });
   assert.ok(prep.ok, `prepare failed: ${prep.status}`);
@@ -17,7 +17,7 @@ async function createPost(cookie: string, text = 'test post'): Promise<string> {
 
   const commit = await fetch(`${BASE_URL}/api/posts/commit`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
     body: JSON.stringify({ postId: prepData.postId, text }),
   });
   assert.ok(commit.ok, `commit failed: ${commit.status}`);
@@ -150,7 +150,7 @@ describe('POST /api/billing/checkout', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/billing/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({}),
     });
     assert.equal(res.status, 400);
@@ -162,7 +162,7 @@ describe('POST /api/billing/checkout', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/billing/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ planId: 'nonexistent_plan' }),
     });
     assert.equal(res.status, 400);
@@ -172,7 +172,7 @@ describe('POST /api/billing/checkout', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/billing/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ planId: 'flaxia_plus', mode: 'invalid' }),
     });
     // `mode` is no longer part of the request contract; without
@@ -201,7 +201,7 @@ describe('POST /api/market/checkout', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/market/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ amount: 100 }),
     });
     assert.equal(res.status, 400);
@@ -211,7 +211,7 @@ describe('POST /api/market/checkout', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/market/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ postId: 'x', amount: 50 }),
     });
     assert.equal(res.status, 400);
@@ -221,7 +221,7 @@ describe('POST /api/market/checkout', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/market/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ postId: 'x', amount: 50001 }),
     });
     assert.equal(res.status, 400);
@@ -231,7 +231,7 @@ describe('POST /api/market/checkout', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/market/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ postId: 'some-post' }),
     });
     assert.equal(res.status, 400);
@@ -241,7 +241,7 @@ describe('POST /api/market/checkout', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/market/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ postId: 'nonexistent-id', amount: 500 }),
     });
     assert.equal(res.status, 404);
@@ -254,7 +254,7 @@ describe('POST /api/market/checkout', () => {
     const postId = await createPost(cookie, 'my paid post');
     const res = await fetch(`${BASE_URL}/api/market/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ postId, amount: 500 }),
     });
     assert.equal(res.status, 400);
@@ -291,7 +291,7 @@ describe('POST /api/billing/checkout — Flaxia+ only', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/billing/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ planId: 'flaxia_plus' }),
     });
     assert.notEqual(res.status, 400, 'should not be a validation error');
@@ -303,7 +303,7 @@ describe('POST /api/billing/checkout — Flaxia+ only', () => {
       const { cookie } = await seedUserAndLogin('1');
       const res = await fetch(`${BASE_URL}/api/billing/checkout`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
         body: JSON.stringify({ planId }),
       });
       assert.equal(res.status, 400);
@@ -349,7 +349,7 @@ describe('POST /api/market/checkout — amount boundaries', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/market/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ postId: 'x', amount: 99 }),
     });
     assert.equal(res.status, 400);
@@ -359,7 +359,7 @@ describe('POST /api/market/checkout — amount boundaries', () => {
     const { cookie } = await seedUserAndLogin('1');
     const res = await fetch(`${BASE_URL}/api/market/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ postId: 'x', amount: 50001 }),
     });
     assert.equal(res.status, 400);
@@ -395,7 +395,7 @@ describe('billing subscription state', () => {
 
     const res = await fetch(`${BASE_URL}/api/billing/checkout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
       body: JSON.stringify({ planId: 'flaxia_plus' }),
     });
     assert.equal(res.status, 409);
