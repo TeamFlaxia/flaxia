@@ -97,6 +97,7 @@ describeFederation(`federation with ${PEER_KIND || 'a peer'}`, () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: account.cookie,
+        Origin: new URL(BASE).origin,
         ...(init.headers ?? {}),
       },
     });
