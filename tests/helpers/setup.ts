@@ -18,7 +18,7 @@ import {
 export const BASE_URL = 'http://localhost:8788';
 
 export async function resetDb(): Promise<void> {
-  const res = await fetch(`${BASE_URL}/api/test/reset`, { method: 'POST' });
+  const res = await fetch(`${BASE_URL}/api/test/reset`, { method: 'POST', headers: { Origin: BASE_URL } });
   if (!res.ok) throw new Error('DB reset failed');
 }
 
@@ -39,7 +39,7 @@ export async function registerUser(data: {
   const verifier = await computeVerifier(data.password, salt, DEFAULT_SRP_KDF);
   return fetch(`${BASE_URL}/api/auth/register`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
     body: JSON.stringify({
       ...(data.email !== undefined ? { email: data.email } : {}),
       username: data.username,
@@ -60,7 +60,7 @@ export async function srpLogin(
 ): Promise<{ res: Response; cookie: string; verified: boolean }> {
   const start = await fetch(`${BASE_URL}/api/auth/login/start`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
     body: JSON.stringify({ email }),
   });
   const s = (await start.json()) as {
@@ -81,7 +81,7 @@ export async function srpLogin(
 
   const res = await fetch(`${BASE_URL}/api/auth/login/verify`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
     body: JSON.stringify({ email, challenge_id: s.challenge_id, A: b64(A), M1: b64(finish.M1) }),
   });
   const data = (await res
@@ -98,14 +98,14 @@ export async function srpLogin(
 export async function loginUser(email: string, password: string): Promise<{ res: Response; cookie: string }> {
   const start = await fetch(`${BASE_URL}/api/auth/login/start`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
     body: JSON.stringify({ email }),
   });
   const s = (await start.json()) as { srp: boolean };
   if (!s.srp) {
     const res = await fetch(`${BASE_URL}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
       body: JSON.stringify({ email, password }),
     });
     return { res, cookie: res.headers.get('set-cookie') ?? '' };
@@ -122,7 +122,7 @@ export async function createSrpProof(
 ): Promise<{ challenge_id: string; A: string; M1: string } | null> {
   const reauth = await fetch(`${BASE_URL}/api/auth/reauth/start`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: BASE_URL },
   });
   if (!reauth.ok) return null;
   const r = (await reauth.json()) as { challenge_id: string; salt: string; B: string; srp_kdf?: string };
@@ -159,7 +159,7 @@ export async function seedV1SrpUser(
 ): Promise<Response> {
   return fetch(`${BASE_URL}/api/test/seed-srp-v1-user`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
     body: JSON.stringify({
       email,
       username,
@@ -175,7 +175,7 @@ export async function seedV1SrpUser(
 export async function seedLegacyUser(email: string, password: string, username: string): Promise<Response> {
   return fetch(`${BASE_URL}/api/test/seed-legacy-user`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
     body: JSON.stringify({ email, password, username, display_name: username }),
   });
 }

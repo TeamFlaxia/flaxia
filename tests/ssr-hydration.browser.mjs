@@ -90,7 +90,7 @@ async function seedProbePost(text) {
 
   const registered = await fetch(`${baseUrl}/api/auth/register`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: new URL(baseUrl).origin },
     body: JSON.stringify({
       email,
       username,
@@ -105,7 +105,7 @@ async function seedProbePost(text) {
 
   const start = await fetch(`${baseUrl}/api/auth/login/start`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: new URL(baseUrl).origin },
     body: JSON.stringify({ email }),
   });
   const challenge = await start.json();
@@ -115,7 +115,7 @@ async function seedProbePost(text) {
   const finish = await srp.clientStep2(password, unb64(challenge.salt), a, unb64(challenge.B), kdf);
   const verified = await fetch(`${baseUrl}/api/auth/login/verify`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: new URL(baseUrl).origin },
     body: JSON.stringify({ email, challenge_id: challenge.challenge_id, A: b64(A), M1: b64(finish.M1) }),
   });
   assert.ok(verified.ok, `login failed: ${await verified.text()}`);
@@ -129,7 +129,7 @@ async function seedProbePost(text) {
   const postId = crypto.randomUUID();
   const created = await fetch(`${baseUrl}/api/posts/commit`, {
     method: 'POST',
-    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    headers: { Cookie: cookie, 'Content-Type': 'application/json', Origin: new URL(baseUrl).origin },
     body: JSON.stringify({ postId, text, hashtags: [] }),
   });
   assert.equal(created.status, 200, `seeding a probe post failed: ${await created.text()}`);
