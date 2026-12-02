@@ -629,11 +629,11 @@ export function getSessionToken(request: Request): string | null {
 export function setSessionCookie(response: Response, token: string, isSecure = true): void {
   response.headers.set(
     'Set-Cookie',
-    `session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${7 * 24 * 60 * 60}`,
+    `session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${7 * 24 * 60 * 60}`,
   );
 }
 
 // Clear session cookie
 export function clearSessionCookie(response: Response, isSecure = true): void {
-  response.headers.set('Set-Cookie', 'session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0');
+  response.headers.set('Set-Cookie', 'session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');
 }
