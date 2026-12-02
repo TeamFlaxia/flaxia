@@ -89,13 +89,13 @@ export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables:
   if (c.req.path === '/api/inbox' || /^\/api\/actors\/[^/]+\/inbox\/?$/.test(c.req.path)) {
     return next();
   }
-  // Require an Origin attestation for non-safe requests; missing/blank/`null`
-  // must not silently pass. Safe methods are exempt; `Origin` must match
-  // `allowedOrigins` or the request base origin. Native origins are allowlisted.
+  // Same-origin `Origin` required for cookie-authenticated non-safe requests;
+  // provided `Origin` must be allowlisted/match base; no `Origin` needs no session cookie.
   const origin = c.req.header('Origin');
-  if (!origin) return c.json({ error: 'CSRF validation failed' }, 403);
   const baseOrigin = getBaseOrigin(c);
-  if (!allowedOrigins.has(origin) && origin !== baseOrigin) return c.json({ error: 'CSRF validation failed' }, 403);
+  if (origin && !allowedOrigins.has(origin) && origin !== baseOrigin)
+    return c.json({ error: 'CSRF validation failed' }, 403);
+  if (!origin && getSessionToken(c.req.raw)) return c.json({ error: 'CSRF validation failed' }, 403);
   await next();
 };
 
