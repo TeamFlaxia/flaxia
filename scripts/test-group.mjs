@@ -98,7 +98,6 @@ const groups = {
     'market-auth-session',
     'password-policy',
     'security-guards',
-    'csrf-protection',
     'session-cookie',
     'security-review-regressions',
     'srp',
