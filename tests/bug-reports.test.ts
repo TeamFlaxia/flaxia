@@ -95,6 +95,14 @@ function makeApp(authenticated = true) {
     );
     await next();
   });
+  app.use('*', async (c, next) => {
+    // These tests exercise route logic; attach an allowed Origin by default.
+    // CSRF-specific cases below still set explicit (dis)allowed origins.
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.method !== 'OPTIONS' && !c.req.header('Origin')) {
+      c.req.raw.headers.set('Origin', 'https://flaxia.app');
+    }
+    await next();
+  });
   app.use('*', csrfProtection);
   app.route('/api', bugReports);
 
@@ -521,7 +529,7 @@ test('rejects oversized streamed multipart bodies without Content-Length', async
   const bytes = new Uint8Array(5 * 1024 * 1024 + 32769);
   const request = new Request('http://localhost/api/bug-reports', {
     method: 'POST',
-    headers: { 'Content-Type': 'multipart/form-data; boundary=test' },
+    headers: { 'Content-Type': 'multipart/form-data; boundary=test', Origin: 'https://flaxia.app' },
     body: new Blob([bytes]),
   });
   assert.equal(request.headers.get('content-length'), null);
