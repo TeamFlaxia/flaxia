@@ -86,20 +86,13 @@ export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables:
     await next();
     return;
   }
-  // CSRF protection requires a same-origin attestation for state-changing
-  // requests. A missing `Origin` header must not silently pass: browsers send
-  // `Origin` on cross-origin (and most same-origin) non-safe requests, and
-  // allowlisted native origins are listed in `allowedOrigins`. Safe methods
-  // (GET/HEAD/OPTIONS) above are exempt. `Origin: null` and empty values are
-  // rejected because they are not allowlisted.
+  // Require an Origin attestation for non-safe requests; missing/blank/`null`
+  // must not silently pass. Safe methods are exempt; `Origin` must match
+  // `allowedOrigins` or the request base origin. Native origins are allowlisted.
   const origin = c.req.header('Origin');
-  if (!origin) {
-    return c.json({ error: 'CSRF validation failed' }, 403);
-  }
+  if (!origin) return c.json({ error: 'CSRF validation failed' }, 403);
   const baseOrigin = getBaseOrigin(c);
-  if (!allowedOrigins.has(origin) && origin !== baseOrigin) {
-    return c.json({ error: 'CSRF validation failed' }, 403);
-  }
+  if (!allowedOrigins.has(origin) && origin !== baseOrigin) return c.json({ error: 'CSRF validation failed' }, 403);
   await next();
 };
 
