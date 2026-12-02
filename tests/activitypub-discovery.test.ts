@@ -208,7 +208,7 @@ describe('ActivityPub discovery endpoints', () => {
     it('excludes a deleted (hidden) post from the page', async () => {
       const deleted = await fetch(`${BASE_URL}/api/posts/${postId}`, {
         method: 'DELETE',
-        headers: { Cookie: user.cookie },
+        headers: { Cookie: user.cookie, Origin: BASE_URL },
       });
       assert.ok(deleted.ok, `the delete failed: ${await deleted.text()}`);
 
