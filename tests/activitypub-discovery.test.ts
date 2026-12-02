@@ -146,7 +146,7 @@ describe('ActivityPub discovery endpoints', () => {
       outbox = `${BASE_URL}/api/actors/${user.username}/outbox`;
       const created = await fetch(`${BASE_URL}/api/posts/commit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: user.cookie },
+        headers: { 'Content-Type': 'application/json', Cookie: user.cookie, Origin: BASE_URL },
         body: JSON.stringify({ text }),
       });
       if (!created.ok) throw new Error(`the post failed: ${created.status} ${await created.text()}`);

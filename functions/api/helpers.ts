@@ -86,6 +86,9 @@ export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables:
     await next();
     return;
   }
+  if (c.req.path === '/api/inbox' || /^\/api\/actors\/[^/]+\/inbox\/?$/.test(c.req.path)) {
+    return next();
+  }
   // Require an Origin attestation for non-safe requests; missing/blank/`null`
   // must not silently pass. Safe methods are exempt; `Origin` must match
   // `allowedOrigins` or the request base origin. Native origins are allowlisted.
