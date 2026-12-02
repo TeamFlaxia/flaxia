@@ -4,6 +4,7 @@ import { lookupRemoteHandle } from '../lib/activitypub/lookup.ts';
 import { isAdmin } from '../lib/admin.ts';
 import { getMeWithSession, getSessionToken, type User } from '../lib/auth';
 import { NATIVE_APP_ORIGINS } from '../lib/native-origins';
+import { parseRange } from './range';
 import type { Bindings, Variables } from './types';
 
 // Shared security headers for all media responses
@@ -64,13 +65,23 @@ export const requireAdmin = async (c: Context<{ Bindings: Bindings; Variables: V
 };
 
 // CSRF protection middleware
-export const allowedOrigins = new Set([
-  'http://localhost:8787',
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'https://flaxia.app',
-  ...NATIVE_APP_ORIGINS,
-]);
+export const allowedOrigins = new Set(['https://flaxia.app', ...NATIVE_APP_ORIGINS]);
+
+const devAllowedOrigins = new Set(['http://localhost:8787', 'http://localhost:3000', 'http://localhost:5173']);
+
+function isLocalEnvironment(env?: { ENVIRONMENT?: string; BASE_URL?: string }): boolean {
+  if (!env) return false;
+  if (env.ENVIRONMENT === 'development' || env.ENVIRONMENT === 'test') return true;
+  if (env.BASE_URL) {
+    try {
+      const host = new URL(env.BASE_URL).hostname;
+      return host === 'localhost' || host === '127.0.0.1';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 export function getBaseOrigin(c: { env: { BASE_URL?: string } }): string {
   try {
@@ -78,6 +89,13 @@ export function getBaseOrigin(c: { env: { BASE_URL?: string } }): string {
   } catch {
     return 'https://flaxia.app';
   }
+}
+
+export function isAllowedOrigin(origin: string, env?: { BASE_URL?: string; ENVIRONMENT?: string }): boolean {
+  if (allowedOrigins.has(origin)) return true;
+  if (env && origin === getBaseOrigin({ env })) return true;
+  if (isLocalEnvironment(env) && devAllowedOrigins.has(origin)) return true;
+  return false;
 }
 
 export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables: Variables }>, next: Next) => {
@@ -88,35 +106,14 @@ export const csrfProtection = async (c: Context<{ Bindings: Bindings; Variables:
   }
   const origin = c.req.header('Origin');
   if (origin) {
-    const baseOrigin = getBaseOrigin(c);
-    if (!allowedOrigins.has(origin) && origin !== baseOrigin) {
+    if (!isAllowedOrigin(origin, c.env)) {
       return c.json({ error: 'CSRF validation failed' }, 403);
     }
+  } else if (c.req.header('Sec-Fetch-Site') === 'cross-site') {
+    return c.json({ error: 'CSRF validation failed' }, 403);
   }
   await next();
 };
-
-// Range request handling for audio/video
-export function parseRange(rangeHeader: string, fileSize: number): { start: number; end: number } | null {
-  const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
-  if (!match) return null;
-
-  let start = match[1] ? parseInt(match[1], 10) : undefined;
-  let end = match[2] ? parseInt(match[2], 10) : undefined;
-
-  if (start === undefined && end === undefined) return null;
-
-  if (start === undefined) {
-    start = Math.max(0, fileSize - end!);
-    end = fileSize - 1;
-  } else if (end === undefined) {
-    end = fileSize - 1;
-  }
-
-  if (start > end || start < 0 || end >= fileSize) return null;
-
-  return { start, end };
-}
 
 /**
  * Serve an R2 object, honouring HTTP Range requests.
@@ -227,6 +224,9 @@ export function makeCacheKey(prefix: string, c: RouteContext, extra?: string, in
 // MIME type detection lives in the scan module so the file scanning pipeline
 // and the routes share one magic-byte table.
 export { detectMimeType, isAllowedImageMime } from '../lib/scan/mime';
+
+// Range parsing lives in its own module; re-exported for existing callers.
+export { parseRange } from './range';
 
 // Report helpers
 export type ReportCategory =

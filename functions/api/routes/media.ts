@@ -10,10 +10,9 @@ import { handleMediaUpload } from '../../lib/media-upload.ts';
 import { checkRateLimit, getClientIp } from '../../lib/rate-limit';
 import { isKeyBlocked } from '../../lib/scan/db';
 import {
-  allowedOrigins,
-  getBaseOrigin,
   handleRangeRequest,
   isAllowedImageMime,
+  isAllowedOrigin,
   MEDIA_SECURITY_HEADERS,
   requireAuth,
 } from '../helpers';
@@ -463,7 +462,7 @@ media.get('/zip/:postId', async (c) => {
 
     // Return the ZIP with proper headers (validate origin)
     const zipOrigin = c.req.header('Origin') || '';
-    const zipAllowed = allowedOrigins.has(zipOrigin) || zipOrigin === getBaseOrigin(c);
+    const zipAllowed = zipOrigin !== '' && isAllowedOrigin(zipOrigin, c.env);
     return new Response(object.body, {
       headers: {
         'Content-Type': 'application/zip',
@@ -624,7 +623,7 @@ media.get('/swf/:postId', async (c) => {
 
     // Return the SWF with proper headers (validate origin)
     const swfOrigin = c.req.header('Origin') || '';
-    const swfAllowed = allowedOrigins.has(swfOrigin) || swfOrigin === getBaseOrigin(c);
+    const swfAllowed = swfOrigin !== '' && isAllowedOrigin(swfOrigin, c.env);
     return new Response(object.body, {
       headers: {
         'Content-Type': 'application/x-shockwave-flash',
