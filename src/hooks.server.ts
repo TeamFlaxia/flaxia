@@ -145,7 +145,18 @@ function isDocumentNavigation(event: Parameters<Handle>[0]['event']): boolean {
 
 async function loadBootSession(event: Parameters<Handle>[0]['event']): Promise<BootSession | null | undefined> {
   try {
-    const response = await event.fetch('/api/me', { signal: AbortSignal.timeout(1200) });
+    // Forward the browser's Cookie header so SSR can resolve the viewer's
+    // session. event.fetch does not implicitly inherit the incoming request's
+    // cookies; without this, /api/me always sees an unauthenticated request
+    // and SSR would inject `session: null`, making signed-in users look
+    // logged out on every full-page load (new tab, refresh, cross-page
+    // navigation). Only this request's own Cookie is forwarded; nothing else
+    // is relayed to the internal call.
+    const cookieHeader = event.request.headers.get('cookie');
+    const response = await event.fetch('/api/me', {
+      signal: AbortSignal.timeout(1200),
+      ...(cookieHeader ? { headers: { cookie: cookieHeader } } : {}),
+    });
     if (response.status === 401) return null;
     if (!response.ok) return undefined;
     const body = (await response.json()) as { user?: Record<string, unknown> };

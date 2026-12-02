@@ -176,6 +176,19 @@ test('document navigation embeds a bounded session read with only public fields'
   assert.match(html, /<html lang="en">/, 'applyHtmlLang must still run alongside injection');
 });
 
+test('document navigation forwards the incoming Cookie header to /api/me', async () => {
+  const calls: FetchCall[] = [];
+  const cookie = 'session=abc123; flaxia_locale=ja';
+  await renderDocument(documentRequest({ cookie }), calls, () =>
+    Promise.resolve(Response.json({ user: { id: 'u1', username: 'alice' } })),
+  );
+
+  const meCall = calls.find((call) => call.path === '/api/me');
+  assert.ok(meCall, 'document navigations must read /api/me once via event.fetch');
+  const headers = meCall?.init?.headers as Record<string, string> | undefined;
+  assert.equal(headers?.cookie, cookie, 'the browser Cookie header must be forwarded to the internal /api/me call');
+});
+
 test('a 401 embeds an explicit guest, other failures leave the session unknown', async () => {
   const unauthorized: FetchCall[] = [];
   const guest = await renderDocument(documentRequest(), unauthorized, () =>
