@@ -2941,6 +2941,31 @@
   display: none;
 }
 
+/* Flaxia Computers is a desktop viewport, not a 600px feed column. */
+#app .main-container:has(.computers-page) {
+  max-width: calc(var(--flaxia-nav-width, 240px) + 980px);
+}
+
+#app .main-container:has(.computers-page) .right-panel {
+  display: none;
+}
+
+#app .main-container:has(.computers-page) > .main-content {
+  max-width: 980px;
+  flex: 1;
+  border-right: 0;
+}
+
+@media (max-width: 1024px) {
+  #app .main-container:has(.computers-page) {
+    max-width: 100%;
+  }
+
+  #app .main-container:has(.computers-page) > .main-content {
+    max-width: 100%;
+  }
+}
+
 /* Arcade is an immersive game view: hide the right rail and let the game
    viewport fill every available pixel. */
 .main-container:has(.arcade-page) {

@@ -1,0 +1,11 @@
+{
+  "name": "@flaxia/computers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Flaxia Computers: a portable aarch64 Debian 13 + Xfce PC on unkernel",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build:image": "bash image/build.sh"
+  }
+}

@@ -28,6 +28,19 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
 
+# Flaxia Computers runs unkernel (JSPI + SharedArrayBuffer) and serves its
+# read-only aarch64 image from the same origin.
+/computers
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+
+/computers/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  Cache-Control: public, max-age=0, must-revalidate
+
 # Pinned Crowd browser-node bundle (copied by the Vite build). Path contains
 # the version (v0.11.7-0), so it is safe to cache forever.
 /crowd/*

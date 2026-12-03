@@ -305,5 +305,18 @@ export const handle: Handle = async ({ event, resolve }) => {
         ? event.cookies.serialize('flaxia_locale', localeName, LOCALE_COOKIE_OPTIONS)
         : `flaxia_locale=${encodeURIComponent(localeName)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`;
   }
+  // unkernel needs cross-origin isolation for JSPI/SharedArrayBuffer; keep it
+  // scoped to Computers instead of making COEP site-wide.
+  if (event.url.pathname === '/computers' || event.url.pathname.startsWith('/computers/')) {
+    const headers = new Headers(pageResponse.headers);
+    headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+    headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    pageResponse = new Response(pageResponse.body, {
+      status: pageResponse.status,
+      statusText: pageResponse.statusText,
+      headers,
+    });
+  }
   return withSecurityHeaders(pageResponse, setCookie);
 };

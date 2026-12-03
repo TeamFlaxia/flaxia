@@ -24,8 +24,8 @@ describe('navItemsFor', () => {
     }
   });
 
-  it('adds notifications and bookmarks once signed in', () => {
-    assert.deepEqual(ids(true), ['home', 'explore', 'arcade', 'notifications', 'bookmarks']);
+  it('adds notifications, bookmarks and computers once signed in', () => {
+    assert.deepEqual(ids(true), ['home', 'explore', 'arcade', 'notifications', 'bookmarks', 'computers']);
   });
 
   it('never returns duplicate ids', () => {
