@@ -137,3 +137,70 @@ test('no DB binding preserves the legacy fallback behavior', async () => {
   );
   assert.equal(response.status, 200);
 });
+
+/**
+ * The main-origin `/api/wvfs-zip/:postId/*` alias gates before redirecting
+ * (serveWvfsZipAlias in functions/lib/post-visibility.ts). A minimal Context
+ * stub is enough: the handler only reads `req.param`, `env.DB`, and calls
+ * `json`/`redirect`.
+ */
+async function runAlias(db: D1Database | undefined, path = '/api/wvfs-zip/visibility-game/index.html') {
+  const { serveWvfsZipAlias } = await import('../functions/lib/post-visibility.ts');
+  const response = await serveWvfsZipAlias({
+    req: { param: () => path.split('/')[4], path },
+    env: { DB: db },
+    json: (data: unknown, status: number) => new Response(JSON.stringify(data), { status }),
+    redirect: (url: string, status: number) => new Response(null, { status, headers: { Location: url } }),
+  } as never);
+  return response;
+}
+
+function aliasDb(postRow: unknown, adRow: unknown): D1Database {
+  return {
+    prepare(sql: string) {
+      return {
+        bind() {
+          return {
+            async first() {
+              if (sql.includes('FROM posts')) return postRow;
+              if (sql.includes('FROM ads')) return adRow;
+              return null;
+            },
+          };
+        },
+      };
+    },
+  } as unknown as D1Database;
+}
+
+test('the main-origin alias redirects visible posts with a 302', async () => {
+  const response = await runAlias(aliasDb({ 1: 1 }, null));
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('Location'), 'https://sandbox.flaxia.app/api/wvfs-zip/visibility-game/index.html');
+});
+
+test('the main-origin alias 404s private posts that are not active zip ads', async () => {
+  const response = await runAlias(aliasDb(null, null));
+  assert.equal(response.status, 404);
+});
+
+test('the main-origin alias stays a redirect for active zip ad ids', async () => {
+  const response = await runAlias(aliasDb(null, { 1: 1 }));
+  assert.equal(response.status, 302);
+});
+
+test('a D1 outage keeps the legacy fail-open redirect on the alias', async () => {
+  const throwingDb = {
+    prepare() {
+      return {
+        bind: () => ({
+          first: async () => {
+            throw new Error('d1 unavailable');
+          },
+        }),
+      };
+    },
+  } as unknown as D1Database;
+  const response = await runAlias(throwingDb);
+  assert.equal(response.status, 302);
+});

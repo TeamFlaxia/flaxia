@@ -7,6 +7,7 @@ import { getMeWithSession, getSessionToken } from '../../lib/auth';
 import { servePublicLoader } from '../../lib/game-loader-public.ts';
 import { resolveLatestGamePayloadKey, resolveVersionPayloadKey } from '../../lib/game-version-key.ts';
 import { handleMediaUpload } from '../../lib/media-upload.ts';
+import { serveWvfsZipAlias } from '../../lib/post-visibility.ts';
 import { checkRateLimit, getClientIp } from '../../lib/rate-limit';
 import { isKeyBlocked } from '../../lib/scan/db';
 import {
@@ -480,31 +481,7 @@ media.get('/zip/:postId', async (c) => {
 });
 
 // GET /api/wvfs-zip/:postId/* - redirect to sandbox.flaxia.app
-media.get('/wvfs-zip/:postId/*', async (c) => {
-  // The sandbox origin resolves keys without a session, so this same-origin
-  // alias must not forward private/direct, hidden or draft posts either.
-  const postId = c.req.param('postId');
-  if (postId && c.env.DB) {
-    const visible = (await c.env.DB.prepare(
-      `SELECT 1 FROM posts
-       WHERE id = ? AND hidden = 0 AND status = 'published'
-         AND (visibility IN ('public', 'unlisted') OR visibility IS NULL)`,
-    )
-      .bind(postId)
-      .first()) as unknown;
-    if (!visible) {
-      // Ads resolve on the sandbox origin independently (active = 1).
-      const ad = (await c.env.DB.prepare("SELECT 1 FROM ads WHERE id = ? AND payload_type = 'zip' AND active = 1")
-        .bind(postId)
-        .first()) as unknown;
-      if (!ad) {
-        return c.json({ error: 'Not found' }, 404);
-      }
-    }
-  }
-  // 302: a later visibility change must not linger as a cached redirect.
-  return c.redirect(`https://sandbox.flaxia.app${c.req.path}`, 302);
-});
+media.get('/wvfs-zip/:postId/*', serveWvfsZipAlias);
 
 // GET /api/thumbnail/:id - serve thumbnail images from R2 (posts)
 media.get('/thumbnail/:id', async (c) => {

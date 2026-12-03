@@ -213,6 +213,7 @@ const groups = {
     'rescreen-quarantined',
     'sandbox-preview-bridge',
     'sandbox-response-policy',
+    'sandbox-visibility-gate',
     'translate',
     'wvfs-audio-mute',
     'wvfs-cookie-compat',

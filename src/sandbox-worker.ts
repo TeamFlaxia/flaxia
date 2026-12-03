@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { servePublicLoader } from '../functions/lib/game-loader-public.ts';
+import { getPubliclyVisiblePost } from '../functions/lib/post-visibility.ts';
 import { isKeyBlocked } from '../functions/lib/scan/db';
 import { cacheWvfsResponse } from '../functions/lib/wvfs-response-cache.ts';
 import {
@@ -163,13 +164,7 @@ async function serveWvfsFile(
     let postResolved = false;
     if (c.env.DB) {
       try {
-        postResult = (await c.env.DB.prepare(
-          `SELECT payload_key FROM posts
-           WHERE id = ? AND hidden = 0 AND status = 'published'
-             AND (visibility IN ('public', 'unlisted') OR visibility IS NULL)`,
-        )
-          .bind(postId)
-          .first()) as { payload_key: string } | null;
+        postResult = await getPubliclyVisiblePost<{ payload_key: string }>(c.env.DB, postId, 'payload_key');
         postResolved = true;
       } catch {
         // proceed without post lookup on DB failure
