@@ -18,7 +18,9 @@ export async function onRequest(context: { request: Request; env: Env; params: {
 
   try {
     const result: Record<string, unknown> | null = (await env.DB.prepare(
-      `SELECT payload_key, swf_key, thumbnail_key FROM posts WHERE id = ? AND status = 'published' AND hidden = 0`,
+      `SELECT payload_key, swf_key, thumbnail_key FROM posts
+       WHERE id = ? AND status = 'published' AND hidden = 0
+         AND (visibility IN ('public', 'unlisted') OR visibility IS NULL)`,
     )
       .bind(postId)
       .first()) as Record<string, unknown> | null;
