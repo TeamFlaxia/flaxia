@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import { generateRequestDetails, generateVAPIDKeys, setVapidDetails } from 'web-push';
 import { stripPostColors } from '../../shared/post-colors.ts';
 import { isTimeoutError, sendPushToDevice } from './fcm';
 
@@ -35,10 +35,10 @@ function ensureVapid(vapidPublicKey?: string, vapidPrivateKey?: string, subject?
   if (pub && priv) {
     vapidKeys = { publicKey: pub, privateKey: priv };
   } else {
-    vapidKeys = webpush.generateVAPIDKeys();
+    vapidKeys = generateVAPIDKeys();
     console.warn('VAPID keys auto-generated. Set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY env vars for production.');
   }
-  webpush.setVapidDetails(subject || 'mailto:push@flaxia.app', vapidKeys!.publicKey, vapidKeys!.privateKey);
+  setVapidDetails(subject || 'mailto:push@flaxia.app', vapidKeys!.publicKey, vapidKeys!.privateKey);
 }
 
 /**
@@ -54,7 +54,7 @@ export async function sendPushToSubscription(
   try {
     ensureVapid(vapidPublicKey, vapidPrivateKey);
     // Generate the request details but send via Workers' fetch()
-    const details = webpush.generateRequestDetails(subscription, JSON.stringify(payload));
+    const details = generateRequestDetails(subscription, JSON.stringify(payload));
 
     const res = await fetch(details.endpoint, {
       method: details.method as 'POST',
