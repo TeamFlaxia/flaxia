@@ -18,7 +18,7 @@ export type BillingEnv = {
   ENVIRONMENT?: string;
 };
 
-export const STRIPE_API_VERSION = '2026-08-26.dahlia';
+export const STRIPE_API_VERSION = '2026-11-18.endive';
 
 export function getStripe(env: BillingEnv): Stripe {
   return new Stripe(env.STRIPE_SECRET_KEY, {
