@@ -282,7 +282,9 @@ describe('visibility in the chronological feed', () => {
   });
 
   it('returns the exact visible ids on every feed branch and cursor page', async () => {
-    const at = (second: number) => `2026-11-26T00:00:0${second}.000Z`;
+    // /posts/trending filters to the last seven days; keep fixture timestamps relative to now.
+    const base = Date.now() - 60_000;
+    const at = (second: number) => new Date(base + second * 1000).toISOString();
     await seedPost({ id: 'branch-1', text: 'branch one #visibility', hashtags: ['visibility'], createdAt: at(1) });
     await seedPost({
       id: 'branch-2',
