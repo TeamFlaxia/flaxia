@@ -28,7 +28,7 @@ function marketJson(request: Request, body: unknown, status = 200, env?: Env): R
 
 function getStripe(env: Env): Stripe {
   return new Stripe(env.STRIPE_SECRET_KEY, {
-    apiVersion: '2026-08-26.dahlia',
+    apiVersion: '2026-11-18.endive',
     httpClient: Stripe.createFetchHttpClient(),
   });
 }
