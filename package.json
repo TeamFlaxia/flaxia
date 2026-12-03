@@ -129,7 +129,7 @@
     "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^8.3.4",
     "@cloudflare/workers-types": "^5.20261016.1",
-    "@sveltejs/adapter-cloudflare": "^8.0.4",
+    "@sveltejs/adapter-cloudflare": "^9.0.1",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.4.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
