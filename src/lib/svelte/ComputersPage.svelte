@@ -37,7 +37,7 @@ onMount(() => {
   });
   void runtime.boot();
   return () => {
-    runtime?.dispose();
+    void runtime?.dispose();
   };
 });
 
@@ -85,8 +85,11 @@ async function retry(): Promise<void> {
         logs = [...logs.slice(-99), line];
       },
     });
-    runtime?.dispose();
+    const previous = runtime;
     runtime = next;
+    // The old PC's worker must stop and let go of the disk lock before the
+    // new boot can acquire it.
+    await previous.dispose();
     await next.boot();
   } finally {
     busy = false;

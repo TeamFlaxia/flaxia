@@ -2,8 +2,9 @@
 //
 // unkernel supplies the wasm Linux kernel and the aarch64 user space; this
 // module only owns the Flaxia-specific pieces: the account-scoped data disk,
-// the framebuffer canvas, input, and starting Xfce on X.Org's fbdev driver.
-// It is loaded only by /computers (the SDK import is dynamic).
+// the framebuffer canvas, starting Xfce on X.Org's fbdev driver, and the
+// cross-tab disk lock. Input lives in input.ts. It is loaded only by
+// /computers (the SDK import is dynamic).
 
 import type { BootProgress, Evdev, KernelHandle } from 'unkernel/web';
 import {
@@ -12,6 +13,7 @@ import {
   COMPUTERS_DISPLAY_WIDTH,
   computersDiskName,
 } from './config.ts';
+import { attachInput } from './input.ts';
 
 type UnkernelModule = typeof import('unkernel/web');
 
@@ -81,6 +83,7 @@ export class ComputersRuntime {
   #disposed = false;
   #cleanup: Array<() => void> = [];
   #releaseDiskLock: (() => void) | null = null;
+  #booting = false;
   #status: ComputersStatus = { phase: 'idle', message: '' };
 
   constructor(options: ComputersRuntimeOptions) {
@@ -96,7 +99,8 @@ export class ComputersRuntime {
   }
 
   async boot(): Promise<void> {
-    if (this.#vm) return;
+    if (this.#vm || this.#booting) return;
+    this.#booting = true;
     this.#disposed = false;
     this.setStatus('checking', 'Checking browser support…');
     try {
@@ -108,6 +112,10 @@ export class ComputersRuntime {
         return;
       }
       await this.acquireDiskLock();
+      if (this.#disposed) {
+        this.releaseDiskLock();
+        return;
+      }
       this.setStatus('booting', 'Booting Flaxia Computers…');
       const vm = await mod.createKernel({
         distro: this.#imageUrl,
@@ -125,11 +133,16 @@ export class ComputersRuntime {
         ],
         onProgress: (progress) => this.onProgress(progress),
       });
+      this.#vm = vm;
       if (this.#disposed) {
-        vm.stop();
+        // dispose() ran while the kernel was starting and left the lock to
+        // this boot: flush the disk and stop the worker before the lock can
+        // reach another tab.
+        this.#vm = null;
+        await this.stopKernel(vm);
+        this.releaseDiskLock();
         return;
       }
-      this.#vm = vm;
       this.startConsole(vm);
       this.startFrames();
       this.startInput(mod, vm);
@@ -145,8 +158,16 @@ export class ComputersRuntime {
       if (this.#disposed) return;
       const message = errorMessage(error);
       this.#onLog(message);
-      this.dispose();
+      void this.dispose();
       this.setStatus('error', message);
+    } finally {
+      this.#booting = false;
+      if (!this.#vm) {
+        // The boot ended without a running VM (unsupported, failed, or a
+        // dispose() during boot): give the lock back. Where dispose() has
+        // already released it, this is a no-op.
+        this.releaseDiskLock();
+      }
     }
   }
 
@@ -164,13 +185,18 @@ export class ComputersRuntime {
     } catch {
       // A halt/panic still stops the kernel.
     }
-    this.dispose();
+    // dispose() flushes the disk, stops the kernel worker, and only then
+    // releases the cross-tab lock: a second writer must never be able to
+    // start while this worker is still writing.
+    await this.dispose();
     this.setStatus('stopped', 'Flaxia Computers is powered off.');
   }
 
   async reset(): Promise<void> {
     await this.shutdown();
     if (!this.#mod) return;
+    // shutdown() awaited the full stop, so nothing can write the store while
+    // it is cleared.
     await this.#mod.resetDataDisk({
       name: computersDiskName(this.#accountId),
       version: COMPUTERS_DISK_VERSION,
@@ -179,7 +205,7 @@ export class ComputersRuntime {
     this.setStatus('stopped', 'Flaxia Computers was reset. Start it again.');
   }
 
-  dispose(): void {
+  async dispose(): Promise<void> {
     this.#disposed = true;
     cancelAnimationFrame(this.#raf);
     this.#raf = 0;
@@ -197,18 +223,25 @@ export class ComputersRuntime {
     }
     const vm = this.#vm;
     this.#vm = null;
-    if (vm) {
-      void vm
-        .sync({ timeout: 5_000 })
-        .catch(() => false)
-        .finally(() => {
-          void vm.stop().catch(() => {});
-        });
-    }
     this.#evdev = null;
     this.#imageData = null;
-    this.#releaseDiskLock?.();
-    this.#releaseDiskLock = null;
+    await this.teardown(vm);
+  }
+
+  /**
+   * Flush the disk, stop the worker, and only then let go of the lock. While
+   * a boot is in flight the boot owns the lock: it stops its kernel (if any)
+   * and releases the lock itself, so dispose() must not race it.
+   */
+  private async teardown(vm: KernelHandle | null): Promise<void> {
+    if (vm) {
+      await this.stopKernel(vm);
+      this.releaseDiskLock();
+    } else if (!this.#booting) {
+      // No boot is in flight, so nobody else would stop a kernel or let go
+      // of the lock.
+      this.releaseDiskLock();
+    }
   }
 
   private setStatus(phase: ComputersPhase, message: string): void {
@@ -257,7 +290,13 @@ export class ComputersRuntime {
    * same ext4 image would corrupt it.
    */
   private async acquireDiskLock(): Promise<void> {
-    if (typeof navigator === 'undefined' || !navigator.locks) return;
+    if (typeof navigator === 'undefined') return;
+    if (!navigator.locks) {
+      // unkernel itself falls back to a BroadcastChannel probe; here the
+      // reader is just told that the disk is unprotected in this browser.
+      this.log('Web Locks unavailable: another tab could open this PC at the same time.');
+      return;
+    }
     const name = `kwdisk:${computersDiskName(this.#accountId)}`;
     let release!: () => void;
     let acquired = false;
@@ -276,6 +315,19 @@ export class ComputersRuntime {
     });
     if (!acquired) throw new Error('This PC is already open in another tab.');
     this.#releaseDiskLock = () => release();
+  }
+
+  /** Release the cross-tab disk lock, whoever currently holds it. Idempotent. */
+  private releaseDiskLock(): void {
+    const release = this.#releaseDiskLock;
+    this.#releaseDiskLock = null;
+    release?.();
+  }
+
+  /** Flush the data disk, then stop the kernel worker. */
+  private async stopKernel(vm: KernelHandle): Promise<void> {
+    await vm.sync({ timeout: 5_000 }).catch(() => false);
+    await vm.stop().catch(() => {});
   }
 
   private onProgress(progress: BootProgress): void {
@@ -374,7 +426,7 @@ export class ComputersRuntime {
         if (!this.#disposed) {
           const message = errorMessage(error);
           this.#onLog(message);
-          this.dispose();
+          void this.dispose();
           this.setStatus('error', message);
         }
       }
@@ -424,67 +476,7 @@ export class ComputersRuntime {
     const evdev = vm.evdev;
     if (!evdev) return;
     this.#evdev = evdev;
-    const canvas = this.#canvas;
-    const listen = <K extends keyof HTMLElementEventMap>(
-      type: K,
-      handler: (event: HTMLElementEventMap[K]) => void,
-      options?: AddEventListenerOptions,
-    ): void => {
-      const wrapped = handler as EventListener;
-      canvas.addEventListener(type, wrapped, options);
-      this.#cleanup.push(() => canvas.removeEventListener(type, wrapped, options));
-    };
-    const point = (event: PointerEvent | MouseEvent): { x: number; y: number } => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
-      return {
-        x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) * mod.ABS_MAX,
-        y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) * mod.ABS_MAX,
-      };
-    };
-    listen('pointerdown', (event) => {
-      canvas.focus();
-      const p = point(event);
-      evdev.moveTo(p.x, p.y);
-      const button = event.button === 2 ? mod.BTN_RIGHT : event.button === 1 ? mod.BTN_MIDDLE : mod.BTN_LEFT;
-      evdev.tabletButton(button, true);
-      canvas.setPointerCapture?.(event.pointerId);
-      event.preventDefault();
-    });
-    listen('pointermove', (event) => {
-      const p = point(event);
-      evdev.moveTo(p.x, p.y);
-    });
-    const release = (event: PointerEvent): void => {
-      const button = event.button === 2 ? mod.BTN_RIGHT : event.button === 1 ? mod.BTN_MIDDLE : mod.BTN_LEFT;
-      evdev.tabletButton(button, false);
-      if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
-    };
-    listen('pointerup', release);
-    listen('pointercancel', release);
-    listen('pointerleave', () => evdev.releaseAll());
-    listen('contextmenu', (event) => event.preventDefault());
-    listen(
-      'wheel',
-      (event) => {
-        evdev.tabletWheel(Math.sign(event.deltaY));
-        event.preventDefault();
-      },
-      { passive: false },
-    );
-    listen('keydown', (event) => {
-      const code = mod.domCodeToLinux(event.code);
-      if (code === undefined) return;
-      evdev.key(code, true);
-      event.preventDefault();
-    });
-    listen('keyup', (event) => {
-      const code = mod.domCodeToLinux(event.code);
-      if (code === undefined) return;
-      evdev.key(code, false);
-      event.preventDefault();
-    });
-    listen('blur', () => evdev.releaseAll());
+    this.#cleanup.push(attachInput(this.#canvas, evdev, mod));
     this.log('Display and input attached.');
   }
 }

@@ -13,8 +13,8 @@ portable aarch64 Linux PC:
 ## v1 (portable mode)
 
 The browser runs the machine locally. The canonical image is read-only; all
-changes go to `flaxia-computers-<account>` in IndexedDB. Cross-device snapshot
-sync is v2, not v1.
+changes go to `flaxia-computers-<account>-<digest>` in IndexedDB. Cross-device
+snapshot sync is v2, not v1.
 
 ## Build the image
 

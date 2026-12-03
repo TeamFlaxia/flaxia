@@ -60,10 +60,11 @@ on other routes. `checkSupport()` gates boot.
 ## Persistence
 
 The account-scoped disk name is derived from the server-provided Flaxia
-session id:
+session id: a sanitized id prefix plus a 64-bit FNV-1a digest of the id, so
+distinct accounts can never collide on one disk:
 
 ```txt
-name = flaxia-computers-<account-id>
+name = flaxia-computers-<sanitized-id>-<fnv1a64-hex>
 version = v1
 ```
 

@@ -18,16 +18,19 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 describe('Flaxia Computers config', () => {
   it('uses one stable account-scoped data disk', () => {
-    assert.equal(computersDiskName('user-123'), 'flaxia-computers-user-123');
+    assert.match(computersDiskName('user-123'), /^flaxia-computers-user-123-[0-9a-f]{16}$/);
     assert.equal(computersDiskName('user-123'), computersDiskName('user-123'));
     assert.notEqual(computersDiskName('user-123'), computersDiskName('user-456'));
     assert.equal(COMPUTERS_DISK_VERSION, 'v1');
   });
 
-  it('makes safe IndexedDB/OPFS names', () => {
-    assert.equal(computersAccountKey(' user@example.com '), 'user_example_com');
-    assert.equal(computersAccountKey('../../etc/passwd'), 'etc_passwd');
-    assert.equal(computersAccountKey('a'.repeat(80)).length, 48);
+  it('makes safe, collision-free IndexedDB/OPFS names', () => {
+    assert.match(computersAccountKey(' user@example.com '), /^user_example_com-[0-9a-f]{16}$/);
+    // Distinct ids that sanitize to the same prefix still get distinct disks.
+    assert.notEqual(computersAccountKey('a.b'), computersAccountKey('a_b'));
+    assert.notEqual(computersAccountKey('user@example.com'), computersAccountKey('user@example.co'));
+    assert.match(computersAccountKey('../../etc/passwd'), /^etc_passwd-[0-9a-f]{16}$/);
+    assert.match(computersAccountKey('a'.repeat(80)), /^a{32}-[0-9a-f]{16}$/);
     assert.throws(() => computersAccountKey('   '), /account id is required/);
   });
 
@@ -92,5 +95,8 @@ describe('Flaxia Computers packaging', () => {
     assert.match(runtime, /navigator\.locks\.request/);
     assert.match(runtime, /kwdisk:\$\{computersDiskName/);
     assert.doesNotMatch(runtime, /allow-same-origin/);
+    // The lock only goes back after the kernel worker stopped: a second tab
+    // must never be able to write while this one still is.
+    assert.match(runtime, /await this\.stopKernel\(vm\);\s*\n\s*this\.releaseDiskLock\(\)/);
   });
 });
