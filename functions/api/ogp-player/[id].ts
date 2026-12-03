@@ -1,4 +1,5 @@
 import { createWvfsGameUrl } from '../../../shared/wvfs-game-url.ts';
+import { getPubliclyVisiblePost } from '../../lib/post-visibility.ts';
 
 type Env = {
   DB: D1Database;
@@ -17,11 +18,11 @@ export async function onRequest(context: { request: Request; env: Env; params: {
   }
 
   try {
-    const result: Record<string, unknown> | null = (await env.DB.prepare(
-      `SELECT payload_key, swf_key, thumbnail_key FROM posts WHERE id = ? AND status = 'published' AND hidden = 0`,
-    )
-      .bind(postId)
-      .first()) as Record<string, unknown> | null;
+    const result = await getPubliclyVisiblePost<Record<string, unknown>>(
+      env.DB,
+      postId,
+      'payload_key, swf_key, thumbnail_key',
+    );
 
     if (!result) {
       return new Response('Post not found', { status: 404 });

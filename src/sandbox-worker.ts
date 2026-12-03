@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { servePublicLoader } from '../functions/lib/game-loader-public.ts';
+import { getPubliclyVisiblePost } from '../functions/lib/post-visibility.ts';
 import { isKeyBlocked } from '../functions/lib/scan/db';
 import { cacheWvfsResponse } from '../functions/lib/wvfs-response-cache.ts';
 import {
@@ -154,32 +155,42 @@ async function serveWvfsFile(
     let zipKey: string | null = null;
     let payloadEtag: string | undefined;
 
-    if (!versionId && c.env.DB) {
+    // The sandbox origin has no session context, so every posts-derived key
+    // must belong to a publicly visible post. Without this gate anyone holding
+    // a `postId` could pull private/direct, hidden or draft game archives
+    // straight off the sandbox origin (see game-loader-public.ts for the
+    // loader-side invariant this mirrors).
+    let postResult: { payload_key: string } | null = null;
+    let postResolved = false;
+    if (c.env.DB) {
       try {
-        const postResult = (await c.env.DB.prepare('SELECT payload_key FROM posts WHERE id = ?')
-          .bind(postId)
-          .first()) as { payload_key: string } | null;
-        if (postResult?.payload_key) {
-          const escapedPostId = postId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const versionMatch = postResult.payload_key.match(new RegExp(`^versions/${escapedPostId}/([^/]+)\\.zip$`));
-          if (versionMatch) {
-            // Resolve to the version-specific lookup path.
-            versionId = versionMatch[1];
-            versionedPost = true;
-          } else {
-            const obj = await c.env.BUCKET.head(postResult.payload_key);
-            if (obj) {
-              zipKey = postResult.payload_key;
-              payloadEtag = obj.etag;
-            }
-          }
-        }
+        postResult = await getPubliclyVisiblePost<{ payload_key: string }>(c.env.DB, postId, 'payload_key');
+        postResolved = true;
       } catch {
         // proceed without post lookup on DB failure
       }
     }
 
-    if (c.env.DB && versionId) {
+    if (!versionId && postResult?.payload_key) {
+      const escapedPostId = postId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const versionMatch = postResult.payload_key.match(new RegExp(`^versions/${escapedPostId}/([^/]+)\\.zip$`));
+      if (versionMatch) {
+        // Resolve to the version-specific lookup path.
+        versionId = versionMatch[1];
+        versionedPost = true;
+      } else {
+        const obj = await c.env.BUCKET.head(postResult.payload_key);
+        if (obj) {
+          zipKey = postResult.payload_key;
+          payloadEtag = obj.etag;
+        }
+      }
+    }
+
+    // Versioned archives are only reachable when the owning post is publicly
+    // visible (or the posts row could not be resolved, preserving the legacy
+    // DB-failure behavior).
+    if (c.env.DB && versionId && (!postResolved || postResult)) {
       try {
         const versionResult = (await c.env.DB.prepare(
           'SELECT payload_key FROM game_versions WHERE post_id = ? AND id = ?',
@@ -226,7 +237,12 @@ async function serveWvfsFile(
     if (!zipKey) {
       // DM media is private and must be served by the main origin, which can
       // authorize the requester. The sandbox origin has no session context, so
-      // it must never serve `dm/` keys.
+      // it must never serve `dm/` keys. The legacy `zip/`/`html/` fallback is
+      // likewise gated on a publicly visible post: a bare R2 key guess must
+      // not serve private payloads.
+      if (postResolved && !postResult) {
+        return c.text('Not found', 404);
+      }
       const keysToTry = [`zip/${postId}.zip`, `html/${postId}.html`];
       for (const key of keysToTry) {
         const obj = await c.env.BUCKET.head(key);

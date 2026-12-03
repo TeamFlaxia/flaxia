@@ -82,6 +82,7 @@
   "functions/lib/multiplayer-ticket.ts": ["KVNamespace"],
   "functions/lib/notify.ts": ["D1Database", "DurableObjectNamespace"],
   "functions/lib/pending-reap.ts": ["D1Database", "R2Bucket"],
+  "functions/lib/post-visibility.ts": ["D1Database", "c.env"],
   "functions/lib/profile-media-reap.ts": ["D1Database", "R2Bucket"],
   "functions/lib/push.ts": ["D1Database"],
   "functions/lib/scan/index.ts": ["ExecutionContext"],

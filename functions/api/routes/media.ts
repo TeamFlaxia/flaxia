@@ -7,6 +7,7 @@ import { getMeWithSession, getSessionToken } from '../../lib/auth';
 import { servePublicLoader } from '../../lib/game-loader-public.ts';
 import { resolveLatestGamePayloadKey, resolveVersionPayloadKey } from '../../lib/game-version-key.ts';
 import { handleMediaUpload } from '../../lib/media-upload.ts';
+import { serveWvfsZipAlias } from '../../lib/post-visibility.ts';
 import { checkRateLimit, getClientIp } from '../../lib/rate-limit';
 import { isKeyBlocked } from '../../lib/scan/db';
 import {
@@ -480,9 +481,7 @@ media.get('/zip/:postId', async (c) => {
 });
 
 // GET /api/wvfs-zip/:postId/* - redirect to sandbox.flaxia.app
-media.get('/wvfs-zip/:postId/*', (c) => {
-  return c.redirect(`https://sandbox.flaxia.app${c.req.path}`, 301);
-});
+media.get('/wvfs-zip/:postId/*', serveWvfsZipAlias);
 
 // GET /api/thumbnail/:id - serve thumbnail images from R2 (posts)
 media.get('/thumbnail/:id', async (c) => {
