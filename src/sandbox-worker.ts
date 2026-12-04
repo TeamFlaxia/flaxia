@@ -28,14 +28,16 @@ type Bindings = {
 const SANDBOX_CSP = [
   'sandbox allow-scripts allow-pointer-lock allow-forms allow-popups',
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:",
-  "style-src 'self' 'unsafe-inline' data: blob: https:",
-  "worker-src 'self' blob:",
-  "img-src 'self' data: blob: https:",
-  "media-src 'self' data: blob: https:",
-  "font-src 'self' data: blob: https:",
-  "connect-src 'self' data: blob: https: wss:",
-  "frame-src 'self' blob: data: https:",
+  // sandboxed `null` origin: 'self' never matches; allow-scripts still runs JS,
+  // allow-same-origin stays banned. Keep https/blob/data + inline audio runtime.
+  "script-src 'unsafe-inline' 'unsafe-eval' data: blob: https:",
+  "style-src 'unsafe-inline' data: blob: https:",
+  'worker-src blob: https:',
+  'img-src data: blob: https:',
+  'media-src data: blob: https:',
+  'font-src data: blob: https:',
+  'connect-src data: blob: https: wss:',
+  'frame-src blob: data: https:',
   "frame-ancestors 'self' https://flaxia.app https://*.pages.dev http://localhost:5173 http://localhost:8787 http://localhost:8788",
 ].join('; ');
 
@@ -106,6 +108,24 @@ function withCsp(response: Response): Response {
 const app = new Hono<{ Bindings: Bindings }>();
 
 app.use('/*', cors());
+
+// Sandboxed game documents run on an opaque `null` origin with no
+// `allow-same-origin`. Resources under sandbox.flaxia.app are requested
+// `no-cors` from there; without an explicit cross-origin resource policy,
+// Firefox's Opaque Response Blocking can drop style.css / js/*.js / wasm /
+// fonts with `NS_BINDING_ABORTED`. Emit CORP + CORS + nosniff everywhere.
+app.use('/*', async (c, next) => {
+  await next();
+  if (!c.res.headers.has('Cross-Origin-Resource-Policy')) {
+    c.res.headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+  if (!c.res.headers.has('Access-Control-Allow-Origin')) {
+    c.res.headers.set('Access-Control-Allow-Origin', '*');
+  }
+  if (!c.res.headers.has('X-Content-Type-Options')) {
+    c.res.headers.set('X-Content-Type-Options', 'nosniff');
+  }
+});
 
 app.use('/*', async (c, next) => {
   await next();

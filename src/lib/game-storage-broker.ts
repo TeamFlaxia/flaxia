@@ -125,10 +125,10 @@ export async function loadLegacyGameStorage(sandboxOrigin: string, postId: strin
     }
 
     window.addEventListener('message', onMessage);
-    iframe.contentWindow?.postMessage(
-      { type: 'FLAXIA_STORAGE_READ', requestId: id, namespace: validNamespace },
-      origin,
-    );
+    // Receiving window may be a sandboxed `null`-origin iframe; a
+    // `https://sandbox.flaxia.app` targetOrigin would not match `null`.
+    // `event.source === iframe.contentWindow` on receipt is the identity check.
+    iframe.contentWindow?.postMessage({ type: 'FLAXIA_STORAGE_READ', requestId: id, namespace: validNamespace }, '*');
   });
 }
 
