@@ -1,4 +1,6 @@
 import Stripe from 'stripe';
+import { hasPlusRole } from '../../shared/entitlements.ts';
+import { isAdmin } from './admin.ts';
 import { getSession, getSessionToken } from './auth.ts';
 import { NATIVE_APP_ORIGINS } from './native-origins.ts';
 import type { Db } from './ports/index.ts';
@@ -63,7 +65,7 @@ export async function setUserBadgeType(env: BillingDbEnv, userId: string, badgeT
 }
 
 /** Minimal env for helpers that only need the database (usable from Hono routes). */
-export type BillingDbEnv = { DB: Db };
+export type BillingDbEnv = { DB: Db; ADMIN_USERNAMES?: string };
 
 /** Statuses the UI should treat as "has a subscription". */
 export const VISIBLE_STATUSES = ['active', 'trialing', 'past_due'] as const;
@@ -100,10 +102,16 @@ export async function getRequestUserId(env: BillingEnv, request: Request): Promi
 export async function getUserPlan(env: BillingDbEnv, userId: string): Promise<UserPlan> {
   // Review access is a DB-controlled role, not an email string: anyone could
   // register a case variant of a public reviewer address before this check.
-  const account = await env.DB.prepare('SELECT role FROM users WHERE id = ?')
+  const account = await env.DB.prepare('SELECT role, username FROM users WHERE id = ?')
     .bind(userId)
-    .first<{ role: string | null }>();
-  if (account?.role === 'reviewer') {
+    .first<{ role: string | null; username: string | null }>();
+  // Flaxia+ is granted specially to roles in PLUS_GRANTED_ROLES (reviewer,
+  // admin) independent of any Stripe subscription. Admin rights themselves
+  // remain a separate permission; this only confers Flaxia+ usage.
+  const grantedPlus =
+    hasPlusRole(account) ||
+    isAdmin(env, { id: userId, username: account?.username ?? '', role: account?.role ?? null });
+  if (grantedPlus) {
     return {
       planId: 'flaxia_plus',
       planName: PLAN_NAMES.flaxia_plus,
