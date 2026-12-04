@@ -28,8 +28,8 @@ type Bindings = {
 const SANDBOX_CSP = [
   'sandbox allow-scripts allow-pointer-lock allow-forms allow-popups',
   "default-src 'self'",
-  // sandboxed `null` origin: 'self' never matches; allow-scripts still runs JS,
-  // allow-same-origin stays banned. Keep https/blob/data + inline audio runtime.
+  // sandboxed `null` origin: 'self' never matches; allow-scripts still runs JS.
+  // Keep https/blob/data + inline audio runtime. (opaque origin is forced.)
   "script-src 'unsafe-inline' 'unsafe-eval' data: blob: https:",
   "style-src 'unsafe-inline' data: blob: https:",
   'worker-src blob: https:',
