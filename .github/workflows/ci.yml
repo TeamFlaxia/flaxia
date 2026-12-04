@@ -61,6 +61,40 @@ jobs:
           grep -q 'env.AUTH_SERVICE .*local \[connected\]' /tmp/auth-it-direct.log
           node --experimental-strip-types --test tests/integration/flaxia-auth-direct.worker.test.ts
 
+  game-upload-execution-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx svelte-kit sync
+      - run: npm run build
+      - run: npm run migrate:local
+      # transient Playwright + real browsers (no package-lock changes)
+      - run: npm install --no-save --ignore-scripts playwright@1.62.1
+      - run: npx playwright@1.62.1 install chromium firefox
+      - name: upload -> execution render E2E (${{ matrix.browser }})
+        run: |
+          set -euo pipefail
+          npm run dev:do > /tmp/e2e-do.log 2>&1 &
+          npm run dev:multiplayer > /tmp/e2e-mp.log 2>&1 &
+          npm run dev:test > /tmp/e2e-app.log 2>&1 &
+          trap 'jobs -pr | xargs -r kill' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:8788/home >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:8788/home >/dev/null
+          GAME_BROWSER=${{ matrix.browser }} node --experimental-strip-types --test tests/game-upload-execution.browser.mjs
+
   game-loader-prototype:
     runs-on: ubuntu-latest
     timeout-minutes: 10
