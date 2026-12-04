@@ -1,0 +1,11 @@
+{
+  "name": "@flaxia/computers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Flaxia Computers: a per-account Debian 13 PC on unkernel's Wayland desktop (wland)",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build:image": "bash image/build.sh"
+  }
+}

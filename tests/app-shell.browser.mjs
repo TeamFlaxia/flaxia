@@ -986,7 +986,7 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       await signed.page
         .locator('.left-nav .nav-item')
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-nav-id')).sort()),
-      ['arcade', 'bookmarks', 'explore', 'home', 'notifications'],
+      ['arcade', 'bookmarks', 'computers', 'explore', 'home', 'notifications'],
       'signed-in nav items',
     );
     assert.equal(await signed.page.locator('.nav-tag').count(), 2, 'trending tags');

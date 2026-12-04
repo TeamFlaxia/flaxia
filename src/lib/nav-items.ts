@@ -23,6 +23,7 @@ export function navItemsFor(signedIn: boolean): NavItemDef[] {
     items.push(
       { id: 'notifications', labelKey: 'nav.notifications', icon: 'notifications' },
       { id: 'bookmarks', labelKey: 'nav.bookmarks', icon: 'bookmark' },
+      { id: 'computers', labelKey: 'nav.computers', icon: 'monitor' },
     );
   }
 
@@ -30,4 +31,4 @@ export function navItemsFor(signedIn: boolean): NavItemDef[] {
 }
 
 /** Sections that are account-only and must never appear in the guest rail. */
-export const ACCOUNT_ONLY_NAV_IDS = ['maps', 'translate', 'notifications', 'bookmarks'] as const;
+export const ACCOUNT_ONLY_NAV_IDS = ['maps', 'translate', 'notifications', 'bookmarks', 'computers'] as const;
