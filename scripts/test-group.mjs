@@ -116,6 +116,7 @@ const groups = {
     'ai-index',
     'chunked-upload',
     'game-upload-e2e',
+    'game-upload-execution-e2e',
     'composer-logic',
     'ai-tags',
     'ai-tags-e2e',
