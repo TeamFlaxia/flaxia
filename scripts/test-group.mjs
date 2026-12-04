@@ -75,6 +75,8 @@ const groups = {
     'ssr-boot-injection',
     // D1 migration replay safety (no dev server required).
     'migration-idempotency',
+    // Arcade/WVFS sandboxed null-origin: CORP/CORS/nosniff + postMessage + CSP.
+    'arcade-wvfs-flawless',
     // Flaxia+ entitlement rules (pure unit test, no dev server required).
     'entitlements',
   ],
