@@ -95,6 +95,69 @@ jobs:
           curl -fsS http://localhost:8788/home >/dev/null
           GAME_BROWSER=${{ matrix.browser }} node --experimental-strip-types --test tests/game-upload-execution.browser.mjs
 
+  arcade-wvfs-real-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    env:
+      BASE_URL: http://localhost:8788
+      SANDBOX_ORIGIN: http://localhost:3000
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx svelte-kit sync
+      - name: Build
+        run: npm run build
+      - name: Migrate local D1
+        run: npm run migrate:local
+      # Playwright isn't a repo dependency; install it transiently + browsers.
+      - run: npm install --no-save --ignore-scripts playwright@1.62.1
+      - name: npx playwright install
+        run: npx playwright install
+      - name: arcade-wvfs-real-e2e (${{ matrix.browser }})
+        run: |
+          set -euo pipefail
+          PERSIST_DIR="$PWD/.wrangler/wvfs-shared"
+          mkdir -p "$PERSIST_DIR"
+          # shared local D1 + R2 persist for the app AND the real sandbox-worker
+          npx wrangler d1 migrations apply flaxia --local --persist-to "$PERSIST_DIR"
+          npm run dev:do -- --persist-to "$PERSIST_DIR" > /tmp/wvfs-real-do.log 2>&1 &
+          DO_PID=$!
+          npm run dev:multiplayer -- --persist-to "$PERSIST_DIR" > /tmp/wvfs-real-mp.log 2>&1 &
+          MP_PID=$!
+          npm run dev:test -- --persist-to "$PERSIST_DIR" --binding SANDBOX_ORIGIN="$SANDBOX_ORIGIN" > /tmp/wvfs-real-app.log 2>&1 &
+          APP_PID=$!
+          # real sandbox-worker on :3000 sharing local D1 + R2 persist + ASSETS + CACHE
+          npx wrangler dev src/sandbox-worker.ts --config wrangler.sandbox.toml --port 3000 \
+            --local --persist-to "$PERSIST_DIR" --infer-origin-from-routes=false > /tmp/wvfs-real-sandbox.log 2>&1 &
+          SANDBOX_PID=$!
+          kill_services() { kill "$SANDBOX_PID" "$APP_PID" "$MP_PID" "$DO_PID" 2>/dev/null || true; }
+          trap kill_services EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS "$BASE_URL/home" >/dev/null 2>&1 && curl -fsS "$SANDBOX_ORIGIN/" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS "$BASE_URL/home" >/dev/null
+          curl -fsS "$SANDBOX_ORIGIN/" >/dev/null
+          # seed paid user (Flaxia+) via the flaxia test API
+          node --experimental-strip-types scripts/seed-paid-user.mjs wvfs-ci-paid
+          # run the real-sandbox-worker WVFS test for this matrix browser
+          BROWSER=${{ matrix.browser }} \
+          BASE_URL="$BASE_URL" SANDBOX_ORIGIN="$SANDBOX_ORIGIN" \
+            node --experimental-strip-types --test tests/arcade-wvfs-real-sandbox.browser.mjs
+          kill_services
+      - name: kill services (always)
+        if: always()
+        run: pkill -f 'wrangler' 2>/dev/null || true
+
   game-loader-prototype:
     runs-on: ubuntu-latest
     timeout-minutes: 10
