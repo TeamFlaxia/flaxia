@@ -1,6 +1,7 @@
 export const CACHE_PREFIX = 'flaxia-loader-prototype-v1-';
 export const MAX_ZIP_BYTES = 128 * 1024 * 1024;
-export const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
+// Expanded content may fill the whole paid 128 MB game budget; matches MAX_ZIP_BYTES.
+export const MAX_TOTAL_BYTES = MAX_ZIP_BYTES;
 export const MAX_FILES = 1024;
 export const HASH_PATTERN = /^[a-f0-9]{64}$/;
 export const MIME_TYPES = {
@@ -59,7 +60,7 @@ export function validateFiles(files) {
       throw new Error('Invalid archive entry');
     seen.add(file.path);
     total += file.bytes.byteLength;
-    if (total > MAX_TOTAL_BYTES) throw new Error('Expanded archive exceeds 100 MB');
+    if (total > MAX_TOTAL_BYTES) throw new Error(`Expanded archive exceeds ${MAX_TOTAL_BYTES / (1024 * 1024)} MB`);
   }
   const indexes = [...seen].filter((path) => /(^|\/)index\.html?$/i.test(path));
   indexes.sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
