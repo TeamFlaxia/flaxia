@@ -1271,5 +1271,7 @@
   "computers.retry": "Try again",
   "computers.unsupported_body": "Flaxia Computers needs JSPI and cross-origin isolation. Use a current Chrome, Edge, Firefox, or Safari desktop build.",
   "computers.no_logs": "No output yet.",
-  "computers.hint": "One PC per Flaxia account. Changes stay in this browser profile. Apps are Wayland windows in this page: no Xfce and no X11."
+  "computers.hint": "One PC per Flaxia account. Changes stay in this browser profile. Apps are Wayland windows in this page: no Xfce and no X11.",
+  "computers.start": "Start",
+  "computers.taskbar": "Taskbar"
 }

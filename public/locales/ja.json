@@ -1271,5 +1271,7 @@
   "computers.retry": "もう一度試す",
   "computers.unsupported_body": "Flaxia ComputersにはJSPIとcross-origin isolationが必要です。最新のChrome、Edge、Firefox、Safariのデスクトップ版を使用してください。",
   "computers.no_logs": "出力はまだありません。",
-  "computers.hint": "Flaxiaアカウントごとに1台のPCです。変更はこのブラウザプロファイルに保存されます。アプリはこのページ内のWaylandウィンドウです（XfceもX11も使いません）。"
+  "computers.hint": "Flaxiaアカウントごとに1台のPCです。変更はこのブラウザプロファイルに保存されます。アプリはこのページ内のWaylandウィンドウです（XfceもX11も使いません）。",
+  "computers.start": "スタート",
+  "computers.taskbar": "タスクバー"
 }

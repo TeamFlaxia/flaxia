@@ -2941,9 +2941,10 @@
   display: none;
 }
 
-/* Flaxia Computers is a desktop viewport, not a 600px feed column. */
+/* Flaxia Computers is a full-screen PC: like Arcade, stretch the width and
+   hide the right rail; the Flaxia left nav moves to the right edge. */
 #app .main-container:has(.computers-page) {
-  max-width: calc(var(--flaxia-nav-width, 240px) + 980px);
+  max-width: 100% !important;
 }
 
 #app .main-container:has(.computers-page) .right-panel {
@@ -2951,19 +2952,17 @@
 }
 
 #app .main-container:has(.computers-page) > .main-content {
-  max-width: 980px;
-  flex: 1;
-  border-right: 0;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  max-width: none !important;
+  width: 100% !important;
+  border-right: none;
 }
 
-@media (max-width: 1024px) {
-  #app .main-container:has(.computers-page) {
-    max-width: 100%;
-  }
-
-  #app .main-container:has(.computers-page) > .main-content {
-    max-width: 100%;
-  }
+#app .main-container:has(.computers-page) .left-nav {
+  order: 99;
+  border-right: none;
+  border-left: 1px solid var(--border);
 }
 
 /* Arcade is an immersive game view: hide the right rail and let the game

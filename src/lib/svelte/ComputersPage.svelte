@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import type { WindowEntry } from 'wland/client';
 import { computersImageUrl, computersWispServers } from '../../lib/computers/config.ts';
 import { ComputersRuntime, type ComputersStatus } from '../../lib/computers/runtime.ts';
 import { t } from '../../lib/i18n.ts';
@@ -19,17 +20,31 @@ let runtime: ComputersRuntime | null = null;
 let status = $state<ComputersStatus>({ phase: 'idle', message: '' });
 let logs = $state<string[]>([]);
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
+let windows = $state<WindowEntry[]>([]);
+// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let showLog = $state(false);
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let showTerminal = $state(false);
+// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
+let showStart = $state(false);
 let busy = $state(false);
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let actionError = $state('');
+// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
+let clock = $state('');
 
 const imageUrl = computersImageUrl(import.meta.env.VITE_COMPUTERS_IMAGE_URL);
 const wispServers = computersWispServers(import.meta.env.VITE_COMPUTERS_WISP_SERVERS);
 
 onMount(() => {
+  const tick = () => {
+    clock = new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  const syncWindows = () => {
+    windows = runtime?.wland?.windows() ?? [];
+  };
   runtime = new ComputersRuntime({
     accountId: currentUser.id,
     imageUrl,
@@ -41,14 +56,15 @@ onMount(() => {
     onLog: (line) => {
       logs = [...logs.slice(-199), line];
     },
+    onWindowsChange: syncWindows,
   });
   void runtime.boot();
   return () => {
+    clearInterval(timer);
     void runtime?.dispose();
   };
 });
 
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 function icon(name: Parameters<typeof iconHtml>[0], size = 16): string {
   return iconHtml(name, size);
 }
@@ -66,33 +82,28 @@ async function run(action: () => Promise<void>): Promise<void> {
   }
 }
 
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 async function openTerminal(): Promise<void> {
   if (!runtime) return;
   showTerminal = true;
   await run(async () => {
-    // The terminal host is rendered by the `showTerminal` update above; wait
-    // for Svelte to mount it before wterm measures its box.
     await Promise.resolve();
     await runtime?.openTerminal(terminalHost);
   });
 }
 
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 function openFirefox(): void {
+  showStart = false;
   void run(async () => {
     await runtime?.openFirefox();
   });
 }
 
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 function powerOff(): void {
   void run(async () => {
     await runtime?.shutdown();
   });
 }
 
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 function reset(): void {
   if (!window.confirm(t('computers.reset_confirm'))) return;
   void run(async () => {
@@ -100,7 +111,6 @@ function reset(): void {
   });
 }
 
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 function retry(): void {
   if (!runtime) return;
   void run(async () => {
@@ -115,77 +125,38 @@ function retry(): void {
       onLog: (line) => {
         logs = [...logs.slice(-199), line];
       },
+      onWindowsChange: () => {
+        windows = runtime?.wland?.windows() ?? [];
+      },
     });
     const previous = runtime;
     runtime = next;
-    // The old PC's worker must stop and let go of the disk lock before the
-    // new boot can acquire it.
     await previous?.dispose();
     await next.boot();
   });
 }
+
+function activate(w: WindowEntry): void {
+  if (w.minimized || !w.focused) w.restore();
+  else w.minimize();
+}
 </script>
 
 <div class="computers-page">
-  <header class="computers-header">
-    <div class="computers-heading">
-      <span class="computers-mark">{@html icon('monitor', 20)}</span>
-      <div>
-        <h1 class="computers-title fx-display">{t('computers.title')}</h1>
-        <p class="computers-subtitle">{t('computers.subtitle')}</p>
-      </div>
-    </div>
-    <div class="computers-actions">
-      <button
-        type="button"
-        class="computers-button computers-button--primary"
-        onclick={openFirefox}
-        disabled={busy || status.phase !== 'running'}
-      >
-        {@html icon('explore', 15)}
-        <span>{t('computers.firefox')}</span>
-      </button>
-      <button
-        type="button"
-        class="computers-button"
-        onclick={openTerminal}
-        disabled={busy || status.phase !== 'running'}
-      >
-        {@html icon('terminal', 15)}
-        <span>{t('computers.terminal')}</span>
-      </button>
-      <button type="button" class="computers-button" onclick={() => (showLog = !showLog)}>
-        {@html icon('terminal', 15)}
-        <span>{t('computers.logs')}</span>
-      </button>
-      <button type="button" class="computers-button" onclick={powerOff} disabled={busy || status.phase !== 'running'}>
-        {@html icon('lock', 15)}
-        <span>{t('computers.power_off')}</span>
-      </button>
-      <button
-        type="button"
-        class="computers-button computers-button--danger"
-        onclick={reset}
-        disabled={busy || status.phase === 'checking' || status.phase === 'booting' || status.phase === 'starting'}
-      >
-        {@html icon('trash', 15)}
-        <span>{t('computers.reset')}</span>
-      </button>
-    </div>
-  </header>
-
-  <div class="computers-meta">
-    <span class="computers-chip">{@html icon('shield', 14)}{t('computers.account_pc', { username: currentUser.username })}</span>
-    <span class="computers-chip">{@html icon('monitor', 14)}{t('computers.portable')}</span>
-    <span class="computers-chip">{@html icon('terminal', 14)}{t('computers.debian')}</span>
-  </div>
-
-  {#if actionError}
-    <p class="computers-error" role="alert">{actionError}</p>
-  {/if}
-
   <div class="computers-stage">
     <div class="computers-desktop" bind:this={desktop}></div>
+
+    {#if showTerminal}
+      <section class="computers-window computers-terminal-window" aria-label={t('computers.terminal')}>
+        <div class="computers-window-title">
+          <span>{t('computers.terminal')}</span>
+          <button type="button" class="computers-window-close" onclick={() => (showTerminal = false)}>
+            {@html icon('close', 12)}
+          </button>
+        </div>
+        <div class="computers-terminal" bind:this={terminalHost}></div>
+      </section>
+    {/if}
 
     {#if status.phase !== 'running'}
       <div class="computers-overlay" class:computers-overlay--error={status.phase === 'error'}>
@@ -212,175 +183,341 @@ function retry(): void {
         </div>
       </div>
     {/if}
+
+    {#if actionError}
+      <p class="computers-error" role="alert">{actionError}</p>
+    {/if}
+
+    {#if showLog}
+      <section class="computers-window computers-log" aria-label={t('computers.logs')}>
+        <div class="computers-window-title">
+          <span>{t('computers.logs')}</span>
+          <button type="button" class="computers-window-close" onclick={() => (showLog = false)}>{@html icon('close', 12)}</button>
+        </div>
+        {#if logs.length === 0}
+          <p class="computers-log-empty">{t('computers.no_logs')}</p>
+        {:else}
+          <ol class="computers-log-lines">
+            {#each logs as line, index (index)}
+              <li>{line}</li>
+            {/each}
+          </ol>
+        {/if}
+      </section>
+    {/if}
   </div>
 
-  {#if showTerminal}
-    <section class="computers-terminal-panel" aria-label={t('computers.terminal')}>
-      <div class="computers-terminal-head">
-        <span>{t('computers.terminal')}</span>
-        <button type="button" class="computers-button" onclick={() => (showTerminal = false)}>
-          {@html icon('close', 14)}
+  <!-- Windows-style taskbar -->
+  <footer class="computers-taskbar" aria-label={t('computers.taskbar')}>
+    <button type="button" class="taskbar-start" onclick={() => (showStart = !showStart)} disabled={status.phase !== 'running'}>
+      {@html icon('monitor', 16)}
+      <span>{t('computers.start')}</span>
+    </button>
+
+    <div class="taskbar-apps">
+      {#each windows as w (w.key)}
+        <button
+          type="button"
+          class="taskbar-app"
+          class:active={w.focused && !w.minimized}
+          class:minimized={w.minimized}
+          title={w.title}
+          onclick={() => activate(w)}
+        >
+          <span class="taskbar-app-title">{w.title}</span>
         </button>
-      </div>
-      <div class="computers-terminal" bind:this={terminalHost}></div>
-    </section>
-  {/if}
-
-  {#if showLog}
-    <section class="computers-log" aria-label={t('computers.logs')}>
-      <div class="computers-log-title">{t('computers.logs')}</div>
-      {#if logs.length === 0}
-        <p class="computers-log-empty">{t('computers.no_logs')}</p>
-      {:else}
-        <ol class="computers-log-lines">
-          {#each logs as line, index (index)}
-            <li>{line}</li>
-          {/each}
-        </ol>
+      {/each}
+      {#if showTerminal}
+        <button type="button" class="taskbar-app active" onclick={() => (showTerminal = !showTerminal)}>
+          <span class="taskbar-app-title">{t('computers.terminal')}</span>
+        </button>
       {/if}
-    </section>
-  {/if}
+    </div>
 
-  <p class="computers-hint">{t('computers.hint')}</p>
+    <div class="taskbar-tray">
+      <button type="button" class="taskbar-icon" onclick={() => (showLog = !showLog)} title={t('computers.logs')}>{@html icon('terminal', 14)}</button>
+      <button type="button" class="taskbar-icon" onclick={powerOff} disabled={busy || status.phase !== 'running'} title={t('computers.power_off')}>{@html icon('lock', 14)}</button>
+      <span class="taskbar-clock">{clock}</span>
+    </div>
+
+    {#if showStart}
+      <div class="start-menu" role="menu">
+        <div class="start-menu-head">{@html icon('monitor', 18)}{t('computers.title')}</div>
+        <button type="button" class="start-menu-item" role="menuitem" onclick={openFirefox} disabled={busy || status.phase !== 'running'}>
+          {@html icon('explore', 16)}<span>Firefox</span>
+        </button>
+        <button type="button" class="start-menu-item" role="menuitem" onclick={openTerminal} disabled={status.phase !== 'running'}>
+          {@html icon('terminal', 16)}<span>{t('computers.terminal')}</span>
+        </button>
+        <div class="start-menu-sep"></div>
+        <button type="button" class="start-menu-item" role="menuitem" onclick={() => (showLog = true)}>{@html icon('terminal', 16)}<span>{t('computers.logs')}</span></button>
+        <button type="button" class="start-menu-item" role="menuitem" onclick={powerOff} disabled={busy || status.phase !== 'running'}>{@html icon('lock', 16)}<span>{t('computers.power_off')}</span></button>
+        <button type="button" class="start-menu-item danger" role="menuitem" onclick={reset} disabled={busy || status.phase === 'checking' || status.phase === 'booting' || status.phase === 'starting'}>{@html icon('trash', 16)}<span>{t('computers.reset')}</span></button>
+      </div>
+    {/if}
+  </footer>
 </div>
 
 <style>
   .computers-page {
     display: flex;
     flex-direction: column;
-    gap: 14px;
     min-width: 0;
-    padding: 16px;
-  }
-
-  .computers-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .computers-heading {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .computers-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    flex: 0 0 auto;
-    border-radius: 10px;
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-  }
-
-  .computers-title {
-    margin: 0;
-    font-size: 1.35rem;
-    line-height: 1.2;
-    color: var(--text-primary);
-  }
-
-  .computers-subtitle {
-    margin: 3px 0 0;
-    color: var(--text-muted);
-    font-size: 0.86rem;
-    line-height: 1.4;
-  }
-
-  .computers-actions,
-  .computers-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .computers-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 10px;
-    border: 1px solid var(--border-color, rgba(127, 127, 127, 0.28));
-    border-radius: 8px;
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-    font: inherit;
-    font-size: 0.8rem;
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .computers-button:hover:not(:disabled) {
-    background: var(--bg-hover);
-  }
-
-  .computers-button:disabled {
-    cursor: default;
-    opacity: 0.5;
-  }
-
-  .computers-button--primary {
-    border-color: transparent;
-    background: var(--text-primary);
-    color: var(--bg-primary);
-  }
-
-  .computers-button--primary:hover:not(:disabled) {
-    background: var(--text-primary);
-    opacity: 0.88;
-  }
-
-  .computers-button--danger {
-    color: var(--danger-color, #dc2626);
-  }
-
-  .computers-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 8px;
-    border-radius: 999px;
-    background: var(--bg-secondary);
-    color: var(--text-muted);
-    font-size: 0.75rem;
-  }
-
-  .computers-error {
-    margin: 0;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: rgba(220, 38, 38, 0.1);
-    color: var(--danger-color, #dc2626);
-    font-size: 0.82rem;
-    overflow-wrap: anywhere;
+    height: 100vh;
+    min-height: 600px;
+    background: #0b1020;
   }
 
   .computers-stage {
     position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
     overflow: hidden;
-    width: 100%;
-    aspect-ratio: 16 / 10;
-    border: 1px solid var(--border-color, rgba(127, 127, 127, 0.28));
-    border-radius: 12px;
-    background: #0b1020;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+    background:
+      radial-gradient(120% 90% at 30% 0%, #1d2a4d 0%, #0b1020 60%, #070a15 100%);
   }
 
   .computers-desktop {
     position: absolute;
     inset: 0;
     overflow: hidden;
-    background:
-      radial-gradient(120% 90% at 30% 0%, #1d2a4d 0%, #0b1020 60%, #070a15 100%);
   }
 
+  /* my own shell windows (terminal/log), styled like the app windows */
+  .computers-window {
+    position: absolute;
+    z-index: 5;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    background: #111827;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    color: #e5e7eb;
+  }
+
+  .computers-terminal-window {
+    top: 40px;
+    left: 32px;
+    width: min(560px, 55%);
+    height: 300px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .computers-window-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px 5px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 0.78rem;
+    color: #cbd5e1;
+  }
+
+  .computers-window-close {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    padding: 2px;
+    border-radius: 4px;
+  }
+
+  .computers-window-close:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .computers-terminal {
+    flex: 1;
+    min-height: 0;
+    padding: 6px;
+  }
+
+  .computers-log {
+    top: 40px;
+    right: 32px;
+    width: min(420px, 45%);
+    max-height: 260px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .computers-log-lines {
+    margin: 0;
+    padding: 8px 12px 8px 26px;
+    overflow: auto;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.72rem;
+    color: #94a3b8;
+  }
+
+  .computers-log-lines li {
+    margin: 2px 0;
+    overflow-wrap: anywhere;
+  }
+
+  .computers-log-empty {
+    margin: 0;
+    padding: 10px 12px;
+    color: #64748b;
+    font-size: 0.78rem;
+  }
+
+  /* Windows-style taskbar */
+  .computers-taskbar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 4px 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(9, 12, 24, 0.92);
+    backdrop-filter: blur(12px);
+    color: #e5e7eb;
+    font-size: 0.8rem;
+  }
+
+  .taskbar-start {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .taskbar-start:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .taskbar-apps {
+    display: flex;
+    flex: 1;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+    justify-content: center;
+  }
+
+  .taskbar-app {
+    max-width: 180px;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #cbd5e1;
+    font: inherit;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .taskbar-app:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .taskbar-app.active {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+
+  .taskbar-app.minimized {
+    opacity: 0.55;
+  }
+
+  .taskbar-tray {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 8px;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .taskbar-icon {
+    border: 0;
+    background: transparent;
+    color: #cbd5e1;
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 6px;
+  }
+
+  .taskbar-icon:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .taskbar-clock {
+    font-variant-numeric: tabular-nums;
+    color: #cbd5e1;
+    padding: 0 4px;
+  }
+
+  .start-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 8px;
+    width: 240px;
+    padding: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    background: rgba(9, 12, 24, 0.97);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    z-index: 30;
+  }
+
+  .start-menu-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px 10px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  .start-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #e5e7eb;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .start-menu-item:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .start-menu-item.danger {
+    color: #f87171;
+  }
+
+  .start-menu-sep {
+    height: 1px;
+    margin: 6px 4px;
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  /* status overlay + my own window-style elements */
   .computers-overlay {
     position: absolute;
     inset: 0;
@@ -390,6 +527,7 @@ function retry(): void {
     background: rgba(9, 12, 24, 0.72);
     color: #e5e7eb;
     backdrop-filter: blur(2px);
+    z-index: 10;
   }
 
   .computers-overlay--error {
@@ -436,69 +574,39 @@ function retry(): void {
     line-height: 1.5;
   }
 
-  .computers-terminal-panel {
-    border: 1px solid var(--border-color, rgba(127, 127, 127, 0.28));
-    border-radius: 10px;
-    background: #0b1020;
-    overflow: hidden;
-  }
-
-  .computers-terminal-head {
-    display: flex;
+  .computers-button {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 8px 6px 12px;
-    border-bottom: 1px solid rgba(127, 127, 127, 0.2);
-    color: var(--text-muted);
-    font-size: 0.78rem;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    color: inherit;
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
   }
 
-  .computers-terminal {
-    height: 260px;
-    padding: 6px;
+  .computers-button--primary {
+    border-color: transparent;
+    background: #e5e7eb;
+    color: #0b1020;
   }
 
-  .computers-log {
-    max-height: 220px;
-    overflow: auto;
-    padding: 10px 12px;
-    border: 1px solid var(--border-color, rgba(127, 127, 127, 0.28));
-    border-radius: 10px;
-    background: var(--bg-secondary);
-    color: var(--text-secondary);
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.74rem;
-  }
-
-  .computers-log-title {
-    margin-bottom: 6px;
-    color: var(--text-muted);
-    font-family: inherit;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-
-  .computers-log-lines {
+  .computers-error {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 10;
     margin: 0;
-    padding-left: 18px;
-  }
-
-  .computers-log-lines li {
-    margin: 2px 0;
+    max-width: min(520px, 90%);
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(220, 38, 38, 0.15);
+    color: #fca5a5;
+    font-size: 0.82rem;
     overflow-wrap: anywhere;
-  }
-
-  .computers-log-empty {
-    margin: 0;
-    color: var(--text-muted);
-  }
-
-  .computers-hint {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: 0.76rem;
-    line-height: 1.45;
   }
 
   @keyframes computers-pulse {

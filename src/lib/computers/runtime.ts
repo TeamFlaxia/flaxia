@@ -46,6 +46,7 @@ export interface ComputersRuntimeOptions {
   desktop: HTMLElement;
   onStatus?: (status: ComputersStatus) => void;
   onLog?: (line: string) => void;
+  onWindowsChange?: () => void;
 }
 
 export class ComputersRuntime {
@@ -55,6 +56,7 @@ export class ComputersRuntime {
   readonly #desktop: HTMLElement;
   readonly #onStatus: (status: ComputersStatus) => void;
   readonly #onLog: (line: string) => void;
+  readonly #onWindowsChange: () => void;
   #mod: UnkernelModule | null = null;
   #vm: KernelHandle | null = null;
   #wland: Wland | null = null;
@@ -72,10 +74,21 @@ export class ComputersRuntime {
     this.#desktop = options.desktop;
     this.#onStatus = options.onStatus ?? (() => {});
     this.#onLog = options.onLog ?? (() => {});
+    this.#onWindowsChange = options.onWindowsChange ?? (() => {});
   }
 
   get status(): ComputersStatus {
     return this.#status;
+  }
+
+  /** The live page-side Wayland desktop, for reading the window list. */
+  get wland(): Wland | null {
+    return this.#wland;
+  }
+
+  /** The window list (wland `windows()`); refreshed on `onWindowsChange`. */
+  get windows(): Wland['windows'] extends () => infer W ? W : never {
+    return (this.#wland?.windows() ?? []) as never;
   }
 
   async boot(): Promise<void> {
@@ -344,6 +357,7 @@ export class ComputersRuntime {
       wasm: wasmModule.default,
       link: wland.createStreamLink(listener),
       buffers: handleSource(vm),
+      onWindowsChange: () => this.#onWindowsChange(),
       // The built-in window manager draws client-side frames and owns the
       // Alt+drag / Alt+F9/F10/F11 bindings; the page's chrome stays outside.
       decorations: 'client',
@@ -359,6 +373,7 @@ export class ComputersRuntime {
       // The desktop may already be gone with the kernel.
     }
     this.#wland = null;
+    this.#onWindowsChange();
     try {
       this.#listener?.close();
     } catch {
