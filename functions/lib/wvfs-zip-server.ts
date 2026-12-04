@@ -702,9 +702,6 @@ export async function serveFileFromWvfs(
         'Content-Type': contentType,
         'Cache-Control': 'public, max-age=31536000, immutable',
         'Access-Control-Allow-Origin': '*',
-        // sandboxed null-origin no-cors requests are ORB-checked; be explicit
-        'Cross-Origin-Resource-Policy': 'cross-origin',
-        'X-Content-Type-Options': 'nosniff',
       },
     });
   } catch (error) {
