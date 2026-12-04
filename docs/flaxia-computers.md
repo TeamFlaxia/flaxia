@@ -86,3 +86,14 @@ Cross-Origin-Resource-Policy: same-origin
 These are scoped to Computers in `_headers`, the Vite dev server, and
 `src/hooks.server.ts`. They are not site-wide because COEP would break
 third-party images and frames elsewhere in Flaxia.
+
+
+## Screenshots (v1)
+
+![Desktop: full width, right nav, Windows-style taskbar](screenshots/computers-desktop.png)
+
+![Start menu](screenshots/computers-start.png)
+
+![Terminal: uname -a and /etc/os-release](screenshots/computers-terminal.png)
+
+![Firefox as a wland window in the taskbar](screenshots/computers-firefox.png)
