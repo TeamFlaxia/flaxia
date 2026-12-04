@@ -90,7 +90,7 @@ third-party images and frames elsewhere in Flaxia.
 
 ## Screenshots (v1)
 
-![Desktop: full width, left nav, Windows-style taskbar](screenshots/computers-desktop.png)
+![Desktop: full width, right nav, Windows-style taskbar](screenshots/computers-desktop.png)
 
 ![Start menu](screenshots/computers-start.png)
 
