@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { hasPlusRole } from '../../../shared/entitlements.ts';
+import { isAdmin } from '../../lib/admin';
 import { extendSession, getSessionToken } from '../../lib/auth';
 import { equippedTitleFields } from '../../lib/titles';
 import { requireAuth } from '../helpers';
@@ -22,11 +24,12 @@ me.get('/me', requireAuth, async (c) => {
 
     // Keep this dedicated review entitlement independent from Stripe
     // subscription webhooks. It is keyed by a DB-controlled role, never by
-    // the user-supplied email address (which is not verified).
-    const isReviewerAccount = user.role === 'reviewer';
+    // the user-supplied email address (which is not verified). Admins are
+    // granted Flaxia+ specially under the same rule.
+    const isPlusGrantedAccount = hasPlusRole(user) || isAdmin(c.env, user);
     const userForResponse =
-      isReviewerAccount && user.badge_type !== 'flaxia_plus' ? { ...user, badge_type: 'flaxia_plus' } : user;
-    if (isReviewerAccount && user.badge_type !== 'flaxia_plus') {
+      isPlusGrantedAccount && user.badge_type !== 'flaxia_plus' ? { ...user, badge_type: 'flaxia_plus' } : user;
+    if (isPlusGrantedAccount && user.badge_type !== 'flaxia_plus') {
       // COALESCE: badge_type is NULL for accounts that never had a
       // subscription, and `NULL != 'flaxia_plus'` evaluates to NULL (no row).
       await c.env.DB.prepare(
