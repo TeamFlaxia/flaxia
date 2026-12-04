@@ -1660,7 +1660,7 @@ test('the bottom nav follows the route instead of keeping the Arcade tab', { tim
   });
 });
 
-test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { timeout: 180000 }, async () => {
+test('Flaxia Computers: Windows XP-style shell, full width, nav hidden', { timeout: 180000 }, async () => {
   await withServer(async ({ browser, origin }) => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
     const pageErrors = [];
@@ -1681,7 +1681,7 @@ test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { 
     await page.goto(`${origin}/computers`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.computers-page', { timeout: 60_000 });
 
-    // Arcade-style full width, right rail hidden, left nav moved to the right edge.
+    // Arcade-style full width, right rail + Flaxia left nav hidden on /computers.
     const layout = await page.evaluate(() => {
       const main = document.querySelector('.main-container');
       const nav = document.querySelector('.left-nav');
@@ -1691,8 +1691,7 @@ test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { 
         mainMaxWidth: main ? getComputedStyle(main).maxWidth : null,
         mainWidth: main?.getBoundingClientRect().width ?? 0,
         viewport: window.innerWidth,
-        navOrder: nav ? getComputedStyle(nav).order : null,
-        navRight: navBox?.right ?? 0,
+        navDisplay: nav ? getComputedStyle(nav).display : null,
         rightPanelHidden:
           !document.querySelector('.right-panel') ||
           getComputedStyle(document.querySelector('.right-panel')).display === 'none',
@@ -1700,12 +1699,23 @@ test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { 
     });
     assert.equal(layout.mainMaxWidth, '100%', 'full width like Arcade');
     assert.ok(layout.mainWidth >= layout.viewport - 1, 'main container stretches to the viewport');
-    assert.equal(layout.navOrder, '99', 'left nav moved to the right edge');
-    assert.ok(Math.abs(layout.navRight - layout.viewport) < 2, 'left nav sits at the right edge');
+    assert.equal(layout.navDisplay, 'none', 'Flaxia left nav hidden inside the XP desktop');
     assert.ok(layout.rightPanelHidden, 'right rail hidden');
 
-    // Windows-style shell: taskbar, Start, open-window list, tray + clock + power.
-    await page.waitForSelector('.computers-taskbar', { timeout: 10_000 });
+    // Windows XP-style oracle: XP.css title bars/window bodies/status bar,
+    // taskbar + green Start, window list, tray + clock; semantic HTML.
+    await page.waitForSelector('.computers-taskbar.xp-taskbar', { timeout: 10_000 });
+    assert.ok(await page.locator('.xp-desktop').count(), 'XP desktop');
+    assert.ok(await page.locator('.xp-start').count(), 'green Start button');
+    assert.ok(await page.locator('.window .title-bar .title-bar-text').count(), 'XP title-bar oracle');
+    assert.ok(
+      await page.locator('.window .title-bar-controls button[aria-label="Close"]').count(),
+      'XP title-bar-controls oracle (aria-label)',
+    );
+    assert.ok(await page.locator('.window .window-body').count(), 'XP window-body oracle');
+    assert.ok(await page.locator('.xp-status-bar').count(), 'XP status bar oracle');
+    const xpFont = await page.evaluate(() => getComputedStyle(document.querySelector('.computers-page')).fontFamily);
+    assert.match(xpFont, /Pixelated MS Sans Serif|Tahoma|sans-serif/, `XP.css applied: ${xpFont}`);
     assert.ok(await page.locator('.taskbar-start').count(), 'taskbar Start button');
     assert.ok(await page.locator('.computers-taskbar .taskbar-apps[data-window-count]').count(), 'open-window list');
     assert.ok(await page.locator('.computers-taskbar .taskbar-tray').count(), 'taskbar tray');
@@ -1718,7 +1728,7 @@ test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { 
     const outDir = join(fileURLToPath(new URL('.', import.meta.url)), 'test-results');
     const { mkdir, writeFile } = await import('node:fs/promises');
     await mkdir(outDir, { recursive: true });
-    await page.screenshot({ path: join(outDir, 'computers-windows.png'), fullPage: true });
+    await page.screenshot({ path: join(outDir, 'computers-xp.png'), fullPage: true });
     await writeFile(join(outDir, 'computers-layout.json'), JSON.stringify(layout, null, 2));
 
     assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join(' | ')}`);

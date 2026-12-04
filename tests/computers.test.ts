@@ -62,6 +62,38 @@ describe('Flaxia Computers config', () => {
   });
 });
 
+describe('Flaxia Computers XP shell', () => {
+  it('uses scoped XP.css and XP semantic window chrome', () => {
+    const css = read('../src/lib/computers/xp.css');
+    assert.match(css, /@scope \(\.computers-page\) \{/m);
+    assert.match(css, /xp\.css\/dist\/XP\.css|Generated from xp.css/);
+
+    const page = read('../src/lib/svelte/ComputersPage.svelte');
+    assert.match(page, /xp-desktop/);
+    assert.match(page, /class="title-bar"/);
+    assert.match(page, /class="title-bar-text"/);
+    assert.match(page, /class="title-bar-controls"/);
+    assert.match(page, /aria-label="Close"/);
+    assert.match(page, /class="window-body/);
+    assert.match(page, /class="status-bar xp-status-bar"/);
+    assert.match(page, /class="taskbar-start xp-start"/);
+  });
+
+  it('hides Flaxia rails inside the XP desktop but keeps it full width', () => {
+    const css = read('../src/styles/redesign/pages.css');
+    assert.match(css, /\.main-container:has\(\.computers-page\) \{\s*max-width: 100% !important;/);
+    assert.match(
+      css,
+      /\.main-container:has\(\.computers-page\) > \.left-nav,[\s\S]{0,120}\.right-panel \{\s*display: none;/,
+    );
+  });
+
+  it('ships xp.css as a pinned dependency', () => {
+    const pkg = JSON.parse(read('../package.json')) as { dependencies?: Record<string, string> };
+    assert.ok(pkg.dependencies?.['xp.css'], 'xp.css dependency');
+  });
+});
+
 describe('Flaxia Computers taskbar', () => {
   it('renders nothing before the desktop attaches', () => {
     assert.deepEqual(snapshotWindows(null), []);

@@ -1,9 +1,10 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import type { WindowEntry } from 'wland/client';
 import { computersImageUrl, computersWispServers } from '../../lib/computers/config.ts';
 import { ComputersRuntime, type ComputersStatus } from '../../lib/computers/runtime.ts';
 import { snapshotWindows } from '../../lib/computers/taskbar.ts';
+import '../computers/xp.css';
+import type { WindowEntry } from 'wland/client';
 import { t } from '../../lib/i18n.ts';
 import { iconHtml } from '../../lib/post/icon-html.ts';
 
@@ -20,13 +21,9 @@ let runtime: ComputersRuntime | null = null;
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let status = $state<ComputersStatus>({ phase: 'idle', message: '' });
 let logs = $state<string[]>([]);
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let windows = $state<WindowEntry[]>([]);
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let showLog = $state(false);
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let showTerminal = $state(false);
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let showStart = $state(false);
 let busy = $state(false);
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
@@ -85,6 +82,7 @@ async function run(action: () => Promise<void>): Promise<void> {
 
 async function openTerminal(): Promise<void> {
   if (!runtime) return;
+  showStart = false;
   showTerminal = true;
   await run(async () => {
     await Promise.resolve();
@@ -100,12 +98,14 @@ function openFirefox(): void {
 }
 
 function powerOff(): void {
+  showStart = false;
   void run(async () => {
     await runtime?.shutdown();
   });
 }
 
 function reset(): void {
+  showStart = false;
   if (!window.confirm(t('computers.reset_confirm'))) return;
   void run(async () => {
     await runtime?.reset();
@@ -143,350 +143,487 @@ function activate(w: WindowEntry): void {
 }
 </script>
 
-<div class="computers-page">
+<div class="computers-page xp-desktop">
   <div class="computers-stage">
     <div class="computers-desktop" bind:this={desktop}></div>
+    <!-- wland owns its container's children: keep our own UI next to it -->
+    <div class="xp-desktop-icons">
+      <button type="button" class="xp-icon" onclick={openTerminal} disabled={status.phase !== 'running'}>
+        <span>{@html icon('terminal', 32)}</span>
+        <span>{t('computers.terminal')}</span>
+      </button>
+      <button type="button" class="xp-icon" onclick={openFirefox} disabled={status.phase !== 'running'}>
+        <span>{@html icon('explore', 32)}</span>
+        <span>Firefox</span>
+      </button>
+      <button type="button" class="xp-icon" onclick={reset} disabled={busy}>
+        <span>{@html icon('trash', 32)}</span>
+        <span>{t('computers.reset')}</span>
+      </button>
+    </div>
 
-    {#if showTerminal}
-      <section class="computers-window computers-terminal-window" aria-label={t('computers.terminal')}>
-        <div class="computers-window-title">
-          <span>{t('computers.terminal')}</span>
-          <button type="button" class="computers-window-close" onclick={() => (showTerminal = false)}>
-            {@html icon('close', 12)}
-          </button>
+    {#if status.phase !== 'running'}
+      <section class="window xp-boot" role="status">
+        <div class="title-bar">
+          <div class="title-bar-text">{t('computers.title')}</div>
+          <div class="title-bar-controls">
+            <button aria-label="Minimize" disabled></button>
+            <button aria-label="Maximize" disabled></button>
+            <button aria-label="Close" disabled></button>
+          </div>
         </div>
-        <div class="computers-terminal" bind:this={terminalHost}></div>
+        <div class="window-body xp-boot-body">
+          <span class="xp-boot-icon">{@html icon(status.phase === 'error' ? 'warning' : 'monitor', 32)}</span>
+          <div>
+            <strong>{status.phase === 'unsupported' ? t('computers.unsupported_title') : t('computers.status_title')}</strong>
+            <p>{status.message || t('computers.starting')}</p>
+            {#if status.phase === 'unsupported'}
+              <p class="xp-note">{t('computers.unsupported_body')}</p>
+            {/if}
+            {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
+              <button type="button" onclick={retry} disabled={busy}>{t('computers.retry')}</button>
+            {/if}
+          </div>
+        </div>
+        <div class="status-bar xp-status-bar">
+          <p>{t('computers.title')}</p>
+        </div>
       </section>
     {/if}
 
-    {#if status.phase !== 'running'}
-      <div class="computers-overlay" class:computers-overlay--error={status.phase === 'error'}>
-        <div class="computers-overlay-card">
-          <span
-            class="computers-overlay-icon"
-            class:computers-overlay-icon--spin={status.phase === 'booting' || status.phase === 'starting' || status.phase === 'checking'}
-          >
-            {@html icon(status.phase === 'error' ? 'warning' : status.phase === 'unsupported' ? 'lock' : 'monitor', 28)}
-          </span>
-          <h2 class="computers-overlay-title">
-            {status.phase === 'unsupported' ? t('computers.unsupported_title') : t('computers.status_title')}
-          </h2>
-          <p class="computers-overlay-body">{status.message || t('computers.starting')}</p>
-          {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
-            <button type="button" class="computers-button computers-button--primary" onclick={retry} disabled={busy}>
-              {@html icon('refresh', 15)}
-              <span>{t('computers.retry')}</span>
-            </button>
-          {/if}
-          {#if status.phase === 'unsupported'}
-            <p class="computers-overlay-note">{t('computers.unsupported_body')}</p>
-          {/if}
+    {#if showTerminal}
+      <section class="window xp-window xp-terminal-window" aria-label={t('computers.terminal')}>
+        <div class="title-bar">
+          <div class="title-bar-text">{t('computers.terminal')}</div>
+          <div class="title-bar-controls">
+            <button aria-label="Minimize" onclick={() => (showTerminal = false)}></button>
+            <button aria-label="Maximize" onclick={() => (showTerminal = false)}></button>
+            <button aria-label="Close" onclick={() => (showTerminal = false)}></button>
+          </div>
         </div>
-      </div>
-    {/if}
-
-    {#if actionError}
-      <p class="computers-error" role="alert">{actionError}</p>
+        <div class="window-body xp-terminal-body">
+          <div class="computers-terminal" bind:this={terminalHost}></div>
+        </div>
+        <div class="status-bar xp-status-bar"><p>Debian 13 · kwtty</p></div>
+      </section>
     {/if}
 
     {#if showLog}
-      <section class="computers-window computers-log" aria-label={t('computers.logs')}>
-        <div class="computers-window-title">
-          <span>{t('computers.logs')}</span>
-          <button type="button" class="computers-window-close" onclick={() => (showLog = false)}>{@html icon('close', 12)}</button>
+      <section class="window xp-window xp-log-window" aria-label={t('computers.logs')}>
+        <div class="title-bar">
+          <div class="title-bar-text">{t('computers.logs')}</div>
+          <div class="title-bar-controls">
+            <button aria-label="Close" onclick={() => (showLog = false)}></button>
+          </div>
         </div>
-        {#if logs.length === 0}
-          <p class="computers-log-empty">{t('computers.no_logs')}</p>
-        {:else}
-          <ol class="computers-log-lines">
-            {#each logs as line, index (index)}
-              <li>{line}</li>
-            {/each}
-          </ol>
-        {/if}
+        <div class="window-body xp-log-body">
+          {#if logs.length === 0}
+            <p>{t('computers.no_logs')}</p>
+          {:else}
+            <ol class="computers-log-lines">
+              {#each logs as line, index (index)}
+                <li>{line}</li>
+              {/each}
+            </ol>
+          {/if}
+        </div>
+        <div class="status-bar xp-status-bar"><p>{logs.length} lines</p></div>
       </section>
+    {/if}
+
+    {#if actionError}
+      <p class="xp-error" role="alert">{actionError}</p>
     {/if}
   </div>
 
-  <!-- Windows-style taskbar -->
-  <footer class="computers-taskbar" aria-label={t('computers.taskbar')}>
-    <button type="button" class="taskbar-start" onclick={() => (showStart = !showStart)} disabled={status.phase !== 'running'}>
-      {@html icon('monitor', 16)}
-      <span>{t('computers.start')}</span>
+  <!-- Windows XP-style taskbar -->
+  <footer class="computers-taskbar xp-taskbar">
+    <button type="button" class="taskbar-start xp-start" onclick={() => (showStart = !showStart)} disabled={status.phase !== 'running'}>
+      <span class="xp-start-flag">{@html icon('monitor', 17)}</span>
+      <span>start</span>
     </button>
 
-    <div class="taskbar-apps" data-window-count={windows.length}>
+    <div class="taskbar-apps xp-task-buttons" data-window-count={windows.length}>
       {#each windows as w (w.key)}
-        <button
-          type="button"
-          class="taskbar-app"
-          class:active={w.focused && !w.minimized}
-          class:minimized={w.minimized}
-          title={w.title}
-          onclick={() => activate(w)}
-        >
+        <button type="button" class="taskbar-app xp-task-button" class:active={w.focused && !w.minimized} title={w.title} onclick={() => activate(w)}>
           <span class="taskbar-app-title">{w.title}</span>
         </button>
       {/each}
       {#if showTerminal}
-        <button type="button" class="taskbar-app active" onclick={() => (showTerminal = !showTerminal)}>
+        <button type="button" class="taskbar-app xp-task-button active" onclick={() => (showTerminal = !showTerminal)}>
           <span class="taskbar-app-title">{t('computers.terminal')}</span>
         </button>
       {/if}
     </div>
 
-    <div class="taskbar-tray">
-      <button type="button" class="taskbar-icon" onclick={() => (showLog = !showLog)} title={t('computers.logs')}>{@html icon('terminal', 14)}</button>
-      <button type="button" class="taskbar-icon" onclick={powerOff} disabled={busy || status.phase !== 'running'} title={t('computers.power_off')}>{@html icon('lock', 14)}</button>
-      <span class="taskbar-clock">{clock}</span>
+    <div class="taskbar-tray xp-tray">
+      <button type="button" class="xp-tray-button" onclick={() => (showLog = !showLog)} title={t('computers.logs')}>{@html icon('terminal', 13)}</button>
+      <button type="button" class="xp-tray-button" onclick={powerOff} disabled={busy || status.phase !== 'running'} title={t('computers.power_off')}>{@html icon('lock', 13)}</button>
+      <span class="taskbar-clock xp-clock">{clock}</span>
     </div>
 
     {#if showStart}
-      <div class="start-menu" role="menu">
-        <div class="start-menu-head">{@html icon('monitor', 18)}{t('computers.title')}</div>
-        <button type="button" class="start-menu-item" role="menuitem" onclick={openFirefox} disabled={busy || status.phase !== 'running'}>
-          {@html icon('explore', 16)}<span>Firefox</span>
-        </button>
-        <button type="button" class="start-menu-item" role="menuitem" onclick={openTerminal} disabled={status.phase !== 'running'}>
-          {@html icon('terminal', 16)}<span>{t('computers.terminal')}</span>
-        </button>
-        <div class="start-menu-sep"></div>
-        <button type="button" class="start-menu-item" role="menuitem" onclick={() => (showLog = true)}>{@html icon('terminal', 16)}<span>{t('computers.logs')}</span></button>
-        <button type="button" class="start-menu-item" role="menuitem" onclick={powerOff} disabled={busy || status.phase !== 'running'}>{@html icon('lock', 16)}<span>{t('computers.power_off')}</span></button>
-        <button type="button" class="start-menu-item danger" role="menuitem" onclick={reset} disabled={busy || status.phase === 'checking' || status.phase === 'booting' || status.phase === 'starting'}>{@html icon('trash', 16)}<span>{t('computers.reset')}</span></button>
+      <button type="button" class="start-backdrop" aria-label="Close" onclick={() => (showStart = false)}></button>
+      <div class="xp-start-menu window" role="menu">
+        <div class="xp-start-head"><span>{currentUser.username}</span></div>
+        <div class="xp-start-columns">
+          <div class="xp-start-left">
+            <button type="button" class="start-menu-item" role="menuitem" onclick={openFirefox} disabled={busy || status.phase !== 'running'}>
+              {@html icon('explore', 20)}<span>Firefox</span>
+            </button>
+            <button type="button" class="start-menu-item" role="menuitem" onclick={openTerminal} disabled={status.phase !== 'running'}>
+              {@html icon('terminal', 20)}<span>{t('computers.terminal')}</span>
+            </button>
+            <button
+              type="button"
+              class="start-menu-item"
+              role="menuitem"
+              onclick={() => {
+                showLog = true;
+                showStart = false;
+              }}
+            >{@html icon('terminal', 20)}<span>{t('computers.logs')}</span></button>
+            <div class="xp-start-sep"></div>
+            <button type="button" class="start-menu-item" role="menuitem" onclick={powerOff} disabled={busy || status.phase !== 'running'}>{@html icon('lock', 20)}<span>{t('computers.power_off')}</span></button>
+            <button
+              type="button"
+              class="start-menu-item xp-danger"
+              role="menuitem"
+              onclick={reset}
+              disabled={busy || status.phase === 'checking' || status.phase === 'booting' || status.phase === 'starting'}
+            >{@html icon('trash', 20)}<span>{t('computers.reset')}</span></button>
+          </div>
+          <div class="xp-start-right">
+            <strong>Flaxia Computers</strong>
+            <p>{t('computers.hint')}</p>
+          </div>
+        </div>
+        <div class="xp-start-footer">
+          <button type="button" onclick={powerOff} disabled={busy || status.phase !== 'running'}>{@html icon('lock', 15)} {t('computers.power_off')}</button>
+        </div>
       </div>
     {/if}
   </footer>
 </div>
 
 <style>
-  .computers-page {
+  .computers-page.xp-desktop {
     display: flex;
     flex-direction: column;
-    min-width: 0;
     height: 100vh;
     min-height: 600px;
-    background: #0b1020;
+    min-width: 0;
+    overflow: hidden;
+    color: #000;
+    font-family: "Pixelated MS Sans Serif", Tahoma, sans-serif;
   }
 
   .computers-stage {
     position: relative;
     flex: 1;
-    min-width: 0;
     min-height: 0;
+    min-width: 0;
     overflow: hidden;
-    background:
-      radial-gradient(120% 90% at 30% 0%, #1d2a4d 0%, #0b1020 60%, #070a15 100%);
   }
 
   .computers-desktop {
     position: absolute;
     inset: 0;
     overflow: hidden;
+    /* original CSS-only sky/hill, not a copyrighted wallpaper asset */
+    background:
+      radial-gradient(90% 60% at 78% 18%, #bfe3ff 0%, transparent 60%),
+      linear-gradient(180deg, #2369b3 0%, #5aa5dc 52%, #77bd5b 52.5%, #2f7434 100%);
   }
 
-  /* my own shell windows (terminal/log), styled like the app windows */
-  .computers-window {
+  .xp-desktop-icons {
+    z-index: 1;
     position: absolute;
-    z-index: 5;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 10px;
-    background: #111827;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-    color: #e5e7eb;
-  }
-
-  .computers-terminal-window {
-    top: 40px;
-    left: 32px;
-    width: min(560px, 55%);
-    height: 300px;
+    top: 12px;
+    left: 12px;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    gap: 12px;
   }
 
-  .computers-window-title {
+  .xp-icon {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 84px;
+    padding: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 11px;
+    text-shadow: 1px 1px 2px #000;
+    cursor: pointer;
+  }
+
+  .xp-icon:hover:not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.5);
+    background: rgba(20, 60, 130, 0.35);
+  }
+
+  .xp-icon > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    color: #fff;
+  }
+
+  .xp-window,
+  .xp-boot {
+    position: absolute;
+    z-index: 5;
+    background: #ece9d8;
+    padding: 3px;
+    box-shadow: 2px 3px 12px rgba(0, 0, 0, 0.35);
+  }
+
+  .xp-boot {
+    top: 50%;
+    left: 50%;
+    width: min(420px, 90%);
+    transform: translate(-50%, -50%);
+  }
+
+  .xp-boot-body {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 5px 8px 5px 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    font-size: 0.78rem;
-    color: #cbd5e1;
+    gap: 14px;
+    min-height: 96px;
   }
 
-  .computers-window-close {
-    border: 0;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    padding: 2px;
-    border-radius: 4px;
+  .xp-boot-icon {
+    display: inline-flex;
+    color: #2166b0;
   }
 
-  .computers-window-close:hover {
-    background: rgba(255, 255, 255, 0.1);
+  .xp-boot-body p {
+    margin: 6px 0 0;
+    font-size: 12px;
   }
 
-  .computers-terminal {
+  .xp-note {
+    color: #555;
+  }
+
+  .xp-terminal-window {
+    top: 36px;
+    left: 28px;
+    width: min(620px, 60%);
+    height: 320px;
+  }
+
+  .xp-log-window {
+    top: 36px;
+    right: 28px;
+    width: min(420px, 42%);
+    max-height: 280px;
+  }
+
+  .xp-terminal-body,
+  .xp-log-body {
     flex: 1;
     min-height: 0;
+    overflow: auto;
     padding: 6px;
   }
 
-  .computers-log {
-    top: 40px;
-    right: 32px;
-    width: min(420px, 45%);
-    max-height: 260px;
-    display: flex;
-    flex-direction: column;
+  .xp-terminal-body .computers-terminal {
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    background: #000;
   }
 
   .computers-log-lines {
     margin: 0;
-    padding: 8px 12px 8px 26px;
-    overflow: auto;
+    padding-left: 18px;
     font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.72rem;
-    color: #94a3b8;
+    font-size: 11px;
   }
 
-  .computers-log-lines li {
-    margin: 2px 0;
-    overflow-wrap: anywhere;
+  .xp-status-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 4px;
+    font-size: 11px;
   }
 
-  .computers-log-empty {
+  .xp-status-bar p {
     margin: 0;
-    padding: 10px 12px;
-    color: #64748b;
-    font-size: 0.78rem;
   }
 
-  /* Windows-style taskbar */
-  .computers-taskbar {
+  .xp-error {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    z-index: 10;
+    margin: 0;
+    max-width: min(520px, 90%);
+    padding: 6px 8px;
+    background: #fff0f0;
+    border: 1px solid #c00;
+    font-size: 12px;
+  }
+
+  .computers-taskbar.xp-taskbar {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 44px;
-    padding: 4px 8px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(9, 12, 24, 0.92);
-    backdrop-filter: blur(12px);
-    color: #e5e7eb;
-    font-size: 0.8rem;
+    gap: 4px;
+    height: 34px;
+    flex: 0 0 34px;
+    padding: 2px 4px;
+    background: linear-gradient(180deg, #245edb 0%, #3f8cf3 12%, #245edb 100%);
+    color: #fff;
+    font-size: 11px;
   }
 
-  .taskbar-start {
+  .taskbar-start.xp-start {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 34px;
-    padding: 0 12px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.06);
-    color: inherit;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px 0 6px;
+    border: 1px solid #1c4a9c;
+    border-radius: 0 10px 10px 0;
+    background: linear-gradient(180deg, #63b34b 0%, #3c9228 90%);
+    color: #fff;
     font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    font-style: italic;
+    text-shadow: 1px 1px 1px #15460c;
     cursor: pointer;
   }
 
-  .taskbar-start:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.12);
+  .xp-start-flag {
+    display: inline-flex;
   }
 
-  .taskbar-apps {
+  .taskbar-apps.xp-task-buttons {
     display: flex;
     flex: 1;
-    flex-wrap: nowrap;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
     min-width: 0;
     overflow: hidden;
-    justify-content: center;
   }
 
-  .taskbar-app {
+  .taskbar-app.xp-task-button {
+    display: inline-flex;
+    align-items: center;
+    min-width: 40px;
     max-width: 180px;
-    height: 34px;
-    padding: 0 12px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: transparent;
-    color: #cbd5e1;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid #173b7a;
+    background: #3d81e8;
+    color: #fff;
     font: inherit;
+    font-size: 11px;
+    text-align: left;
     cursor: pointer;
+  }
+
+  .taskbar-app.xp-task-button.active {
+    background: #1751b7;
+    border-style: inset;
+  }
+
+  .taskbar-app-title {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .taskbar-app:hover {
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  .taskbar-app.active {
-    border-color: rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
-  }
-
-  .taskbar-app.minimized {
-    opacity: 0.55;
-  }
-
-  .taskbar-tray {
+  .taskbar-tray.xp-tray {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding-left: 8px;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px;
+    border-left: 1px solid rgba(255, 255, 255, 0.35);
+    background: linear-gradient(180deg, #25a3e8 0%, #1595dc 100%);
   }
 
-  .taskbar-icon {
+  .xp-tray-button {
     border: 0;
     background: transparent;
-    color: #cbd5e1;
+    color: #fff;
     cursor: pointer;
-    padding: 4px;
-    border-radius: 6px;
+    padding: 2px;
   }
 
-  .taskbar-icon:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  .taskbar-clock {
+  .taskbar-clock.xp-clock {
+    min-width: 48px;
+    text-align: right;
     font-variant-numeric: tabular-nums;
-    color: #cbd5e1;
-    padding: 0 4px;
   }
 
-  .start-menu {
+  .start-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    border: 0;
+    background: transparent;
+    cursor: default;
+  }
+
+  .xp-start-menu {
     position: absolute;
-    bottom: calc(100% + 8px);
-    left: 8px;
-    width: 240px;
-    padding: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    background: rgba(9, 12, 24, 0.97);
-    backdrop-filter: blur(14px);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    left: 2px;
+    bottom: calc(100% + 2px);
     z-index: 30;
+    width: 380px;
+    padding: 3px;
+    background: #fff;
+    box-shadow: 2px 3px 12px rgba(0, 0, 0, 0.4);
   }
 
-  .start-menu-head {
+  .xp-start-head {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 10px 10px;
-    font-weight: 600;
+    height: 54px;
+    padding: 0 14px;
+    border-radius: 8px 8px 0 0;
+    background: linear-gradient(180deg, #2c6fcb 0%, #1a478e 100%);
     color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    text-shadow: 1px 1px 2px #000;
+  }
+
+  .xp-start-columns {
+    display: flex;
+    min-height: 180px;
+  }
+
+  .xp-start-left {
+    width: 58%;
+    padding: 8px 6px;
+    background: #fff;
+  }
+
+  .xp-start-right {
+    flex: 1;
+    padding: 12px;
+    background: linear-gradient(160deg, #d8e8ff 0%, #2058ae 100%);
+    color: #fff;
+    font-size: 11px;
+  }
+
+  .xp-start-right strong {
+    display: block;
+    margin-bottom: 8px;
   }
 
   .start-menu-item {
@@ -494,129 +631,40 @@ function activate(w: WindowEntry): void {
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 9px 10px;
+    padding: 6px 8px;
     border: 0;
-    border-radius: 8px;
     background: transparent;
-    color: #e5e7eb;
+    color: #000;
     font: inherit;
+    font-size: 12px;
     text-align: left;
     cursor: pointer;
   }
 
   .start-menu-item:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.08);
+    background: #316ac5;
+    color: #fff;
   }
 
-  .start-menu-item.danger {
-    color: #f87171;
+  .start-menu-item.xp-danger {
+    color: #b00;
   }
 
-  .start-menu-sep {
+  .xp-start-sep {
     height: 1px;
     margin: 6px 4px;
-    background: rgba(255, 255, 255, 0.08);
+    background: #b8b8b8;
   }
 
-  /* status overlay + my own window-style elements */
-  .computers-overlay {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    padding: 20px;
-    background: rgba(9, 12, 24, 0.72);
-    color: #e5e7eb;
-    backdrop-filter: blur(2px);
-    z-index: 10;
-  }
-
-  .computers-overlay--error {
-    background: rgba(40, 8, 8, 0.78);
-  }
-
-  .computers-overlay-card {
-    max-width: 560px;
-    text-align: center;
-  }
-
-  .computers-overlay-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 52px;
-    height: 52px;
-    margin-bottom: 10px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  .computers-overlay-icon--spin {
-    animation: computers-pulse 1.4s ease-in-out infinite;
-  }
-
-  .computers-overlay-title {
-    margin: 0 0 6px;
-    font-size: 1.05rem;
-  }
-
-  .computers-overlay-body {
-    margin: 0 0 14px;
-    color: #cbd5e1;
-    font-size: 0.88rem;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-  }
-
-  .computers-overlay-note {
-    margin: 14px 0 0;
-    color: #94a3b8;
-    font-size: 0.78rem;
-    line-height: 1.5;
-  }
-
-  .computers-button {
-    display: inline-flex;
-    align-items: center;
+  .xp-start-footer {
+    display: flex;
+    justify-content: flex-end;
     gap: 6px;
-    padding: 7px 10px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.06);
-    color: inherit;
-    font: inherit;
-    font-size: 0.8rem;
-    cursor: pointer;
+    padding: 6px 10px;
+    background: #1a478e;
   }
 
-  .computers-button--primary {
-    border-color: transparent;
-    background: #e5e7eb;
-    color: #0b1020;
-  }
-
-  .computers-error {
-    position: absolute;
-    left: 12px;
-    bottom: 12px;
-    z-index: 10;
-    margin: 0;
-    max-width: min(520px, 90%);
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: rgba(220, 38, 38, 0.15);
-    color: #fca5a5;
-    font-size: 0.82rem;
-    overflow-wrap: anywhere;
-  }
-
-  @keyframes computers-pulse {
-    0%,
-    100% {
-      opacity: 0.55;
-    }
-    50% {
-      opacity: 1;
-    }
+  .xp-start-footer button {
+    font-size: 11px;
   }
 </style>

@@ -9,7 +9,7 @@ Flaxia Computers gives every Flaxia account one portable Debian 13 PC. It is
 a normal Flaxia page (`/computers`, SvelteKit + ShellLayout), not an iframe:
 the desktop is unkernel's own Wayland compositor (`wland`) with apps as
 windows inside the page. **No Xfce, no X11**: the window manager, titlebars
-and app windows are wland's, and the UI is Svelte 5 (no React).
+and app windows are wland's, and the UI is **Svelte 5 + scoped XP.css (Windows XP-style, no React)**.
 
 ## Contract
 
@@ -90,10 +90,10 @@ third-party images and frames elsewhere in Flaxia.
 
 ## Screenshots (v1)
 
-![Desktop: full width, right nav, Windows-style taskbar](screenshots/computers-desktop.png)
+![Windows XP-style desktop: full width, Flaxia rails hidden, taskbar](screenshots/computers-xp-desktop.png)
 
-![Start menu](screenshots/computers-start.png)
+![Windows XP-style Start menu](screenshots/computers-xp-start.png)
 
-![Terminal: uname -a and /etc/os-release](screenshots/computers-terminal.png)
+![XP command prompt: uname -a and /etc/os-release](screenshots/computers-xp-terminal.png)
 
-![Firefox as a wland window in the taskbar](screenshots/computers-firefox.png)
+![Firefox as a wland window in the XP taskbar](screenshots/computers-xp-firefox.png)
