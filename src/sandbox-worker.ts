@@ -28,16 +28,17 @@ type Bindings = {
 const SANDBOX_CSP = [
   'sandbox allow-scripts allow-pointer-lock allow-forms allow-popups',
   "default-src 'self'",
-  // sandboxed `null` origin: 'self' never matches; allow-scripts still runs JS.
-  // Keep https/blob/data + inline audio runtime. (opaque origin is forced.)
-  "script-src 'unsafe-inline' 'unsafe-eval' data: blob: https:",
-  "style-src 'unsafe-inline' data: blob: https:",
-  'worker-src blob: https:',
-  'img-src data: blob: https:',
-  'media-src data: blob: https:',
-  'font-src data: blob: https:',
-  'connect-src data: blob: https: wss:',
-  'frame-src blob: data: https:',
+  // Sandboxed `null` origin + sandbox origin itself: 'self' covers the serving
+  // origin, `https:`/`http:` cover sandbox.flaxia.app AND http://localhost dev,
+  // blob/data cover generated assets. JS still runs; opaque origin forced.
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: http:",
+  "style-src 'self' 'unsafe-inline' data: blob: https: http:",
+  'worker-src blob: https: http:',
+  'img-src data: blob: https: http:',
+  'media-src data: blob: https: http:',
+  'font-src data: blob: https: http:',
+  'connect-src data: blob: https: http: wss: ws:',
+  'frame-src blob: data: https: http:',
   "frame-ancestors 'self' https://flaxia.app https://*.pages.dev http://localhost:5173 http://localhost:8787 http://localhost:8788",
 ].join('; ');
 
