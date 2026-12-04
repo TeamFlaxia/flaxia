@@ -75,6 +75,8 @@ const groups = {
     'ssr-boot-injection',
     // D1 migration replay safety (no dev server required).
     'migration-idempotency',
+    // Flaxia+ entitlement rules (pure unit test, no dev server required).
+    'entitlements',
   ],
   'auth-vault': [
     'auth',
