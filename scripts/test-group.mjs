@@ -225,6 +225,7 @@ const groups = {
     'wvfs-source-revision',
     'zip-structure-validation',
     'zip-validation',
+    'large-game-playback',
   ],
   activitypub: [
     'activitypub-ap-gaps',

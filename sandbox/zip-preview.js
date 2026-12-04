@@ -4,6 +4,7 @@ import {
   isParentZipPreviewMessage,
   isPreviewFullscreenRequest,
   isSandboxZipPreviewMessage,
+  MAX_SANDBOX_ZIP_PREVIEW_BYTES,
 } from './zip-preview-protocol.js';
 
 const container = document.getElementById('container');
@@ -140,8 +141,8 @@ function validateZip(zip) {
 
     const fileSize = file._data?.uncompressedSize || 0;
     totalSize += fileSize;
-    if (totalSize > 100 * 1024 * 1024) {
-      throw new Error('Extracted size too large (max 100MB)');
+    if (totalSize > MAX_SANDBOX_ZIP_PREVIEW_BYTES) {
+      throw new Error(`Extracted size too large (max ${MAX_SANDBOX_ZIP_PREVIEW_BYTES / (1024 * 1024)}MB)`);
     }
 
     if (path.toLowerCase().endsWith('.zip')) {

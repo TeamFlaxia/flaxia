@@ -1,6 +1,6 @@
 import type JSZipType from 'jszip';
 import { validateFileType } from '../../shared/file-extensions.ts';
-import { ZIP_MAX_FILE_COUNT } from '../../shared/zip-constants.ts';
+import { ZIP_MAX_FILE_COUNT, ZIP_MAX_TOTAL_SIZE } from '../../shared/zip-constants.ts';
 import { t } from './i18n.ts';
 
 export interface ZipExecutorHandle {
@@ -297,8 +297,8 @@ function validateZip(zip: JSZipType): void {
 
     const fileSize = (file as { _data?: { uncompressedSize: number } })._data?.uncompressedSize || 0;
     totalSize += fileSize;
-    if (totalSize > 100 * 1024 * 1024) {
-      throw new Error('Extracted size too large (max 100MB)');
+    if (totalSize > ZIP_MAX_TOTAL_SIZE) {
+      throw new Error(`Extracted size too large (max ${ZIP_MAX_TOTAL_SIZE / (1024 * 1024)}MB)`);
     }
 
     if (path.toLowerCase().endsWith('.zip')) {
