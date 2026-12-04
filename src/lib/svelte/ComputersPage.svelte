@@ -3,6 +3,7 @@ import { onMount } from 'svelte';
 import type { WindowEntry } from 'wland/client';
 import { computersImageUrl, computersWispServers } from '../../lib/computers/config.ts';
 import { ComputersRuntime, type ComputersStatus } from '../../lib/computers/runtime.ts';
+import { snapshotWindows } from '../../lib/computers/taskbar.ts';
 import { t } from '../../lib/i18n.ts';
 import { iconHtml } from '../../lib/post/icon-html.ts';
 
@@ -43,7 +44,7 @@ onMount(() => {
   tick();
   const timer = setInterval(tick, 1000);
   const syncWindows = () => {
-    windows = runtime?.wland?.windows() ?? [];
+    windows = snapshotWindows(runtime?.wland);
   };
   runtime = new ComputersRuntime({
     accountId: currentUser.id,
@@ -126,7 +127,7 @@ function retry(): void {
         logs = [...logs.slice(-199), line];
       },
       onWindowsChange: () => {
-        windows = runtime?.wland?.windows() ?? [];
+        windows = snapshotWindows(runtime?.wland);
       },
     });
     const previous = runtime;
@@ -214,7 +215,7 @@ function activate(w: WindowEntry): void {
       <span>{t('computers.start')}</span>
     </button>
 
-    <div class="taskbar-apps">
+    <div class="taskbar-apps" data-window-count={windows.length}>
       {#each windows as w (w.key)}
         <button
           type="button"

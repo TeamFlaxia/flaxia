@@ -15,6 +15,7 @@ import {
   computersImageUrl,
   computersWispServers,
 } from '../src/lib/computers/config.ts';
+import { snapshotWindows } from '../src/lib/computers/taskbar.ts';
 import { navItemsFor } from '../src/lib/nav-items.ts';
 import { parseRoute } from '../src/lib/router.ts';
 import { viewToBottomNavId } from '../src/lib/view-nav.ts';
@@ -58,6 +59,26 @@ describe('Flaxia Computers config', () => {
     assert.equal(COMPUTERS_MEMORY_MIB, 2048);
     assert.equal(COMPUTERS_CPUS, 4);
     assert.equal(COMPUTERS_WAYLAND_PORT, 1023);
+  });
+});
+
+describe('Flaxia Computers taskbar', () => {
+  it('renders nothing before the desktop attaches', () => {
+    assert.deepEqual(snapshotWindows(null), []);
+    assert.deepEqual(snapshotWindows(undefined), []);
+  });
+
+  it('mirrors wland.windows() on onWindowsChange', () => {
+    const win = { key: 'c1s1', title: 'Welcome to Firefox', appId: 'firefox-esr', focused: true, minimized: false };
+    const calls = { n: 0 };
+    const wland = {
+      windows: () => {
+        calls.n += 1;
+        return [win];
+      },
+    };
+    assert.deepEqual(snapshotWindows(wland), [win]);
+    assert.equal(calls.n, 1);
   });
 });
 

@@ -362,8 +362,15 @@ function createStaticServer() {
       });
       response.end(body);
     } catch {
-      response.writeHead(404);
-      response.end('not found');
+      // Unknown or unfulfillable paths fall back to the SPA entry.
+      try {
+        const body = await readFile(join(distDir, 'index.html'));
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        response.end(body);
+      } catch {
+        response.writeHead(404);
+        response.end('not found');
+      }
     }
   });
 }
@@ -1648,6 +1655,71 @@ test('the bottom nav follows the route instead of keeping the Arcade tab', { tim
 
     await navigateTo('/explore');
     assert.deepEqual(await activeTabs(), ['explore']);
+
+    assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join(' | ')}`);
+  });
+});
+
+test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { timeout: 180000 }, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(String(error)));
+    await page.route('**/api/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/me') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ user: { id: 'u1', username: 'mikan', display_name: 'Mikan', language: 'en' } }),
+        });
+      }
+      if (path === '/api/auth/recovery/status') return route.fulfill({ status: 404, body: '{}' });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto(`${origin}/computers`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.computers-page', { timeout: 60_000 });
+
+    // Arcade-style full width, right rail hidden, left nav moved to the right edge.
+    const layout = await page.evaluate(() => {
+      const main = document.querySelector('.main-container');
+      const nav = document.querySelector('.left-nav');
+      const content = document.querySelector('.main-content');
+      const navBox = nav?.getBoundingClientRect();
+      return {
+        mainMaxWidth: main ? getComputedStyle(main).maxWidth : null,
+        mainWidth: main?.getBoundingClientRect().width ?? 0,
+        viewport: window.innerWidth,
+        navOrder: nav ? getComputedStyle(nav).order : null,
+        navRight: navBox?.right ?? 0,
+        rightPanelHidden:
+          !document.querySelector('.right-panel') ||
+          getComputedStyle(document.querySelector('.right-panel')).display === 'none',
+      };
+    });
+    assert.equal(layout.mainMaxWidth, '100%', 'full width like Arcade');
+    assert.ok(layout.mainWidth >= layout.viewport - 1, 'main container stretches to the viewport');
+    assert.equal(layout.navOrder, '99', 'left nav moved to the right edge');
+    assert.ok(Math.abs(layout.navRight - layout.viewport) < 2, 'left nav sits at the right edge');
+    assert.ok(layout.rightPanelHidden, 'right rail hidden');
+
+    // Windows-style shell: taskbar, Start, open-window list, tray + clock + power.
+    await page.waitForSelector('.computers-taskbar', { timeout: 10_000 });
+    assert.ok(await page.locator('.taskbar-start').count(), 'taskbar Start button');
+    assert.ok(await page.locator('.computers-taskbar .taskbar-apps[data-window-count]').count(), 'open-window list');
+    assert.ok(await page.locator('.computers-taskbar .taskbar-tray').count(), 'taskbar tray');
+    assert.ok((await page.locator('.computers-taskbar .taskbar-clock').textContent())?.length, 'taskbar clock');
+    assert.ok(await page.locator('.computers-stage').count(), 'PC-style stage');
+    // No iframe, no React-only marker: it's a normal page.
+    assert.equal(await page.locator('.computers-page iframe').count(), 0, 'not an iframe');
+
+    // Rendered screenshot artifact.
+    const outDir = join(fileURLToPath(new URL('.', import.meta.url)), 'test-results');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    await mkdir(outDir, { recursive: true });
+    await page.screenshot({ path: join(outDir, 'computers-windows.png'), fullPage: true });
+    await writeFile(join(outDir, 'computers-layout.json'), JSON.stringify(layout, null, 2));
 
     assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join(' | ')}`);
   });
