@@ -500,13 +500,13 @@ app.post('/api/test/seed-srp-v1-user', requireTestEnvironment, async (c) => {
   return c.json({ id }, 201);
 });
 
-// POST /api/test/user-role - set a test account's role (reviewer semantics).
+// POST /api/test/user-role - set a test account's role (reviewer|admin semantics).
 // Gated like /api/test/reset: only reachable from the test dev server. Roles
 // are DB-controlled in production; registration must never grant one.
 app.post('/api/test/user-role', requireTestEnvironment, async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { username?: string; role?: string };
-  if (!body.username || (body.role !== 'reviewer' && body.role !== 'user')) {
-    return c.json({ error: 'username and role (reviewer|user) are required' }, 400);
+  if (!body.username || (body.role !== 'reviewer' && body.role !== 'user' && body.role !== 'admin')) {
+    return c.json({ error: 'username and role (reviewer|user|admin) are required' }, 400);
   }
 
   const db = c.env.DB;
