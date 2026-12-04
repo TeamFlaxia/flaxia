@@ -43,5 +43,11 @@ kwtty + persistence) — my shell is only a thinner Svelte chrome.
    suspend/resume, appwindows stacking effects. These need separate work.
 5. **Left nav**: my Flaxia `.left-nav` on the left + full width — matching my
    requirement, but **not** unknown-web's borderless full-screen `#app`.
-6. **No pixel/screenshot diff** against a live `unknown.dev` instance is
-   committed; oracle checks are structural + token + behavior, not pixels.
+6. **Pixel diff is measured, not green.** `tests/computers-pixel-oracle.browser.mjs`
+   pixel-compares my `/computers` against a real `unknown-web` reference
+   screenshot (`tests/fixtures/unknown-web.reference.png`, captured from the
+   locally-built reference app; **note `www.unknown.dev` publicly is NOT the
+   unknown-web app**). Structural oracle checks pass; **measured pixel
+   diff ratio ≈ 0.97 (not ≤ 0.02)** — my Svelte chrome vs `unknown-web`'s
+   own output. `unknown.dev`/`www.unknown.dev` publicly is a different site;
+   the oracle reference is the pinned local `unknown-web` build.
