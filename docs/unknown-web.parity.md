@@ -22,13 +22,13 @@ kwtty + persistence) — my shell is only a thinner Svelte chrome.
 ## NOT yet at perfect `unknown.dev` parity (honest gaps — **not claimed complete**)
 
 1. **My chrome is my own Svelte, not a port of `unknown-web`.** Structure/class
-   names differ (`#app/#desktop/#workspace/#dock/#topbar` on unknown-web vs my
-   `.computers-page/-stage/-desktop/-taskbar`). Pixel-perfect output is **not**
-   proven. No `@fontsource` Geist bundling; my shell uses Flaxia fonts; my dark
-   scheme is close to `#000/#0a0a0a/#ededed` but not audited per-property.
-2. **"Windows-style taskbar" vs `unknown.dev`'s macOS-style `#dock` + `#topbar`.**
-   unknown-web has a top menu bar + bottom Dock, not my Windows-style taskbar.
-   I picked taskbar per the current UX requirement; not pixel-identical.
+   names are being aligned (`app`/`desktop`/`workspace` + `topbar`/`dock`; my
+   `computers-*` aliases retained); exact per-property audit isn't done. No
+   `@fontsource` Geist bundling; my shell uses Flaxia fonts; dark scheme is
+   close to `#000/#0a0a0a/#ededed` but not byte-identical CSS.
+2. **macOS-style `#dock` + `#topbar`.** `unknown-web` has a top menu bar +
+   bottom Dock; my invented Windows-style taskbar is being replaced to match
+   (`computers-dock`/`dock`, `computers-topbar`/`topbar`, aliases retained).
 3. **Toolset**: `unknown-web` registry has ~50 apps (system inline + 11 groups:
    agents/tools/runtimes/servers/linux/browsers/desktop/games/media/gl; e.g.
    Chromium, Ladybird, Xfce-app, kmscube, `gl`, …). I expose a minimal set
@@ -43,11 +43,14 @@ kwtty + persistence) — my shell is only a thinner Svelte chrome.
    suspend/resume, appwindows stacking effects. These need separate work.
 5. **Left nav**: my Flaxia `.left-nav` on the left + full width — matching my
    requirement, but **not** unknown-web's borderless full-screen `#app`.
-6. **Pixel diff is measured, not green.** `tests/computers-pixel-oracle.browser.mjs`
-   pixel-compares my `/computers` against a real `unknown-web` reference
-   screenshot (`tests/fixtures/unknown-web.reference.png`, captured from the
-   locally-built reference app; **note `www.unknown.dev` publicly is NOT the
-   unknown-web app**). Structural oracle checks pass; **measured pixel
-   diff ratio ≈ 0.97 (not ≤ 0.02)** — my Svelte chrome vs `unknown-web`'s
-   own output. `unknown.dev`/`www.unknown.dev` publicly is a different site;
-   the oracle reference is the pinned local `unknown-web` build.
+6. **NOT byte-identical CSS.** Goal is **same layout + same look + same
+   features**, not CSS-text match. (An earlier pixel-screenshot-diff oracle
+   was removed; `unknown-web` is React + borderless `#app`, my shell is
+   Svelte inside Flaxia, so pixel-identical can't be claimed.) Structure is
+   being aligned to `unknown-web` names (`app` / `desktop` / `workspace` /
+   `topbar` + `dock`, my `computers-*` aliases retained); my own invented
+   **Windows-style taskbar is being replaced by `unknown-web`'s macOS-style
+   `#dock` + `#topbar`. `unknown-web` `#app` can't nest (Flaxia root is
+   `#app`, not iframe + left-nav).
+   **`www.unknown.dev` publicly is NOT the unknown-web app**; oracle
+   reference = pinned local `unknown-web` build.

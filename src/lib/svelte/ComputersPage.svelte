@@ -146,9 +146,14 @@ function activate(w: WindowEntry): void {
 }
 </script>
 
-<div class="computers-page">
-  <div class="computers-stage">
-    <div class="computers-desktop" bind:this={desktop}></div>
+<div class="computers-page app">
+  <header class="computers-topbar topbar" aria-label="menu bar">
+    <span class="computers-topbar-name">{t('computers.title')}</span>
+    <span class="computers-topbar-status">{status.message || t('computers.starting')}</span>
+  </header>
+
+  <div class="computers-stage computers-workspace workspace">
+    <div class="computers-desktop desktop" bind:this={desktop}></div>
 
     {#if showTerminal}
       <section class="computers-window computers-terminal-window" aria-label={t('computers.terminal')}>
@@ -212,7 +217,7 @@ function activate(w: WindowEntry): void {
   </div>
 
   <!-- Windows-style taskbar -->
-  <footer class="computers-taskbar" aria-label={t('computers.taskbar')}>
+  <footer class="computers-dock dock computers-taskbar" aria-label="Dock">
     <button type="button" class="taskbar-start" onclick={() => (showStart = !showStart)} disabled={status.phase !== 'running'}>
       {@html icon('monitor', 16)}
       <span>{t('computers.start')}</span>
@@ -273,7 +278,7 @@ function activate(w: WindowEntry): void {
     min-width: 0;
     height: 100vh;
     min-height: 600px;
-    background: #0b1020;
+    background: #000;
   }
 
   .computers-stage {
@@ -282,8 +287,7 @@ function activate(w: WindowEntry): void {
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background:
-      radial-gradient(120% 90% at 30% 0%, #1d2a4d 0%, #0b1020 60%, #070a15 100%);
+    background: #0a0a0a;
   }
 
   .computers-desktop {
@@ -373,8 +377,9 @@ function activate(w: WindowEntry): void {
     font-size: 0.78rem;
   }
 
-  /* Windows-style taskbar */
-  .computers-taskbar {
+  /* macOS-style dock + topbar; keep .computers-taskbar as alias */
+  .computers-taskbar,
+  .computers-dock {
     position: relative;
     display: flex;
     align-items: center;
@@ -532,6 +537,31 @@ function activate(w: WindowEntry): void {
     height: 1px;
     margin: 6px 4px;
     background: rgba(255, 255, 255, 0.08);
+  }
+
+  /* unknown-web-style top bar + macOS-style dock */
+  .computers-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+    color: #ededed;
+    background: rgba(8, 8, 8, 0.92);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .computers-topbar-name {
+    font-weight: 600;
+  }
+
+  .computers-topbar-status {
+    color: #a1a1a1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* status overlay + my own window-style elements */
