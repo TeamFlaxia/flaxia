@@ -2960,9 +2960,9 @@
 }
 
 #app .main-container:has(.computers-page) .left-nav {
-  order: 99;
-  border-right: none;
-  border-left: 1px solid var(--border);
+  order: 0;
+  border-left: none;
+  border-right: 1px solid var(--border);
 }
 
 /* Arcade is an immersive game view: hide the right rail and let the game

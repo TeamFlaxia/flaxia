@@ -1660,7 +1660,7 @@ test('the bottom nav follows the route instead of keeping the Arcade tab', { tim
   });
 });
 
-test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { timeout: 180000 }, async () => {
+test('Flaxia Computers: Windows-style shell, full width, nav left, taskbar', { timeout: 180000 }, async () => {
   await withServer(async ({ browser, origin }) => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
     const pageErrors = [];
@@ -1681,7 +1681,7 @@ test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { 
     await page.goto(`${origin}/computers`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.computers-page', { timeout: 60_000 });
 
-    // Arcade-style full width, right rail hidden, left nav moved to the right edge.
+    // Arcade-style full width, right rail hidden, left nav on the left edge.
     const layout = await page.evaluate(() => {
       const main = document.querySelector('.main-container');
       const nav = document.querySelector('.left-nav');
@@ -1692,7 +1692,7 @@ test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { 
         mainWidth: main?.getBoundingClientRect().width ?? 0,
         viewport: window.innerWidth,
         navOrder: nav ? getComputedStyle(nav).order : null,
-        navRight: navBox?.right ?? 0,
+        navLeft: navBox?.left ?? 0,
         rightPanelHidden:
           !document.querySelector('.right-panel') ||
           getComputedStyle(document.querySelector('.right-panel')).display === 'none',
@@ -1700,8 +1700,8 @@ test('Flaxia Computers: Windows-style shell, full width, nav right, taskbar', { 
     });
     assert.equal(layout.mainMaxWidth, '100%', 'full width like Arcade');
     assert.ok(layout.mainWidth >= layout.viewport - 1, 'main container stretches to the viewport');
-    assert.equal(layout.navOrder, '99', 'left nav moved to the right edge');
-    assert.ok(Math.abs(layout.navRight - layout.viewport) < 2, 'left nav sits at the right edge');
+    assert.ok(['0', '0'].includes(layout.navOrder) || layout.navOrder === '0', 'left nav not reordered');
+    assert.ok(Math.abs(layout.navLeft) < 2, 'left nav sits at the left edge');
     assert.ok(layout.rightPanelHidden, 'right rail hidden');
 
     // Windows-style shell: taskbar, Start, open-window list, tray + clock + power.

@@ -85,6 +85,7 @@ async function run(action: () => Promise<void>): Promise<void> {
 
 async function openTerminal(): Promise<void> {
   if (!runtime) return;
+  showStart = false;
   showTerminal = true;
   await run(async () => {
     await Promise.resolve();
@@ -100,12 +101,14 @@ function openFirefox(): void {
 }
 
 function powerOff(): void {
+  showStart = false;
   void run(async () => {
     await runtime?.shutdown();
   });
 }
 
 function reset(): void {
+  showStart = false;
   if (!window.confirm(t('computers.reset_confirm'))) return;
   void run(async () => {
     await runtime?.reset();
@@ -242,6 +245,7 @@ function activate(w: WindowEntry): void {
     </div>
 
     {#if showStart}
+      <button type="button" class="start-backdrop" aria-label="Close" onclick={() => (showStart = false)}></button>
       <div class="start-menu" role="menu">
         <div class="start-menu-head">{@html icon('monitor', 18)}{t('computers.title')}</div>
         <button type="button" class="start-menu-item" role="menuitem" onclick={openFirefox} disabled={busy || status.phase !== 'running'}>
@@ -251,7 +255,10 @@ function activate(w: WindowEntry): void {
           {@html icon('terminal', 16)}<span>{t('computers.terminal')}</span>
         </button>
         <div class="start-menu-sep"></div>
-        <button type="button" class="start-menu-item" role="menuitem" onclick={() => (showLog = true)}>{@html icon('terminal', 16)}<span>{t('computers.logs')}</span></button>
+        <button type="button" class="start-menu-item" role="menuitem" onclick={() => {
+          showLog = true;
+          showStart = false;
+        }}>{@html icon('terminal', 16)}<span>{t('computers.logs')}</span></button>
         <button type="button" class="start-menu-item" role="menuitem" onclick={powerOff} disabled={busy || status.phase !== 'running'}>{@html icon('lock', 16)}<span>{t('computers.power_off')}</span></button>
         <button type="button" class="start-menu-item danger" role="menuitem" onclick={reset} disabled={busy || status.phase === 'checking' || status.phase === 'booting' || status.phase === 'starting'}>{@html icon('trash', 16)}<span>{t('computers.reset')}</span></button>
       </div>
@@ -464,6 +471,15 @@ function activate(w: WindowEntry): void {
     font-variant-numeric: tabular-nums;
     color: #cbd5e1;
     padding: 0 4px;
+  }
+
+  .start-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    border: 0;
+    background: transparent;
+    cursor: default;
   }
 
   .start-menu {
