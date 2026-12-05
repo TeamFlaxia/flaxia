@@ -22,6 +22,7 @@ import {
 } from '../profile/modals.ts';
 import { signalSsrHandover } from '../ssr-handover.ts';
 import { mountPostCard } from '../timeline/cards.ts';
+import AnalyticsPanel from './AnalyticsPanel.svelte';
 
 interface CurrentUser {
   username: string;
@@ -405,6 +406,10 @@ onDestroy(() => {
         <div class="profile-stat profile-stat--link profile-stat--quiet" onclick={() => openBlockedUsers(() => { blockedCount = Math.max(0, blockedCount - 1); })} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter') openBlockedUsers(() => {}); }}><span class="stat-number">{formatCount(blockedCount)}</span> {t('profile.blocked_label')}</div>
       {/if}
     </div>
+
+    {#if own}
+      <AnalyticsPanel variant="profile" />
+    {/if}
 
     {#if !own}
       <hr />
