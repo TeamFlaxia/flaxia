@@ -64,7 +64,7 @@ const PIXEL_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 const INDEX_HTML = `<!doctype html><html><head><meta charset="utf-8">
-<link rel="stylesheet" href="style.css"><script src="main.js" defer></script></head>
+<link rel="stylesheet" href="style.css?v=22"><script src="main.js?v=181" defer></script></head>
 <body><canvas id="c" width="8" height="8"></canvas><div id="status" class="wvfs-marker">idle</div>
 <img id="px" src="assets/pixel.png" alt="" width="1" height="1"></body></html>`;
 
@@ -106,7 +106,7 @@ window.__flaxiaStorage = null;
 const STYLE_CSS = `html,body{margin:0;background:#111}
 .wvfs-marker{color:#0f0}
 body{background-color:#111}
-#c{background-image:url("assets/pixel.png")}`;
+#c{background-image:url("assets/pixel.png?v=7")}`;
 
 function syntheticBigGame() {
   // own, non-copyrighted padding in its own file; no single file >100MB; no
@@ -257,6 +257,22 @@ test(`arcade WVFS real sandbox-worker (${BROWSER}): synthetic >25MB own game on 
     const res = await fetch(`${wvfsBase}/index.html?runtime=2`);
     assert.equal(res.status, 200, 'index.html 200');
     assert.match(res.headers.get('Content-Type') ?? '', /text\/html/i, 'index.html text/html');
+  }
+
+  // Regression: `?v=` is asset cache-busting on sub-resources (style.css?v=22,
+  // js?v=181), NOT a game version. It must serve the current file (200, right
+  // MIME) instead of a text/plain 404 that `nosniff` blocks.
+  for (const [assetPath, expected] of [
+    ['style.css', /text\/css/i],
+    ['main.js', /(text|application)\/(javascript|ecmascript)/i],
+  ]) {
+    for (const bust of ['?v=22', '?v=181']) {
+      const res = await fetch(`${wvfsBase}/${assetPath}${bust}`);
+      assert.equal(res.status, 200, `${assetPath}${bust} must be 200 (got ${res.status})`);
+      const contentType = res.headers.get('Content-Type') ?? '';
+      assert.doesNotMatch(contentType, /text\/plain/i, `${assetPath}${bust} must not be text/plain`);
+      assert.match(contentType, expected, `${assetPath}${bust} Content-Type=${contentType}`);
+    }
   }
 
   // ── real browser, sandboxed iframe (allow-scripts, NO allow-same-origin) ───

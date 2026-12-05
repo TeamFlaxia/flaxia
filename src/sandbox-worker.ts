@@ -154,6 +154,18 @@ app.get('/zip-preview.html', (c) => serveZipPreviewAsset(c, '/zip-preview.html')
 app.get('/zip-preview.js', (c) => serveZipPreviewAsset(c, '/zip-preview.js'));
 app.get('/zip-preview-protocol.js', (c) => serveZipPreviewAsset(c, '/zip-preview-protocol.js'));
 
+/**
+ * Only the entry HTML document carries the `?v=<versionId>` selector
+ * (`createWvfsGameUrl`). Sub-resources commonly append their own cache-busting
+ * `?v=22`/`?v=181` (a very common game build pattern); treating those as a
+ * game-version id makes WVFS look up a non-existent version, return a
+ * `text/plain` 404, and `nosniff` then blocks css/js. Keep version selection
+ * to the HTML entry only; ignore `?v` for every other file.
+ */
+function isWvfsHtmlEntry(filePath: string): boolean {
+  return filePath === '' || filePath === 'index.html' || /\.html?$/i.test(filePath);
+}
+
 async function serveWvfsFile(
   c: Context<{ Bindings: Bindings }>,
   postId: string,
@@ -161,10 +173,11 @@ async function serveWvfsFile(
   requestedVersion?: string,
 ): Promise<Response> {
   try {
-    let versionId = requestedVersion;
+    const versionParam = requestedVersion && isWvfsHtmlEntry(filePath) ? requestedVersion : undefined;
+    let versionId = versionParam;
     // A post whose canonical payload is a versioned archive must never fall
     // back to the initial upload: doing so makes Thread/Arcade show v1 forever.
-    let versionedPost = Boolean(requestedVersion);
+    let versionedPost = Boolean(versionParam);
 
     if (!c.env.BUCKET) {
       return c.json({ error: 'Storage not available' }, 500);
