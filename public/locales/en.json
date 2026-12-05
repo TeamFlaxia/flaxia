@@ -1090,6 +1090,7 @@
   "badge.flaxia_plus": "Flaxia+ subscriber",
   "settings.vault_revoke_failed": "Password not changed — the device could not be revoked. Please try again.",
   "auth.sign_in_to_reload": "Sign in to reload",
+  "post_actions.fresh": "Like",
   "post_actions.reload": "Reload",
   "post_actions.more_actions": "More actions",
   "post_actions.quote": "Quote",
