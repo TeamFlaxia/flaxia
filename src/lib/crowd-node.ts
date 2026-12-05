@@ -20,9 +20,6 @@ export const CROWD_SITE_CAPABILITIES = [
   'cc-extract',
   'embed-gemma',
   'theia-inference',
-  // Local gradient computation for the dwell-time recommender. The node
-  // uploads only a small delta; raw events never leave the browser.
-  'federated-update',
 ];
 
 export type CrowdConsentState = 'unset' | 'granted' | 'denied';
