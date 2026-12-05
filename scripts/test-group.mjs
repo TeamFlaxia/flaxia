@@ -79,6 +79,8 @@ const groups = {
     'arcade-wvfs-flawless',
     // Flaxia+ entitlement rules (pure unit test, no dev server required).
     'entitlements',
+    // Federated prior reflection (pure unit test, no dev server required).
+    'federated',
   ],
   'auth-vault': [
     'auth',
@@ -124,6 +126,7 @@ const groups = {
     'ai-tags-e2e',
     'duplicate-posts',
     'foryou-language-affinity',
+    'engagement-analytics',
     'iframe-reload',
     'link-preview',
     'link-preview-integration',
