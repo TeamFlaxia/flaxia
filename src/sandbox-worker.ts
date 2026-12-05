@@ -154,6 +154,8 @@ app.get('/zip-preview.html', (c) => serveZipPreviewAsset(c, '/zip-preview.html')
 app.get('/zip-preview.js', (c) => serveZipPreviewAsset(c, '/zip-preview.js'));
 app.get('/zip-preview-protocol.js', (c) => serveZipPreviewAsset(c, '/zip-preview-protocol.js'));
 
+// Only the HTML entry carries `?version=<id>`; sub-resources use `?v=` as an
+// asset cache-buster (e.g. style.css?v=22), never a game version.
 async function serveWvfsFile(
   c: Context<{ Bindings: Bindings }>,
   postId: string,
@@ -161,10 +163,12 @@ async function serveWvfsFile(
   requestedVersion?: string,
 ): Promise<Response> {
   try {
-    let versionId = requestedVersion;
+    const isHtmlEntry = filePath === '' || filePath === 'index.html' || /\.html?$/i.test(filePath);
+    const versionParam = requestedVersion && isHtmlEntry ? requestedVersion : undefined;
+    let versionId = versionParam;
     // A post whose canonical payload is a versioned archive must never fall
     // back to the initial upload: doing so makes Thread/Arcade show v1 forever.
-    let versionedPost = Boolean(requestedVersion);
+    let versionedPost = Boolean(versionParam);
 
     if (!c.env.BUCKET) {
       return c.json({ error: 'Storage not available' }, 500);
@@ -360,7 +364,7 @@ app.get('/api/wvfs-zip/:postId/*', (c) => {
   const postId = c.req.param('postId');
   const basePath = `/api/wvfs-zip/${postId}`;
   const filePath = c.req.path.replace(basePath, '').replace(/^\//, '') || 'index.html';
-  return serveWvfsFile(c, postId, filePath, c.req.query('v'));
+  return serveWvfsFile(c, postId, filePath, c.req.query('version'));
 });
 
 app.get('/', (c) => c.json({ status: 'ok', worker: 'flaxia-sandbox' }, 200));
@@ -475,7 +479,7 @@ app.notFound(async (c) => {
     const postId = wvfsMatch[1];
     const versionId = (() => {
       try {
-        return new URL(referer).searchParams.get('v') ?? undefined;
+        return new URL(referer).searchParams.get('version') ?? undefined;
       } catch {
         return undefined;
       }

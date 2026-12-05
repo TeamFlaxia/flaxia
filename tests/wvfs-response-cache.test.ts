@@ -204,7 +204,7 @@ test('only explicitly pinned asset URLs receive immutable browser caching', asyn
   await latest.text();
   await f.flush();
   const pinned = await cacheWvfsResponse(
-    new Request('https://sandbox.example/game.js?v=v1'),
+    new Request('https://sandbox.example/game.js?version=v1'),
     identity,
     load,
     f.waitUntil,

@@ -13,7 +13,7 @@ const MAX_BYTES = PLUS_UPLOAD_MAX_BYTES;
 export async function servePublicLoader<E extends { Bindings: Bindings }>(c: Context<E>): Promise<Response> {
   c.header('Cache-Control', 'no-store');
   const postId = c.req.param('postId');
-  const requestedVersion = c.req.query('v');
+  const requestedVersion = c.req.query('version');
   if (!postId || !ID.test(postId) || (requestedVersion !== undefined && !ID.test(requestedVersion))) {
     return c.text('Not found', 404);
   }
@@ -71,7 +71,7 @@ export async function servePublicLoader<E extends { Bindings: Bindings }>(c: Con
     }
     const archiveUrl = new URL(`/api/game-loader/${postId}/archive`, url);
     archiveUrl.searchParams.set('revision', revision);
-    if (version) archiveUrl.searchParams.set('v', version);
+    if (version) archiveUrl.searchParams.set('version', version);
     return c.json({
       postId,
       revision,
