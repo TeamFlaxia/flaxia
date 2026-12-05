@@ -20,9 +20,10 @@ export const CROWD_SITE_CAPABILITIES = [
   'cc-extract',
   'embed-gemma',
   'theia-inference',
+  // Local gradient computation for the dwell-time recommender. The node
+  // uploads only a small delta; raw events never leave the browser.
+  'federated-update',
 ];
-
-export const CROWD_NODE_MAX_CPU_LOAD = 0.15;
 
 export type CrowdConsentState = 'unset' | 'granted' | 'denied';
 
@@ -104,7 +105,6 @@ export interface CrowdNodeConfig {
   fileSourceOrigins?: string[];
   /** Exact origins allowed to serve signed Common Crawl byte ranges. */
   ccRangeOrigins?: string[];
-  maxCpuLoad?: number;
 }
 
 /**
@@ -266,7 +266,6 @@ function buildNodeConfig(onConsentRequired?: (controls: CrowdConsentControls) =>
       typeof window !== 'undefined' ? [isTauriNativePlatform() ? API_ORIGIN : window.location.origin] : [],
     ccRangeOrigins:
       typeof window !== 'undefined' ? [isTauriNativePlatform() ? API_ORIGIN : window.location.origin] : [],
-    maxCpuLoad: CROWD_NODE_MAX_CPU_LOAD,
   };
 }
 
