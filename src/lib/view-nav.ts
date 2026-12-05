@@ -33,6 +33,7 @@ export function viewToBottomNavId(view: string): string {
     case 'docs':
     case 'legal':
     case 'download':
+    case 'computers':
     case 'login':
     case 'register':
     default:

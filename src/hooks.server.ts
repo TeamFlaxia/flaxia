@@ -295,6 +295,20 @@ export const handle: Handle = async ({ event, resolve }) => {
     });
   }
 
+  // unkernel needs cross-origin isolation for JSPI/SharedArrayBuffer; keep it
+  // scoped to Computers instead of making COEP site-wide.
+  if (event.url.pathname === '/computers' || event.url.pathname.startsWith('/computers/')) {
+    const headers = new Headers(pageResponse.headers);
+    headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+    headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    pageResponse = new Response(pageResponse.body, {
+      status: pageResponse.status,
+      statusText: pageResponse.statusText,
+      headers,
+    });
+  }
+
   let setCookie: string | undefined;
   if (shouldPersistLocale) {
     // cookies.set() is illegal after resolve() (it breaks the native SPA's

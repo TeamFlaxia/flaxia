@@ -138,3 +138,4 @@ public/docs/index.json
 
 # Vendored @flaxia/mail-contract tarball (interim until npm publish)
 !vendor/*.tgz
+test-results/
