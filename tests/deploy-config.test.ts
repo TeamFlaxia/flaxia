@@ -157,7 +157,9 @@ test('bundles stay within budget (initial entry + total JS)', async (t) => {
   assert.ok(entry <= 200 * 1024, `initial entry grew past budget: ${entry} bytes`);
   // The budget counts lazy chunks too. MapLibre (engine + worker) is only
   // fetched when /maps opens, but it is still part of the shipped client JS.
-  assert.ok(total <= 4 * 1024 * 1024, `total client JS grew past budget: ${total} bytes`);
+  // Flaxia Computers adds the unkernel/wland/@wterm client runtime on the
+  // /computers route: it is lazy-loaded, yet still ships in the client JS.
+  assert.ok(total <= 5 * 1024 * 1024, `total client JS grew past budget: ${total} bytes`);
 });
 
 test('every env binding used in code exists in wrangler.toml (prod parity)', async () => {
