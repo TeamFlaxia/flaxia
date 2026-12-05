@@ -145,6 +145,7 @@ const groups = {
     'recommendation-visibility',
     'recommendation-action-signals',
     'recommendation-ranking-adjustments',
+    'recommendation-dwell',
     'reply-visibility',
     'visibility-quote-media',
     'visibility-read-paths',
