@@ -1,3 +1,4 @@
+import { type CrowdWebhookEvent, extractCallbackOutput } from '@flaxia/sdk';
 import { type BanditPrior, parseBanditConfig } from './linucb.ts';
 
 /**
@@ -54,4 +55,10 @@ export async function applyFederatedAggregate(
 
   await env.CACHE.put('arcade:bandit:prior', JSON.stringify(prior));
   return true;
+}
+
+/** Apply a `?type=federated-update` callback when it carries an aggregate. */
+export async function handleFederatedWebhook(event: CrowdWebhookEvent, env: { CACHE?: KVNamespace }): Promise<void> {
+  const output = extractCallbackOutput(event);
+  if (isFederatedAggregateOutput(output)) await applyFederatedAggregate(env, output);
 }
