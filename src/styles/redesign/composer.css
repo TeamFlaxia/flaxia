@@ -990,3 +990,68 @@
   margin-left: auto;
   color: var(--accent, var(--text-primary));
 }
+
+/* ============================================================
+   9. Dwell polish — make the act of writing feel continuous
+   ============================================================ */
+
+/* A slightly taller, calmer canvas invites longer posts and keeps the
+   submit target stable while the autosize textarea grows. */
+.post-composer .composer-textarea {
+  min-height: 3.25rem;
+  letter-spacing: -0.006em;
+}
+
+.post-composer:focus-within .composer-textarea {
+  min-height: 4.5rem;
+}
+
+/* The ready-to-post state is the reward: one clear primary plate. */
+.post-composer .composer-submit:not(:disabled):not([aria-disabled="true"]) {
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.08);
+}
+
+.post-composer .composer-submit:not(:disabled):not([aria-disabled="true"]):focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--bg-primary),
+    0 0 0 4px var(--ring);
+}
+
+/* Dragging a file is a deliberate, high-intent moment: show a full-card
+   target instead of a thin dashed strip. */
+.post-composer--dragover {
+  border-color: var(--primary);
+  background: var(--accent-soft);
+}
+
+.post-composer--dragover .composer-file-dropzone {
+  min-height: 5.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-style: solid;
+  border-color: var(--primary);
+  background: var(--bg-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Meter: quiet until the writer approaches the limit, then a warm cue. */
+.composer-meter[data-state="warn"] .composer-char-count {
+  color: var(--warning, var(--text-secondary));
+}
+
+.composer-meter[data-state="max"] .composer-char-count {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .post-composer .composer-textarea {
+    min-height: 3rem;
+  }
+  .post-composer:focus-within .composer-textarea {
+    min-height: 3.75rem;
+  }
+}

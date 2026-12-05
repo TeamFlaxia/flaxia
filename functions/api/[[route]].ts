@@ -9,6 +9,7 @@ import adsRouter from './routes/ads';
 import authRouter from './routes/auth';
 import bugReportsRouter from './routes/bug-reports';
 import topicRouter from './routes/current-topic';
+import engagementRouter from './routes/engagement.ts';
 import federatedActionsRouter from './routes/federated-actions.ts';
 import gamesRouter from './routes/games';
 import linkPreviewRouter from './routes/link-preview';
@@ -157,6 +158,9 @@ app.route('/api', gamesRouter);
 
 // Client-side recommendation signals (docs/e2ee.md)
 app.route('/api', recommendationsRouter);
+
+// Dwell-time telemetry and own-surface analytics panels.
+app.route('/api', engagementRouter);
 
 // Post routes (extracted to routes/posts.ts)
 app.route('/api', postsRouter);

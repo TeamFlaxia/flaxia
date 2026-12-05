@@ -22,8 +22,6 @@ export const CROWD_SITE_CAPABILITIES = [
   'theia-inference',
 ];
 
-export const CROWD_NODE_MAX_CPU_LOAD = 0.15;
-
 export type CrowdConsentState = 'unset' | 'granted' | 'denied';
 
 /** Local `ai-inference` payload (host-side shape, same as coordinator tasks). */
@@ -104,7 +102,6 @@ export interface CrowdNodeConfig {
   fileSourceOrigins?: string[];
   /** Exact origins allowed to serve signed Common Crawl byte ranges. */
   ccRangeOrigins?: string[];
-  maxCpuLoad?: number;
 }
 
 /**
@@ -266,7 +263,6 @@ function buildNodeConfig(onConsentRequired?: (controls: CrowdConsentControls) =>
       typeof window !== 'undefined' ? [isTauriNativePlatform() ? API_ORIGIN : window.location.origin] : [],
     ccRangeOrigins:
       typeof window !== 'undefined' ? [isTauriNativePlatform() ? API_ORIGIN : window.location.origin] : [],
-    maxCpuLoad: CROWD_NODE_MAX_CPU_LOAD,
   };
 }
 

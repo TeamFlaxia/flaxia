@@ -96,7 +96,9 @@ function buttonClass(type: ActionButtonType, active = false, extra = ''): string
 }
 
 function buttonLabel(type: ActionButtonType): string {
-  return type === 'reload' ? t('post_actions.reload') : t('post_actions.aria_label', { type });
+  if (type === 'fresh') return t('post_actions.fresh');
+  if (type === 'reload') return t('post_actions.reload');
+  return t('post_actions.aria_label', { type });
 }
 
 function toggleReaction(emoji: string): void {
