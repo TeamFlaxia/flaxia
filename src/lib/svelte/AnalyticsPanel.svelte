@@ -23,11 +23,21 @@ interface Bucket {
   flRounds: number;
 }
 
+interface VariantSummary {
+  variant: string;
+  impressions: number;
+  postDwellMs: number;
+  revisits: number;
+  likes: number;
+  reloads: number;
+}
+
 interface Analytics {
   range: Range;
   days: number;
   summary: Omit<Bucket, 'date'>;
   series: Bucket[];
+  variants?: VariantSummary[];
 }
 
 const ranges: Array<{ key: Range; labelKey: string }> = [
@@ -161,6 +171,20 @@ function reachSeries(buckets: Bucket[]): number[] {
         </div>
       </div>
 
+      {#if data.variants && data.variants.length > 1}
+        <div class="analytics-variants" aria-label={t('analytics.variants')}>
+          <span class="analytics-variants-label">{t('analytics.variants')}</span>
+          {#each data.variants as cohort (cohort.variant)}
+            <span class="analytics-variant" class:analytics-variant--active={cohort.variant !== 'control'}>
+              <strong>{cohort.variant}</strong>
+              <span>{minutes(cohort.postDwellMs)}</span>
+              <span>{formatCount(cohort.impressions)} {t('analytics.impressions')}</span>
+              <span>{formatCount(cohort.revisits)} {t('analytics.revisits')}</span>
+            </span>
+          {/each}
+        </div>
+      {/if}
+
       <div class="analytics-charts">
         <figure class="analytics-chart">
           <figcaption>{t('analytics.reach')}</figcaption>
@@ -283,6 +307,44 @@ function reachSeries(buckets: Bucket[]): number[] {
     color: var(--text-muted);
     font-size: 10.5px;
     line-height: 1.3;
+  }
+
+  .analytics-variants {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.7rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .analytics-variants-label {
+    color: var(--text-muted);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .analytics-variant {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem;
+    padding: 0.2rem 0.45rem;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-pill);
+    color: var(--text-secondary);
+    font-size: 10.5px;
+  }
+
+  .analytics-variant strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .analytics-variant--active {
+    background: var(--accent-soft);
   }
 
   .analytics-charts {

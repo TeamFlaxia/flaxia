@@ -69,7 +69,11 @@ function fixture(authenticated = true) {
     CREATE TABLE arcade_events (
       id TEXT PRIMARY KEY, user_id TEXT, post_id TEXT, session_id TEXT, position INTEGER,
       event_type TEXT, dwell_ms INTEGER, swipe_velocity REAL, did_skip INTEGER,
-      is_fullscreen INTEGER, game_type TEXT
+      is_fullscreen INTEGER, game_type TEXT, created_at TEXT
+    );
+    CREATE TABLE engagement_events (
+      id TEXT PRIMARY KEY, user_id TEXT, kind TEXT, target_id TEXT, duration_ms INTEGER,
+      variant TEXT, created_at TEXT
     );
     CREATE TABLE user_game_plays (
       id TEXT PRIMARY KEY, user_id TEXT, post_id TEXT, dwell_ms INTEGER,

@@ -42,6 +42,15 @@ interface DayBucket {
   flRounds: number;
 }
 
+interface VariantSummary {
+  variant: string;
+  impressions: number;
+  postDwellMs: number;
+  revisits: number;
+  likes: number;
+  reloads: number;
+}
+
 function emptyBucket(date: string): DayBucket {
   return {
     date,
@@ -114,7 +123,7 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
   const days = requested === '90d' ? 90 : requested === '30d' ? 30 : 7;
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
 
-  const [engagementRows, gameRows] = await Promise.all([
+  const [engagementRows, gameRows, variantRows] = await Promise.all([
     c.env.DB.prepare(
       `SELECT substr(created_at, 1, 10) AS day,
               SUM(CASE WHEN kind = 'impression' THEN 1 ELSE 0 END) AS impressions,
@@ -149,6 +158,27 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
     )
       .bind(user.id, since)
       .all<{ day: string; game_play_ms: number | string | null; plays: number | string | null }>(),
+    c.env.DB.prepare(
+      `SELECT variant,
+              SUM(CASE WHEN kind = 'impression' THEN 1 ELSE 0 END) AS impressions,
+              SUM(CASE WHEN kind IN ('post_view', 'post_dwell') THEN duration_ms ELSE 0 END) AS post_dwell_ms,
+              SUM(CASE WHEN kind = 'revisit' THEN 1 ELSE 0 END) AS revisits,
+              SUM(CASE WHEN kind = 'like' THEN 1 ELSE 0 END) AS likes,
+              SUM(CASE WHEN kind = 'reload' THEN 1 ELSE 0 END) AS reloads
+       FROM engagement_events
+       WHERE user_id = ? AND created_at >= ?
+       GROUP BY variant
+       ORDER BY variant ASC`,
+    )
+      .bind(user.id, since)
+      .all<{
+        variant: string;
+        impressions: number | string | null;
+        post_dwell_ms: number | string | null;
+        revisits: number | string | null;
+        likes: number | string | null;
+        reloads: number | string | null;
+      }>(),
   ]);
 
   const buckets = new Map<string, DayBucket>();
@@ -191,7 +221,16 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
     },
   );
 
-  return c.json({ range: `${days}d`, days, summary, series });
+  const variants: VariantSummary[] = (variantRows.results ?? []).map((row) => ({
+    variant: row.variant,
+    impressions: Number(row.impressions) || 0,
+    postDwellMs: Number(row.post_dwell_ms) || 0,
+    revisits: Number(row.revisits) || 0,
+    likes: Number(row.likes) || 0,
+    reloads: Number(row.reloads) || 0,
+  }));
+
+  return c.json({ range: `${days}d`, days, summary, series, variants });
 });
 
 export default engagement;

@@ -1102,6 +1102,8 @@
   "analytics.crowd": "Crowd active",
   "analytics.reach": "Reach",
   "analytics.attention": "Attention",
+  "analytics.variants": "A/B",
+  "analytics.revisits": "revisits",
   "analytics.minutes": "{n} min",
   "analytics.loading": "Loading…",
   "analytics.error": "Could not load activity",

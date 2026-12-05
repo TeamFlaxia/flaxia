@@ -1102,6 +1102,8 @@
   "analytics.crowd": "Crowd 稼働",
   "analytics.reach": "リーチ",
   "analytics.attention": "滞在",
+  "analytics.variants": "A/B",
+  "analytics.revisits": "再訪",
   "analytics.minutes": "{n}分",
   "analytics.loading": "集計中…",
   "analytics.error": "集計を読み込めませんでした",
