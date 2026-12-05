@@ -25,6 +25,15 @@ offered (Flaxia++ / Flaxia# are defined in the database but not sold yet).
 - 自己紹介にgifとmp4を許可
 - アバター右下にFlaxia+認証バッジ（チェックマーク）
 
+### Special Flaxia+ permission for admins
+
+Users whose DB-controlled `role` is `admin` (or `reviewer`) are granted Flaxia+
+specially, without a paid subscription. `getUserPlan()` returns an active
+`flaxia_plus` plan for them, `/api/me` syncs `badge_type = 'flaxia_plus'`, and
+shared entitlement checks (`isPlusUser` / `canUsePostColors`, see
+`shared/entitlements.ts` `PLUS_GRANTED_ROLES`) treat them as Flaxia+. This only
+confers Flaxia+ usage; admin rights themselves remain a separate permission.
+
 ### Plan Flaxia++ (¥500/mo) — 未販売（DB定義のみ）
 
 ### Plan Flaxia# (¥1,000/mo) — 未販売（DB定義のみ）

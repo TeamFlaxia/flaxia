@@ -52,7 +52,7 @@ export async function cacheWvfsResponse(
   headers.set('X-WVFS-Cache', hit ? 'HIT' : 'MISS');
   // Unversioned URLs can switch to another archive. Revalidate in the browser;
   // the edge entry below has a separate TTL and a source-specific cache key.
-  const pinnedVersion = !!identity.versionId && new URL(request.url).searchParams.get('v') === identity.versionId;
+  const pinnedVersion = !!identity.versionId && new URL(request.url).searchParams.get('version') === identity.versionId;
   const browserCacheControl = pinnedVersion ? 'public, max-age=31536000, immutable' : 'public, no-cache';
   headers.set('Cache-Control', browserCacheControl);
   response = new Response(response.body, { status: response.status, headers });

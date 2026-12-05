@@ -28,14 +28,17 @@ type Bindings = {
 const SANDBOX_CSP = [
   'sandbox allow-scripts allow-pointer-lock allow-forms allow-popups',
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:",
-  "style-src 'self' 'unsafe-inline' data: blob: https:",
-  "worker-src 'self' blob:",
-  "img-src 'self' data: blob: https:",
-  "media-src 'self' data: blob: https:",
-  "font-src 'self' data: blob: https:",
-  "connect-src 'self' data: blob: https: wss:",
-  "frame-src 'self' blob: data: https:",
+  // Sandboxed `null` origin + sandbox origin itself: 'self' covers the serving
+  // origin, `https:`/`http:` cover sandbox.flaxia.app AND http://localhost dev,
+  // blob/data cover generated assets. JS still runs; opaque origin forced.
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: http:",
+  "style-src 'self' 'unsafe-inline' data: blob: https: http:",
+  'worker-src blob: https: http:',
+  'img-src data: blob: https: http:',
+  'media-src data: blob: https: http:',
+  'font-src data: blob: https: http:',
+  'connect-src data: blob: https: http: wss: ws:',
+  'frame-src blob: data: https: http:',
   "frame-ancestors 'self' https://flaxia.app https://*.pages.dev http://localhost:5173 http://localhost:8787 http://localhost:8788",
 ].join('; ');
 
@@ -107,6 +110,24 @@ const app = new Hono<{ Bindings: Bindings }>();
 
 app.use('/*', cors());
 
+// Sandboxed game documents run on an opaque `null` origin with no
+// `allow-same-origin`. Resources under sandbox.flaxia.app are requested
+// `no-cors` from there; without an explicit cross-origin resource policy,
+// Firefox's Opaque Response Blocking can drop style.css / js/*.js / wasm /
+// fonts with `NS_BINDING_ABORTED`. Emit CORP + CORS + nosniff everywhere.
+app.use('/*', async (c, next) => {
+  await next();
+  if (!c.res.headers.has('Cross-Origin-Resource-Policy')) {
+    c.res.headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+  if (!c.res.headers.has('Access-Control-Allow-Origin')) {
+    c.res.headers.set('Access-Control-Allow-Origin', '*');
+  }
+  if (!c.res.headers.has('X-Content-Type-Options')) {
+    c.res.headers.set('X-Content-Type-Options', 'nosniff');
+  }
+});
+
 app.use('/*', async (c, next) => {
   await next();
   if (!c.res.headers.get('Content-Type')?.toLowerCase().startsWith('text/html')) return;
@@ -133,6 +154,8 @@ app.get('/zip-preview.html', (c) => serveZipPreviewAsset(c, '/zip-preview.html')
 app.get('/zip-preview.js', (c) => serveZipPreviewAsset(c, '/zip-preview.js'));
 app.get('/zip-preview-protocol.js', (c) => serveZipPreviewAsset(c, '/zip-preview-protocol.js'));
 
+// Only the HTML entry carries `?version=<id>`; sub-resources use `?v=` as an
+// asset cache-buster (e.g. style.css?v=22), never a game version.
 async function serveWvfsFile(
   c: Context<{ Bindings: Bindings }>,
   postId: string,
@@ -140,10 +163,12 @@ async function serveWvfsFile(
   requestedVersion?: string,
 ): Promise<Response> {
   try {
-    let versionId = requestedVersion;
+    const isHtmlEntry = filePath === '' || filePath === 'index.html' || /\.html?$/i.test(filePath);
+    const versionParam = requestedVersion && isHtmlEntry ? requestedVersion : undefined;
+    let versionId = versionParam;
     // A post whose canonical payload is a versioned archive must never fall
     // back to the initial upload: doing so makes Thread/Arcade show v1 forever.
-    let versionedPost = Boolean(requestedVersion);
+    let versionedPost = Boolean(versionParam);
 
     if (!c.env.BUCKET) {
       return c.json({ error: 'Storage not available' }, 500);
@@ -339,7 +364,7 @@ app.get('/api/wvfs-zip/:postId/*', (c) => {
   const postId = c.req.param('postId');
   const basePath = `/api/wvfs-zip/${postId}`;
   const filePath = c.req.path.replace(basePath, '').replace(/^\//, '') || 'index.html';
-  return serveWvfsFile(c, postId, filePath, c.req.query('v'));
+  return serveWvfsFile(c, postId, filePath, c.req.query('version'));
 });
 
 app.get('/', (c) => c.json({ status: 'ok', worker: 'flaxia-sandbox' }, 200));
@@ -454,7 +479,7 @@ app.notFound(async (c) => {
     const postId = wvfsMatch[1];
     const versionId = (() => {
       try {
-        return new URL(referer).searchParams.get('v') ?? undefined;
+        return new URL(referer).searchParams.get('version') ?? undefined;
       } catch {
         return undefined;
       }

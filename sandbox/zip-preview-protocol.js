@@ -1,4 +1,7 @@
-export const MAX_SANDBOX_ZIP_PREVIEW_BYTES = 25 * 1024 * 1024;
+// Local preview must accept anything a paid (Flaxia+) plan may upload: 128 MB.
+// The actual ZIP payload is still transferred as one ArrayBuffer, but the cap
+// tracks `PLUS_UPLOAD_MAX_BYTES` so a paying user's game is never refused here.
+export const MAX_SANDBOX_ZIP_PREVIEW_BYTES = 128 * 1024 * 1024;
 
 /**
  * Parent → game message used to silence a running game without destroying its

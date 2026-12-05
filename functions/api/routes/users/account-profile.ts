@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
+import { canUsePostColors } from '../../../../shared/entitlements.ts';
 import { normalizeNameColor } from '../../../../shared/name-color.ts';
+import { isAdmin } from '../../../lib/admin';
 import { validateImageDimensions } from '../../../lib/image-dimensions';
 import { submitFileScans } from '../../../lib/scan/clamav';
 import { runInBackground, scanUploadSync } from '../../../lib/scan/index';
@@ -210,9 +212,10 @@ accountProfile.patch('/users/me', requireAuth, async (c) => {
     }
 
     if (name_color !== undefined) {
-      // Reviewers get the Flaxia+ badge through /api/me, but a session created
-      // before that sync still carries role=reviewer — accept either proof.
-      const entitled = user.badge_type === 'flaxia_plus' || user.role === 'reviewer';
+      // Reviewers and admins get the Flaxia+ badge through /api/me, but a
+      // session created before that sync still carries the role — accept
+      // either proof.
+      const entitled = canUsePostColors(user) || isAdmin(c.env, user);
       if (!entitled) {
         return c.json({ error: 'Flaxia+ subscription required', code: 'plus_required' }, 403);
       }

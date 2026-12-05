@@ -419,7 +419,7 @@ media.get('/documents/*', async (c) => {
 });
 
 // GET /api/zip/:postId - serve ZIP files from R2.
-// An optional ?v=<versionId> selects the archived release from game_versions
+// An optional ?version=<versionId> selects the archived release from game_versions
 // instead of the original payload (zip-executor and its SW send that query).
 media.get('/zip/:postId', async (c) => {
   try {
@@ -439,11 +439,11 @@ media.get('/zip/:postId', async (c) => {
       return c.json({ error: 'Storage not available' }, 500);
     }
 
-    const resolved = await resolveVersionPayloadKey(c.env.DB, postId, c.req.query('v'));
+    const resolved = await resolveVersionPayloadKey(c.env.DB, postId, c.req.query('version'));
     if (!resolved.ok) {
       return c.json({ error: resolved.status === 500 ? 'Database not available' : 'ZIP not found' }, resolved.status);
     }
-    // No ?v= means "play the current release", not "play the first upload".
+    // No ?version= means "play the current release", not "play the first upload".
     const objectKey = resolved.key ?? (await resolveLatestGamePayloadKey(c.env.DB, postId)) ?? `zip/${postId}.zip`;
 
     if (!(await canAccessMediaKey(c, objectKey))) {

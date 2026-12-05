@@ -9,6 +9,6 @@ export function createWvfsGameUrl(
     sandboxOrigin,
   );
   url.searchParams.set('runtime', '2');
-  if (options.versionId) url.searchParams.set('v', options.versionId);
+  if (options.versionId) url.searchParams.set('version', options.versionId);
   return url.toString();
 }

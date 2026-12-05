@@ -75,7 +75,7 @@ function envWithDb(
 
 async function run(env: { BUCKET: R2Bucket; DB: D1Database; CACHE: KVNamespace }, version?: string) {
   const url = new URL('https://sandbox.example/api/wvfs-zip/visibility-game/index.html');
-  if (version) url.searchParams.set('v', version);
+  if (version) url.searchParams.set('version', version);
   return worker.fetch(
     new Request(url, { headers: { Referer: 'https://sandbox.example/api/wvfs-zip/visibility-game/' } }),
     env,

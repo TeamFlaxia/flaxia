@@ -149,19 +149,19 @@ describe('Flaxia+ game uploads above 25MB', () => {
     });
     assert.equal(commit.status, 200, await commit.text());
 
-    // Without ?v= the ZIP endpoint must serve the current release, not the
-    // initial upload; ?v= still selects an archived build explicitly.
+    // Without ?version= the ZIP endpoint must serve the current release, not the
+    // initial upload; ?version= still selects an archived build explicitly.
     const currentZip = await fetch(`${BASE_URL}/api/zip/${smallPrepared.postId}`);
     assert.equal(currentZip.status, 200);
     assert.equal(currentZip.headers.get('content-length'), String(bytes.byteLength));
     assert.equal((await currentZip.arrayBuffer()).byteLength, bytes.byteLength);
 
-    const versioned = await fetch(`${BASE_URL}/api/zip/${smallPrepared.postId}?v=${version.versionId}`);
+    const versioned = await fetch(`${BASE_URL}/api/zip/${smallPrepared.postId}?version=${version.versionId}`);
     assert.equal(versioned.status, 200, await versioned.clone().text());
     assert.equal(versioned.headers.get('content-length'), String(bytes.byteLength));
     assert.equal((await versioned.arrayBuffer()).byteLength, bytes.byteLength);
 
-    const missingVersion = await fetch(`${BASE_URL}/api/zip/${smallPrepared.postId}?v=does-not-exist`);
+    const missingVersion = await fetch(`${BASE_URL}/api/zip/${smallPrepared.postId}?version=does-not-exist`);
     assert.equal(missingVersion.status, 404);
 
     const list = (await (

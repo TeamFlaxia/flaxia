@@ -76,6 +76,10 @@ const groups = {
     'ssr-boot-injection',
     // D1 migration replay safety (no dev server required).
     'migration-idempotency',
+    // Arcade/WVFS sandboxed null-origin: CORP/CORS/nosniff + postMessage + CSP.
+    'arcade-wvfs-flawless',
+    // Flaxia+ entitlement rules (pure unit test, no dev server required).
+    'entitlements',
   ],
   'auth-vault': [
     'auth',
@@ -115,6 +119,7 @@ const groups = {
     'ai-index',
     'chunked-upload',
     'game-upload-e2e',
+    'game-upload-execution-e2e',
     'composer-logic',
     'ai-tags',
     'ai-tags-e2e',
@@ -224,6 +229,7 @@ const groups = {
     'wvfs-source-revision',
     'zip-structure-validation',
     'zip-validation',
+    'large-game-playback',
   ],
   activitypub: [
     'activitypub-ap-gaps',
