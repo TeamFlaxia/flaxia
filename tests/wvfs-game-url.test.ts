@@ -16,7 +16,7 @@ test('versioned prewarm and iframe URLs keep the same game version in query para
   const prewarm = new URL(createWvfsGameUrl('https://sandbox.example/', 'game-id', { ...options, index: true }));
   assert.equal(prewarm.pathname, `${game.pathname}/index.html`);
   assert.equal(prewarm.search, game.search);
-  assert.equal(prewarm.searchParams.get('v'), 'version-id');
+  assert.equal(prewarm.searchParams.get('version'), 'version-id');
 });
 
 test('identifiers cannot inject URL paths, query parameters, or fragments', () => {
@@ -25,7 +25,7 @@ test('identifiers cannot inject URL paths, query parameters, or fragments', () =
   );
   assert.equal(url.pathname, '/api/wvfs-zip/game%2Fother%3Fruntime%3D1%23fragment');
   assert.equal(url.searchParams.get('runtime'), '2');
-  assert.equal(url.searchParams.get('v'), 'v&x=1');
+  assert.equal(url.searchParams.get('version'), 'v&x=1');
   assert.equal(url.searchParams.has('x'), false);
   assert.equal(url.hash, '');
 });

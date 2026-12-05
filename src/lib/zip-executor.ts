@@ -44,7 +44,7 @@ export async function executeZip(
     const loadingEl = createZipLoadingIndicator();
     containerEl.appendChild(loadingEl);
 
-    const zipUrl = url || `/api/zip/${postId}${versionId ? `?v=${versionId}` : ''}`;
+    const zipUrl = url || `/api/zip/${postId}${versionId ? `?version=${versionId}` : ''}`;
     const response = await fetch(zipUrl);
     if (!response.ok) {
       throw new Error(`Failed to fetch ZIP: ${response.status}`);

@@ -92,7 +92,7 @@ async function fetchZip(postId: string, fallbackUrl?: string, versionId?: string
   const timeout = setTimeout(() => controller.abort(), ZIP_FETCH_TIMEOUT);
 
   try {
-    const zipUrl = fallbackUrl || `/api/zip/${postId}${versionId ? `?v=${versionId}` : ''}`;
+    const zipUrl = fallbackUrl || `/api/zip/${postId}${versionId ? `?version=${versionId}` : ''}`;
     const res = await fetch(zipUrl, { signal: controller.signal });
 
     if (!res.ok) {

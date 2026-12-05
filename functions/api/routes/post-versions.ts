@@ -174,7 +174,7 @@ postVersions.post('/posts/:id/versions/commit', requireAuth, async (c) => {
 
               // Extract to the default (non-versioned) path so the latest version
               // serves from the plain /api/wvfs-zip/<postId> URL, and to the
-              // versioned path so ?v=<id> also resolves to it.
+              // versioned path so ?version=<id> also resolves to it.
               await extractZipToR2(bucket, newKey, postId);
               if (versionId) {
                 await extractZipToR2(bucket, newKey, postId, versionId);
