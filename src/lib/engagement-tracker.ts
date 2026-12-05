@@ -2,6 +2,8 @@
 // event in D1 (`engagement_events`) so the feed can reward actual reading time
 // and the profile/Arcade panels can render a daily series.
 
+import { type ExperimentVariant, getExperimentVariant } from './experiment.ts';
+
 export type EngagementKind =
   | 'impression'
   | 'post_view'
@@ -21,6 +23,7 @@ interface QueuedEvent {
   kind: EngagementKind;
   targetId?: string;
   durationMs?: number;
+  variant: ExperimentVariant;
 }
 
 const BATCH_DELAY_MS = 2000;
@@ -34,6 +37,7 @@ class EngagementTracker {
     if (typeof window === 'undefined') return;
     this.queue.push({
       kind,
+      variant: getExperimentVariant(),
       ...(targetId ? { targetId } : {}),
       ...(typeof durationMs === 'number' && Number.isFinite(durationMs) ? { durationMs: Math.round(durationMs) } : {}),
     });

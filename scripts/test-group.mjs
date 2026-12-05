@@ -14,6 +14,7 @@ const groups = {
     'deploy-targets',
     'dev-worker-watch',
     'docs-manifest-build',
+    'experiment',
     'export-popup-headers',
     'i18n-locale',
     'i18n-scope',

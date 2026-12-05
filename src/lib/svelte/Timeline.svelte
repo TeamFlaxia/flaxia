@@ -7,6 +7,7 @@ import {
   RECOMMENDATION_VECTOR_DIM,
 } from '../../../shared/recommendation/vector-codec.ts';
 import { type Ad, isAd, type Post, type TimelineItem } from '../../../shared/types/post.ts';
+import { getExperimentRanking } from '../experiment.ts';
 import { createFabButton as makeFabButton } from '../fab-button.ts';
 import { t } from '../i18n.ts';
 import { injectAds } from '../inject-ads.ts';
@@ -139,6 +140,7 @@ async function fetchForYouBatch(
     getBaseScore: (post) => data.base_scores?.[post.id] ?? 0,
     getAuthor: (post) => post.user_id,
     limit: posts.length,
+    ...getExperimentRanking(),
   });
   // Personal ranking decides the best posts; For You stays local-only.
   const queue = presentForYou(ranked, ranked.length);
