@@ -22,6 +22,7 @@ import {
 import { stripPostColors } from '../../shared/post-colors.ts';
 import { buildPlamoPrompt, PLAMO_MODEL_ID, PLAMO_TASK, translateModelFor } from '../../shared/translate-languages.ts';
 import { postTextSha } from './ai-index.ts';
+import { applyFederatedAggregate, isFederatedAggregateOutput } from './federated.ts';
 import { hmacHex, signatureEquals } from './hmac.ts';
 import { loadBlocklist, matchBlocklist, matchSignatureEntry } from './scan/blocklist.ts';
 import { clamavVerdict, parseContainerOutput, parseVideoPhashes } from './scan/container-result.ts';
@@ -1344,6 +1345,11 @@ export async function handleCrowdWebhook(request: Request, env: CrowdEnv, db: D1
         await handleEmbedGemmaResult(url, event, db, env);
       } else if (callbackType === 'translate') {
         await handleTranslateResult(url, event, db);
+      } else if (callbackType === 'federated-update') {
+        const output = extractCallbackOutput(event);
+        if (isFederatedAggregateOutput(output)) {
+          await applyFederatedAggregate(env, output);
+        }
       }
     } else if (event.status === 'failed') {
       console.log(
