@@ -16,7 +16,9 @@ export const LOCAL_ONLY_FILTER = 'AND p.actor_id IS NULL';
 
 // Engagement source: a bounded log-ish trending formula. `?` is the current
 // time in Unix seconds and is always bound before the other query parameters.
-export const ENGAGEMENT_FORMULA = `MAX(COALESCE(p.engagement_hotness, 0), p.fresh_count * 2.0 + COALESCE(p.reply_count, 0) * 3.0 + COALESCE(p.bookmark_count, 0) * 2.0 + 1.0) / EXP(1.2 * LN(MAX(0.0, (? - unixepoch(p.created_at)) / 3600.0) + 2.0))`;
+// Recent reading time and game dwell are folded into the numerator so the feed
+// rewards posts that actually hold attention, not only reaction counters.
+export const ENGAGEMENT_FORMULA = `MAX(COALESCE(p.engagement_hotness, 0), p.fresh_count * 2.0 + COALESCE(p.reply_count, 0) * 3.0 + COALESCE(p.bookmark_count, 0) * 2.0 + 1.0 + COALESCE((SELECT SUM(ee.duration_ms) / 30000.0 FROM engagement_events ee WHERE ee.target_id = p.id AND ee.kind IN ('post_view', 'post_dwell') AND ee.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')), 0.0) + COALESCE((SELECT SUM(ae.dwell_ms) / 30000.0 FROM arcade_events ae WHERE ae.post_id = p.id AND ae.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')), 0.0)) / EXP(1.2 * LN(MAX(0.0, (? - unixepoch(p.created_at)) / 3600.0) + 2.0))`;
 
 export interface ScoredPost {
   post: Record<string, unknown>;

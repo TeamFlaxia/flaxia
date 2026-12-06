@@ -7,6 +7,7 @@ import {
   RECOMMENDATION_VECTOR_DIM,
 } from '../../../shared/recommendation/vector-codec.ts';
 import { type Ad, isAd, type Post, type TimelineItem } from '../../../shared/types/post.ts';
+import { getExperimentRanking } from '../experiment.ts';
 import { createFabButton as makeFabButton } from '../fab-button.ts';
 import { t } from '../i18n.ts';
 import { injectAds } from '../inject-ads.ts';
@@ -105,8 +106,10 @@ function buildApiUrl(pageCursor?: string): string {
   return `/api/${mode === 'foryou' ? 'posts/recommended' : 'posts'}?${params.toString()}`;
 }
 
-async function fetchForYouBatch(pageCursor?: string): Promise<{ queue: Post[]; nextCursor?: string } | null> {
-  if (!forYouProfile) return null;
+async function fetchForYouBatch(
+  profile: RecommendationProfile,
+  pageCursor?: string,
+): Promise<{ queue: Post[]; nextCursor?: string } | null> {
   const params = new URLSearchParams({
     limit: String(getForYouBatchSize()),
     client_rank: '1',
@@ -132,11 +135,12 @@ async function fetchForYouBatch(pageCursor?: string): Promise<{ queue: Post[]; n
   }
   const ranked = rankCandidates({
     items: posts,
-    profile: forYouProfile.vector,
+    profile: profile.vector,
     getVector: (post) => vectors.get(post.id) ?? null,
     getBaseScore: (post) => data.base_scores?.[post.id] ?? 0,
     getAuthor: (post) => post.user_id,
     limit: posts.length,
+    ...getExperimentRanking(),
   });
   // Personal ranking decides the best posts; For You stays local-only.
   const queue = presentForYou(ranked, ranked.length);
@@ -164,7 +168,7 @@ async function loadInitial(): Promise<void> {
       const profile = await getRecommendationProfile();
       if (destroyed || gen !== generation) return;
       if (profile) {
-        const batch = await fetchForYouBatch();
+        const batch = await fetchForYouBatch(profile);
         if (destroyed || gen !== generation) return;
         if (batch && (batch.queue.length > 0 || batch.nextCursor)) {
           forYouProfile = profile;
@@ -210,7 +214,7 @@ async function loadMore(): Promise<void> {
       page = takePage(getTimelinePageSize());
       while (page.length === 0 && cursor) {
         const previousCursor = cursor;
-        const batch = await fetchForYouBatch(cursor);
+        const batch = await fetchForYouBatch(forYouProfile, cursor);
         if (destroyed || gen !== generation) return;
         if (!batch) break;
         forYouQueue = batch.queue;

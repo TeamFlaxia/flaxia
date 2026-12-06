@@ -19,6 +19,7 @@ import { navigate } from '../../navigation.ts';
 import { signalSsrHandover } from '../../ssr-handover.ts';
 import { showToast } from '../../toast.ts';
 import { markRecommendationProfileDirty } from '../../vault/recommendation-profile.ts';
+import AnalyticsPanel from '../AnalyticsPanel.svelte';
 import ArcadeHeader from './ArcadeHeader.svelte';
 import ArcadeStage from './ArcadeStage.svelte';
 
@@ -550,6 +551,12 @@ onMount(() => {
     <ArcadeHeader onBack={onBack} onUpload={handleUpload} onTutorial={openTutorial} />
   {/if}
 
+  {#if !fullscreen && currentUser && !tutorialOpen}
+    <div class="arcade-analytics">
+      <AnalyticsPanel compact variant="arcade" />
+    </div>
+  {/if}
+
   <ArcadeStage
     {game}
     {sandboxOrigin}
@@ -611,5 +618,10 @@ onMount(() => {
 
   :global(html.arcade-immersive .bottom-nav) {
     display: none;
+  }
+
+  .arcade-analytics {
+    flex: none;
+    padding: 0 0.25rem;
   }
 </style>
