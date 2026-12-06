@@ -1833,6 +1833,11 @@
   background: currentColor;
 }
 
+/* The feed receives focus after the pill expands; avoid a giant focus ring. */
+.post-list:focus {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .new-posts-pill {
     transition: none;

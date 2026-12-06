@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount } from 'svelte';
+import { onDestroy, onMount, tick } from 'svelte';
 import { presentForYou } from '../../../shared/recommendation/mix.ts';
 import {
   decodeVector,
@@ -72,6 +72,9 @@ let seenIds = new Set<string>();
 // position. Opening the pill is the completion cue; recomputing the feed
 // underneath is what makes the return loop feel alive.
 let newPosts = $state<Post[]>([]);
+let pollTimer: number | undefined;
+let pollInFlight = false;
+const NEW_POSTS_POLL_MS = 45_000;
 let generation = 0;
 let destroyed = false;
 let fabButton: HTMLElement | null = null;
@@ -290,19 +293,50 @@ function switchMode(next: Mode): void {
   resetAndLoad();
 }
 
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function handleNewPost(post: Post): void {
   // The recommendation API excludes your own posts, so For You must not prepend.
   if (mode === 'foryou') return;
   if (items.some((item) => !isAd(item) && item.id === post.id)) return;
   if (newPosts.some((queued) => queued.id === post.id)) return;
+  seenIds.add(post.id);
   newPosts = [post, ...newPosts];
 }
 
-function showNewPosts(): void {
+/** New posts from other authors arrive here; own posts use handleNewPost. */
+async function pollNewPosts(): Promise<void> {
+  if (pollInFlight || destroyed || loading || refreshing || mode === 'foryou' || !currentUser) return;
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+  pollInFlight = true;
+  try {
+    const response = await fetch(buildApiUrl(), saveDataFetchInit());
+    if (!response.ok) return;
+    const data = (await response.json()) as { posts?: Post[] };
+    for (const post of data.posts ?? []) {
+      if (seenIds.has(post.id)) continue;
+      if (items.some((item) => !isAd(item) && item.id === post.id)) continue;
+      seenIds.add(post.id);
+      newPosts = [post, ...newPosts];
+    }
+  } catch {
+    // Polling is best-effort; the reload button remains the explicit path.
+  } finally {
+    pollInFlight = false;
+  }
+}
+
+async function showNewPosts(): Promise<void> {
   if (newPosts.length === 0) return;
-  items = [...newPosts, ...items];
+  const existing = new Set(items.filter((item) => !isAd(item)).map((item) => item.id));
+  const fresh = newPosts.filter((post) => !existing.has(post.id));
+  items = [...fresh, ...items];
   newPosts = [];
-  postList?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  await tick();
+  postList?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  postList?.focus({ preventScroll: true });
 }
 
 function submitHashtag(): void {
@@ -373,6 +407,10 @@ onMount(() => {
     });
   }
 
+  if (currentUser) {
+    pollTimer = window.setInterval(() => void pollNewPosts(), NEW_POSTS_POLL_MS);
+  }
+
   if (loadSentinel && typeof IntersectionObserver !== 'undefined') {
     observer = new IntersectionObserver(
       (entries) => {
@@ -391,6 +429,7 @@ onDestroy(() => {
   if (boundModeShortcut) window.removeEventListener('keydown', boundModeShortcut);
   disposePostCreated?.();
   disposePull?.();
+  if (pollTimer) window.clearInterval(pollTimer);
   observer?.disconnect();
   fabObserver?.disconnect();
   fabButton?.remove();
@@ -464,13 +503,13 @@ function updateFab(): void {
   {/if}
 
   {#if newPosts.length > 0}
-    <button class="new-posts-pill" type="button" onclick={showNewPosts} aria-live="polite">
+    <button class="new-posts-pill" type="button" onclick={() => void showNewPosts()}>
       <span class="new-posts-pill-dot" aria-hidden="true"></span>
       {t('timeline.new_posts', { count: newPosts.length })}
     </button>
   {/if}
 
-  <div bind:this={postList} class="post-list">
+  <div bind:this={postList} class="post-list" tabindex="-1">
     {#each items as item (item.id)}
       <CardHost {item} options={cardOptions} />
     {/each}
