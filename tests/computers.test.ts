@@ -206,3 +206,42 @@ describe('Flaxia Computers packaging', () => {
     }
   });
 });
+
+describe('Flaxia Computers apps and display', () => {
+  it('sizes the disk and pins the Minecraft version in config', () => {
+    const config = read('../src/lib/computers/config.ts');
+    assert.match(config, /COMPUTERS_DISK_BYTES/);
+    assert.match(config, /COMPUTERS_MINECRAFT_VERSION = '1\.16\.5'/);
+  });
+
+  it('installs portablemc and runs Minecraft on Xorg', () => {
+    const apps = read('../src/lib/computers/apps.ts');
+    assert.match(apps, /portablemc/);
+    assert.match(apps, /--lwjgl 3\.3\.1/);
+    assert.match(apps, /Xorg :0/);
+    assert.match(apps, /installMinecraft/);
+    assert.match(apps, /launchMinecraft/);
+  });
+
+  it('wires the display, audio, and app controls through the runtime', () => {
+    const runtime = read('../src/lib/computers/runtime.ts');
+    assert.match(runtime, /display:/);
+    assert.match(runtime, /onDisplay/);
+    assert.match(runtime, /sound:/);
+    assert.match(runtime, /size: COMPUTERS_DISK_BYTES/);
+
+    const page = read('../src/lib/svelte/ComputersPage.svelte');
+    assert.match(page, /computers-display-canvas/);
+    assert.match(page, /openMinecraft/);
+    assert.match(page, /openOpenCode/);
+    assert.match(page, /startDisplaySurface/);
+  });
+
+  it('adds Minecraft and OpenCode strings to both locales', () => {
+    for (const locale of ['../public/locales/en.json', '../public/locales/ja.json']) {
+      const messages = JSON.parse(read(locale)) as Record<string, string>;
+      assert.equal(messages['computers.minecraft'], 'Minecraft');
+      assert.equal(messages['computers.opencode'], 'OpenCode');
+    }
+  });
+});

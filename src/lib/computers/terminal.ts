@@ -15,8 +15,11 @@ export interface ComputersTerminal {
   close(): Promise<void>;
 }
 
-/** Mount a wterm into `host` and attach it to a fresh login shell. */
-export async function openTerminal(vm: KernelHandle, host: HTMLElement): Promise<ComputersTerminal> {
+/**
+ * Mount a wterm into `host` and attach it to a fresh login shell (or run
+ * `command` in that shell when one is given, e.g. `opencode`).
+ */
+export async function openTerminal(vm: KernelHandle, host: HTMLElement, command?: string): Promise<ComputersTerminal> {
   let session: Pty | null = null;
   let closed = false;
   const term = new WTerm(host, {
@@ -32,7 +35,7 @@ export async function openTerminal(vm: KernelHandle, host: HTMLElement): Promise
     },
   });
   await term.init();
-  const s = await vm.spawn(undefined, undefined, {
+  const s = await vm.spawn(command ? 'sh' : undefined, command ? ['-lc', `exec ${command}`] : undefined, {
     cols: term.cols,
     rows: term.rows,
     timeout: OPEN_TIMEOUT_MS,

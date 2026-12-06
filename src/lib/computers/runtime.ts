@@ -7,13 +7,24 @@
 // wland and wterm; it is loaded only by /computers (the SDK import is
 // dynamic).
 
-import type { BootProgress, KernelHandle, VsockListener } from 'unkernel/web';
+import type {
+  AudioOut,
+  BootProgress,
+  DisplayFrame,
+  DisplayMode,
+  Evdev,
+  KernelHandle,
+  VsockListener,
+} from 'unkernel/web';
 import type { Wland } from 'wland/client';
-import { installFirefox, launchFirefox } from './apps.ts';
+import { installFirefox, installMinecraft, launchFirefox, launchMinecraft } from './apps.ts';
 import { handleSource } from './buffers.ts';
 import {
   COMPUTERS_CPUS,
+  COMPUTERS_DISK_BYTES,
   COMPUTERS_DISK_VERSION,
+  COMPUTERS_DISPLAY_HEIGHT,
+  COMPUTERS_DISPLAY_WIDTH,
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_WAYLAND_PORT,
   computersDiskName,
@@ -47,6 +58,8 @@ export interface ComputersRuntimeOptions {
   onStatus?: (status: ComputersStatus) => void;
   onLog?: (line: string) => void;
   onWindowsChange?: () => void;
+  onDisplayChange?: (mode: DisplayMode | null) => void;
+  onAudioChange?: () => void;
 }
 
 export class ComputersRuntime {
@@ -57,11 +70,15 @@ export class ComputersRuntime {
   readonly #onStatus: (status: ComputersStatus) => void;
   readonly #onLog: (line: string) => void;
   readonly #onWindowsChange: () => void;
+  readonly #onDisplayChange: (mode: DisplayMode | null) => void;
+  readonly #onAudioChange: () => void;
   #mod: UnkernelModule | null = null;
   #vm: KernelHandle | null = null;
   #wland: Wland | null = null;
   #listener: VsockListener | null = null;
   #terminal: ComputersTerminal | null = null;
+  #audio: AudioOut | null = null;
+  #displayMode: DisplayMode | null = null;
   #releaseDiskLock: (() => void) | null = null;
   #booting = false;
   #disposed = false;
@@ -75,6 +92,8 @@ export class ComputersRuntime {
     this.#onStatus = options.onStatus ?? (() => {});
     this.#onLog = options.onLog ?? (() => {});
     this.#onWindowsChange = options.onWindowsChange ?? (() => {});
+    this.#onDisplayChange = options.onDisplayChange ?? (() => {});
+    this.#onAudioChange = options.onAudioChange ?? (() => {});
   }
 
   get status(): ComputersStatus {
@@ -89,6 +108,39 @@ export class ComputersRuntime {
   /** The window list (wland `windows()`); refreshed on `onWindowsChange`. */
   get windows(): Wland['windows'] extends () => infer W ? W : never {
     return (this.#wland?.windows() ?? []) as never;
+  }
+
+  /** The guest framebuffer's mode while a program has the display open, else null. */
+  get displayMode(): DisplayMode | null {
+    return this.#displayMode;
+  }
+
+  /** The guest's keyboard, mouse and tablet (needs a display). */
+  get evdev(): Evdev | undefined {
+    return this.#vm?.evdev;
+  }
+
+  get audioState(): 'idle' | 'waiting' | 'running' | 'unavailable' | 'closed' | undefined {
+    return this.#audio?.state;
+  }
+
+  get audioPlaying(): boolean {
+    return this.#audio?.playing ?? false;
+  }
+
+  /** Resume the guest's audio output from a click or key handler. */
+  startAudio(): void {
+    this.#audio?.resume();
+  }
+
+  /** The latest display frame as RGBA, or null with no display or no frame yet. */
+  frame(out?: Uint8ClampedArray): DisplayFrame | null {
+    return this.#vm?.frame(out) ?? null;
+  }
+
+  /** Ask the worker for a fresh frame (a round trip), or null with no display. */
+  readFrame(out?: Uint8ClampedArray): Promise<DisplayFrame | null> {
+    return this.#vm?.readFrame(out) ?? Promise.resolve(null);
   }
 
   async boot(): Promise<void> {
@@ -110,6 +162,12 @@ export class ComputersRuntime {
         return;
       }
       this.setStatus('booting', 'Booting Flaxia Computers…');
+      // One audio sink per runtime: it survives kernel resets, so a newly
+      // booted guest keeps playing through the same AudioContext.
+      const audio = (this.#audio ??= mod.createAudioOut({
+        onChange: () => this.#onAudioChange?.(),
+        onPlaying: () => this.#onAudioChange?.(),
+      }));
       const vm = await mod.createKernel({
         distro: this.#imageUrl,
         worker: true,
@@ -121,6 +179,12 @@ export class ComputersRuntime {
         gl: true,
         gpu: true,
         vk: true,
+        display: { width: COMPUTERS_DISPLAY_WIDTH, height: COMPUTERS_DISPLAY_HEIGHT },
+        onDisplay: (mode) => {
+          this.#displayMode = mode;
+          this.#onDisplayChange?.(mode);
+        },
+        sound: audio,
         net: { kind: 'net', backend: { kind: 'wisp', servers: this.#wispServers } },
         disks: [
           {
@@ -129,6 +193,7 @@ export class ComputersRuntime {
             name: computersDiskName(this.#accountId),
             version: COMPUTERS_DISK_VERSION,
             backend: 'idb',
+            size: COMPUTERS_DISK_BYTES,
           },
         ],
         onProgress: (progress) => this.onProgress(progress),
@@ -168,11 +233,33 @@ export class ComputersRuntime {
   }
 
   /** A terminal on a fresh guest login shell, shown in `host`. */
-  async openTerminal(host: HTMLElement): Promise<void> {
+  async openTerminal(host: HTMLElement, command?: string): Promise<void> {
     if (!this.#vm) throw new Error('Flaxia Computers is not running');
     await this.#terminal?.close();
-    this.#terminal = await openTerminal(this.#vm, host);
+    this.#terminal = await openTerminal(this.#vm, host, command);
     this.#terminal.focus();
+  }
+
+  /** Install (once per disk) and start Minecraft 1.16.5 on the X display. */
+  async openMinecraft(): Promise<void> {
+    const vm = this.#vm;
+    if (!vm) throw new Error('Flaxia Computers is not running');
+    const ready = await vm.exec('sh', ['-c', 'test -x "$HOME/.flaxia-computers/mc.sh"'], {
+      user: 'user',
+      timeout: 5_000,
+    });
+    if (ready.exitCode !== 0) {
+      const result = await installMinecraft(vm, (line) => this.log(line));
+      if (!result.ok) throw new Error(result.message);
+      this.log(result.message);
+    }
+    await launchMinecraft(vm, (line) => this.log(line));
+  }
+
+  /** Open an OpenCode terminal in `host`. */
+  async openOpenCode(host: HTMLElement): Promise<void> {
+    if (!this.#vm) throw new Error('Flaxia Computers is not running');
+    await this.openTerminal(host, 'opencode');
   }
 
   /** Install (once per disk) and start Firefox as a Wayland window. */

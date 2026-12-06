@@ -76,3 +76,11 @@ export function computersWispServers(override?: string): string[] {
     .filter(Boolean);
   return servers.length ? servers : [...COMPUTERS_WISP_SERVERS];
 }
+
+/** The account data disk size in bytes (grows an existing disk; never shrinks). */
+export const COMPUTERS_DISK_BYTES = 4 * 1024 * 1024 * 1024;
+/** Minecraft Java Edition: the newest release that runs on guest GL 2.1. */
+export const COMPUTERS_MINECRAFT_VERSION = '1.16.5';
+export const COMPUTERS_MINECRAFT_MEMORY = '1G';
+/** Where the guest-side launcher scripts live. */
+export const COMPUTERS_APP_DIR = '$HOME/.flaxia-computers';

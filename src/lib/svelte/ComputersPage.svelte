@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { computersImageUrl, computersWispServers } from '../../lib/computers/config.ts';
+import { startDisplaySurface } from '../../lib/computers/display.ts';
 import { ComputersRuntime, type ComputersStatus } from '../../lib/computers/runtime.ts';
 import { snapshotWindows } from '../../lib/computers/taskbar.ts';
 import '../computers/xp.css';
@@ -17,13 +18,19 @@ let { currentUser }: { currentUser: ComputersUser } = $props();
 
 let desktop: HTMLDivElement;
 let terminalHost: HTMLDivElement;
-let runtime: ComputersRuntime | null = null;
+let runtime = $state<ComputersRuntime | null>(null);
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let status = $state<ComputersStatus>({ phase: 'idle', message: '' });
 let logs = $state<string[]>([]);
 let windows = $state<WindowEntry[]>([]);
 let showLog = $state(false);
 let showTerminal = $state(false);
+let showDisplay = $state(false);
+let displayMode = $state<{ width: number; height: number } | null>(null);
+let displayCanvas = $state<HTMLCanvasElement | undefined>(undefined);
+let soundState = $state<string | undefined>(undefined);
+let soundPlaying = $state(false);
+let minecraftBusy = $state(false);
 let showStart = $state(false);
 let busy = $state(false);
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
@@ -55,12 +62,26 @@ onMount(() => {
       logs = [...logs.slice(-199), line];
     },
     onWindowsChange: syncWindows,
+    onDisplayChange: (mode) => {
+      displayMode = mode;
+      if (mode) showDisplay = true;
+    },
+    onAudioChange: () => {
+      soundState = runtime?.audioState;
+      soundPlaying = runtime?.audioPlaying ?? false;
+    },
   });
   void runtime.boot();
   return () => {
     clearInterval(timer);
     void runtime?.dispose();
   };
+});
+
+$effect(() => {
+  if (!showDisplay || !displayCanvas || !runtime) return;
+  const surface = startDisplaySurface(displayCanvas, runtime);
+  return () => surface.dispose();
 });
 
 function icon(name: Parameters<typeof iconHtml>[0], size = 16): string {
@@ -97,6 +118,37 @@ function openFirefox(): void {
   });
 }
 
+async function openMinecraft(): Promise<void> {
+  showStart = false;
+  showDisplay = true;
+  // The first run installs X, Java, pipx and the launcher: show the log so the
+  // package output and the Mojang download are visible instead of a still box.
+  showLog = true;
+  minecraftBusy = true;
+  try {
+    await run(async () => {
+      await runtime?.openMinecraft();
+    });
+  } finally {
+    minecraftBusy = false;
+  }
+}
+
+async function openOpenCode(): Promise<void> {
+  if (!runtime) return;
+  showStart = false;
+  showTerminal = true;
+  await run(async () => {
+    await Promise.resolve();
+    await runtime?.openOpenCode(terminalHost);
+  });
+}
+
+function enableSound(): void {
+  runtime?.startAudio();
+  soundState = runtime?.audioState;
+}
+
 function powerOff(): void {
   showStart = false;
   void run(async () => {
@@ -129,6 +181,14 @@ function retry(): void {
       onWindowsChange: () => {
         windows = snapshotWindows(runtime?.wland);
       },
+      onDisplayChange: (mode) => {
+        displayMode = mode;
+        if (mode) showDisplay = true;
+      },
+      onAudioChange: () => {
+        soundState = runtime?.audioState;
+        soundPlaying = runtime?.audioPlaying ?? false;
+      },
     });
     const previous = runtime;
     runtime = next;
@@ -155,6 +215,14 @@ function activate(w: WindowEntry): void {
       <button type="button" class="xp-icon" onclick={openFirefox} disabled={status.phase !== 'running'}>
         <span>{@html icon('explore', 32)}</span>
         <span>Firefox</span>
+      </button>
+      <button type="button" class="xp-icon" onclick={openMinecraft} disabled={status.phase !== 'running' || minecraftBusy}>
+        <span>{@html icon('game', 32)}</span>
+        <span>{t('computers.minecraft')}</span>
+      </button>
+      <button type="button" class="xp-icon" onclick={openOpenCode} disabled={status.phase !== 'running'}>
+        <span>{@html icon('terminal', 32)}</span>
+        <span>{t('computers.opencode')}</span>
       </button>
       <button type="button" class="xp-icon" onclick={reset} disabled={busy}>
         <span>{@html icon('trash', 32)}</span>
@@ -208,6 +276,27 @@ function activate(w: WindowEntry): void {
       </section>
     {/if}
 
+    {#if showDisplay}
+      <section class="window xp-window xp-display-window" aria-label={t('computers.display')}>
+        <div class="title-bar">
+          <div class="title-bar-text">{t('computers.display')} · Debian 13</div>
+          <div class="title-bar-controls">
+            <button aria-label="Minimize" onclick={() => (showDisplay = false)}></button>
+            <button aria-label="Maximize" onclick={() => (showDisplay = false)}></button>
+            <button aria-label="Close" onclick={() => (showDisplay = false)}></button>
+          </div>
+        </div>
+        <div class="window-body xp-display-body">
+          {#if displayMode}
+            <canvas bind:this={displayCanvas} class="computers-display-canvas" width={displayMode.width} height={displayMode.height}></canvas>
+          {:else}
+            <p class="xp-note">{t('computers.display_waiting')}</p>
+          {/if}
+        </div>
+        <div class="status-bar xp-status-bar"><p>Minecraft {t('computers.minecraft_version')} · X11</p></div>
+      </section>
+    {/if}
+
     {#if showLog}
       <section class="window xp-window xp-log-window" aria-label={t('computers.logs')}>
         <div class="title-bar">
@@ -254,10 +343,23 @@ function activate(w: WindowEntry): void {
           <span class="taskbar-app-title">{t('computers.terminal')}</span>
         </button>
       {/if}
+      {#if showDisplay}
+        <button type="button" class="taskbar-app xp-task-button active" onclick={() => (showDisplay = !showDisplay)}>
+          <span class="taskbar-app-title">{t('computers.display')}</span>
+        </button>
+      {/if}
     </div>
 
     <div class="taskbar-tray xp-tray">
       <button type="button" class="xp-tray-button" onclick={() => (showLog = !showLog)} title={t('computers.logs')}>{@html icon('terminal', 13)}</button>
+      <button
+        type="button"
+        class="xp-tray-button"
+        onclick={enableSound}
+        disabled={soundState !== 'waiting' || soundPlaying}
+        aria-pressed={soundPlaying}
+        title={t('computers.enable_sound')}
+      >{@html icon('audio', 13)}</button>
       <button type="button" class="xp-tray-button" onclick={powerOff} disabled={busy || status.phase !== 'running'} title={t('computers.power_off')}>{@html icon('lock', 13)}</button>
       <span class="taskbar-clock xp-clock">{clock}</span>
     </div>
@@ -274,6 +376,30 @@ function activate(w: WindowEntry): void {
             <button type="button" class="start-menu-item" role="menuitem" onclick={openTerminal} disabled={status.phase !== 'running'}>
               {@html icon('terminal', 20)}<span>{t('computers.terminal')}</span>
             </button>
+            <button
+              type="button"
+              class="start-menu-item"
+              role="menuitem"
+              onclick={openMinecraft}
+              disabled={busy || minecraftBusy || status.phase !== 'running'}
+            >{@html icon('game', 20)}<span>{t('computers.minecraft')}</span></button>
+            <button
+              type="button"
+              class="start-menu-item"
+              role="menuitem"
+              onclick={openOpenCode}
+              disabled={busy || status.phase !== 'running'}
+            >{@html icon('terminal', 20)}<span>{t('computers.opencode')}</span></button>
+            <button
+              type="button"
+              class="start-menu-item"
+              role="menuitem"
+              onclick={() => {
+                showDisplay = true;
+                showStart = false;
+              }}
+              disabled={status.phase !== 'running'}
+            >{@html icon('monitor', 20)}<span>{t('computers.display')}</span></button>
             <button
               type="button"
               class="start-menu-item"
