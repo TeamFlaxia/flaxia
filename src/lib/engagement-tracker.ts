@@ -28,6 +28,13 @@ interface QueuedEvent {
 
 const BATCH_DELAY_MS = 2000;
 const MAX_BATCH_SIZE = 40;
+const LAST_SEEN_KEY = 'flaxia:last-seen:v1';
+const REVISIT_AFTER_MS = 6 * 60 * 60 * 1000;
+
+/** A return after six hours is a new visit for the A/B return-rate metric. */
+export function isReturningVisit(lastSeenMs: number, nowMs: number, thresholdMs = REVISIT_AFTER_MS): boolean {
+  return Number.isFinite(lastSeenMs) && lastSeenMs > 0 && nowMs - lastSeenMs >= thresholdMs;
+}
 
 class EngagementTracker {
   private queue: QueuedEvent[] = [];
@@ -79,10 +86,37 @@ class EngagementTracker {
 
 export const engagementTracker = new EngagementTracker();
 
+function markSeen(nowMs = Date.now()): void {
+  try {
+    window.localStorage.setItem(LAST_SEEN_KEY, String(nowMs));
+  } catch {
+    // Storage can be unavailable in private mode; return tracking is optional.
+  }
+}
+
+function trackReturningVisit(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const lastSeen = Number(window.localStorage.getItem(LAST_SEEN_KEY) ?? 0);
+    const now = Date.now();
+    if (isReturningVisit(lastSeen, now)) engagementTracker.track('revisit');
+    markSeen(now);
+  } catch {
+    // Ignore storage failures; the rest of the tracker still works.
+  }
+}
+
 if (typeof window !== 'undefined') {
-  window.addEventListener('pagehide', () => engagementTracker.flush());
+  trackReturningVisit();
+  window.addEventListener('pagehide', () => {
+    markSeen();
+    engagementTracker.flush();
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') engagementTracker.flush();
+    if (document.visibilityState === 'hidden') {
+      markSeen();
+      engagementTracker.flush();
+    }
   });
 }
 
