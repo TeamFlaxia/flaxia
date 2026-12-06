@@ -132,21 +132,30 @@ export async function writeGuestScript(
 }
 
 export async function installMinecraft(vm: KernelHandle, log: (line: string) => void): Promise<InstallResult> {
-  log('[host] refreshing Debian package lists…');
-  const update = await vm.exec('sudo', ['-n', 'apt-get', 'update'], { user: 'user', timeout: 240_000 });
-  if (update.exitCode !== 0) {
-    const detail = (update.stderr || update.stdout || '').trim().split('\n').slice(-3).join(' ');
-    return { ok: false, message: `Could not refresh Debian package lists${detail ? `: ${detail}` : ''}` };
-  }
-  log(`[host] installing ${MINECRAFT_PACKAGES.join(' ')}…`);
-  const result = await vm.exec(
-    'sudo',
-    ['-n', 'apt-get', 'install', '-y', '--no-install-recommends', ...MINECRAFT_PACKAGES],
-    { user: 'user', timeout: 600_000 },
-  );
-  if (result.exitCode !== 0) {
-    const detail = (result.stderr || result.stdout || '').trim().split('\n').slice(-3).join(' ');
-    return { ok: false, message: `Minecraft dependencies could not be installed${detail ? `: ${detail}` : ''}` };
+  // The image can carry these already; skip a slow package-list refresh then.
+  const present = await vm.exec('sh', ['-c', 'command -v Xorg && command -v java && command -v pipx'], {
+    user: 'user',
+    timeout: 10_000,
+  });
+  if (present.exitCode !== 0) {
+    log('[host] refreshing Debian package lists…');
+    const update = await vm.exec('sudo', ['-n', 'apt-get', 'update'], { user: 'user', timeout: 240_000 });
+    if (update.exitCode !== 0) {
+      const detail = (update.stderr || update.stdout || '').trim().split('\n').slice(-3).join(' ');
+      return { ok: false, message: `Could not refresh Debian package lists${detail ? `: ${detail}` : ''}` };
+    }
+    log(`[host] installing ${MINECRAFT_PACKAGES.join(' ')}…`);
+    const result = await vm.exec(
+      'sudo',
+      ['-n', 'apt-get', 'install', '-y', '--no-install-recommends', ...MINECRAFT_PACKAGES],
+      { user: 'user', timeout: 600_000 },
+    );
+    if (result.exitCode !== 0) {
+      const detail = (result.stderr || result.stdout || '').trim().split('\n').slice(-3).join(' ');
+      return { ok: false, message: `Minecraft dependencies could not be installed${detail ? `: ${detail}` : ''}` };
+    }
+  } else {
+    log('[host] Minecraft dependencies are already in the image.');
   }
   await writeGuestScript(vm, 'x.sh', X_KMS_SH, log);
   await writeGuestScript(vm, 'mc.sh', MC_SH, log);
