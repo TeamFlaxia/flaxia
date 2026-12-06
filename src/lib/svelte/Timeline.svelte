@@ -68,6 +68,10 @@ let hashtag = $state('');
 let forYouQueue: Post[] = [];
 let forYouProfile: RecommendationProfile | null = null;
 let seenIds = new Set<string>();
+// New posts wait in a pill instead of interrupting the reader's scroll
+// position. Opening the pill is the completion cue; recomputing the feed
+// underneath is what makes the return loop feel alive.
+let newPosts = $state<Post[]>([]);
 let generation = 0;
 let destroyed = false;
 let fabButton: HTMLElement | null = null;
@@ -271,6 +275,7 @@ function resetAndLoad(): void {
   loadedOnce = false;
   errorMessage = '';
   items = [];
+  newPosts = [];
   seenIds.clear();
   forYouQueue = [];
   forYouProfile = null;
@@ -288,7 +293,16 @@ function switchMode(next: Mode): void {
 function handleNewPost(post: Post): void {
   // The recommendation API excludes your own posts, so For You must not prepend.
   if (mode === 'foryou') return;
-  items = [post, ...items];
+  if (items.some((item) => !isAd(item) && item.id === post.id)) return;
+  if (newPosts.some((queued) => queued.id === post.id)) return;
+  newPosts = [post, ...newPosts];
+}
+
+function showNewPosts(): void {
+  if (newPosts.length === 0) return;
+  items = [...newPosts, ...items];
+  newPosts = [];
+  postList?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function submitHashtag(): void {
@@ -447,6 +461,13 @@ function updateFab(): void {
 
   {#if errorMessage}
     <div class="timeline-error">{errorMessage}</div>
+  {/if}
+
+  {#if newPosts.length > 0}
+    <button class="new-posts-pill" type="button" onclick={showNewPosts} aria-live="polite">
+      <span class="new-posts-pill-dot" aria-hidden="true"></span>
+      {t('timeline.new_posts', { count: newPosts.length })}
+    </button>
   {/if}
 
   <div bind:this={postList} class="post-list">
