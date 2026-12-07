@@ -80,7 +80,10 @@
     "build:game-loader": "svelte-kit sync && node scripts/patch-native-bridges.mjs && node scripts/build-game-loader.mjs && node scripts/build-offline-game.mjs",
     "test:game-loader:browser": "node --experimental-strip-types --test tests/game-loader.browser.mjs tests/offline-games.browser.mjs",
     "prepublishOnly": "node -e \"console.error('npm publishing is disabled; use the GitHub Release tarball'); process.exit(1)\"",
-    "build:native": "svelte-kit sync && node scripts/docs-manifest.mjs && node scripts/build-maplibre-worker.mjs && npm run build:sdk && npm run build:game-sdk && npm run build:capture && npm run build:pdfjs && npm run build:game-loader && BUILD_TARGET=native vite build"
+    "build:native": "svelte-kit sync && node scripts/docs-manifest.mjs && node scripts/build-maplibre-worker.mjs && npm run build:sdk && npm run build:game-sdk && npm run build:capture && npm run build:pdfjs && npm run build:game-loader && BUILD_TARGET=native vite build",
+    "build:computers-image": "bash packages/flaxia-computers/image/build.sh",
+    "test:computers:browser": "npm run build:native && node --test tests/computers.browser.mjs",
+    "build:xp-css": "node scripts/vendor-xp-css.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.3.4",
@@ -106,6 +109,7 @@
     "@tauri-apps/plugin-http": "^2.8.3",
     "@tauri-apps/plugin-notification": "^2.3.3",
     "@tauri-apps/plugin-opener": "^2.7.2",
+    "@wterm/dom": "0.5.10",
     "dompurify": "^3.0.0",
     "emoji-picker-element": "^1.29.1",
     "emoji-picker-element-data": "^1.8.0",
@@ -122,7 +126,10 @@
     "postal-mime": "^4.2.1",
     "qrcode": "^1.5.4",
     "stripe": "^23.2.0",
-    "web-push": "^4.0.0"
+    "unkernel": "github:TeamFlaxia/unkernel#v0.3.0-flaxia.1",
+    "web-push": "^4.0.0",
+    "wland": "0.1.0-261125-0023837",
+    "xp.css": "^0.2.6"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

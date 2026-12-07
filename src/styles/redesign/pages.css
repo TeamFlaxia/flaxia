@@ -2941,6 +2941,26 @@
   display: none;
 }
 
+/* Flaxia Computers is a full-screen XP desktop: stretch like Arcade and
+   hide Flaxia's own rails (the XP shell owns the whole viewport). */
+#app .main-container:has(.computers-page) {
+  max-width: 100% !important;
+}
+
+#app .main-container:has(.computers-page) > .main-content {
+  flex: 1 1 auto !important;
+  min-width: 0;
+  max-width: none !important;
+  width: 100% !important;
+  border-right: none;
+}
+
+#app .main-container:has(.computers-page) > .left-nav,
+#app .main-container:has(.computers-page) > .right-panel,
+#app .main-container:has(.computers-page) .right-panel {
+  display: none;
+}
+
 /* Arcade is an immersive game view: hide the right rail and let the game
    viewport fill every available pixel. */
 .main-container:has(.arcade-page) {

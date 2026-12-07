@@ -12,7 +12,12 @@ export interface NavItemDef {
   icon: IconName;
 }
 
-export function navItemsFor(signedIn: boolean): NavItemDef[] {
+export interface NavItemsOptions {
+  /** Opt-in experimental features; Computers is hidden until enabled. */
+  experimentalFeatures?: boolean;
+}
+
+export function navItemsFor(signedIn: boolean, { experimentalFeatures = false }: NavItemsOptions = {}): NavItemDef[] {
   const items: NavItemDef[] = [
     { id: 'home', labelKey: 'nav.home', icon: 'home' },
     { id: 'explore', labelKey: 'nav.explore', icon: 'explore' },
@@ -24,10 +29,13 @@ export function navItemsFor(signedIn: boolean): NavItemDef[] {
       { id: 'notifications', labelKey: 'nav.notifications', icon: 'notifications' },
       { id: 'bookmarks', labelKey: 'nav.bookmarks', icon: 'bookmark' },
     );
+    if (experimentalFeatures) {
+      items.push({ id: 'computers', labelKey: 'nav.computers', icon: 'monitor' });
+    }
   }
 
   return items;
 }
 
 /** Sections that are account-only and must never appear in the guest rail. */
-export const ACCOUNT_ONLY_NAV_IDS = ['maps', 'translate', 'notifications', 'bookmarks'] as const;
+export const ACCOUNT_ONLY_NAV_IDS = ['maps', 'translate', 'notifications', 'bookmarks', 'computers'] as const;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ACCOUNT_ONLY_NAV_IDS, navItemsFor } from '../src/lib/nav-items.ts';
 
-const ids = (signedIn: boolean) => navItemsFor(signedIn).map((item) => item.id);
+const ids = (signedIn: boolean, experimentalFeatures = false) =>
+  navItemsFor(signedIn, { experimentalFeatures }).map((item) => item.id);
 
 describe('navItemsFor', () => {
   it('starts every rail with home, explore and arcade', () => {
@@ -26,6 +27,12 @@ describe('navItemsFor', () => {
 
   it('adds notifications and bookmarks once signed in', () => {
     assert.deepEqual(ids(true), ['home', 'explore', 'arcade', 'notifications', 'bookmarks']);
+  });
+
+  it('adds computers only for signed-in users who enabled experimental features', () => {
+    assert.deepEqual(ids(true, true), ['home', 'explore', 'arcade', 'notifications', 'bookmarks', 'computers']);
+    assert.equal(ids(true).includes('computers'), false);
+    assert.equal(ids(false, true).includes('computers'), false);
   });
 
   it('never returns duplicate ids', () => {

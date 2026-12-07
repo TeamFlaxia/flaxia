@@ -47,6 +47,7 @@ const groups = {
     'notification-format',
     'no-npm-publish',
     'crowd-node-entry',
+    'computers',
     'upload-limits',
     // Click-latency regression suites (no dev server required).
     'async-side-effects',
