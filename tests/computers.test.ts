@@ -130,10 +130,11 @@ describe('Flaxia Computers route', () => {
     assert.equal(resolveAuthRedirect('/computers', true), null);
   });
 
-  it('appears only for signed-in users and clears the bottom bar', () => {
-    assert.ok(navItemsFor(true).some((item) => item.id === 'computers'));
-    assert.ok(!navItemsFor(false).some((item) => item.id === 'computers'));
-    assert.equal(viewToBottomNavId('computers'), '');
+  it('appears only for signed-in users with experimental features enabled', () => {
+    assert.ok(navItemsFor(true, { experimentalFeatures: true }).some((item) => item.id === 'computers'));
+    assert.ok(!navItemsFor(true).some((item) => item.id === 'computers'));
+    assert.ok(!navItemsFor(false, { experimentalFeatures: true }).some((item) => item.id === 'computers'));
+    assert.equal(viewToBottomNavId('computers'), 'computers');
   });
 });
 

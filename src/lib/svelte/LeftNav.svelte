@@ -13,6 +13,7 @@ import { isNativeApp, nativeApiHref } from '../native-api.ts';
 import { navItemsFor } from '../nav-items.ts';
 import { navigate } from '../navigation.ts';
 import { iconHtml } from '../post/icon-html.ts';
+import { EXPERIMENTAL_FEATURES_CHANGE_EVENT, getExperimentalFeaturesEnabled } from '../settings.ts';
 import { loadTrendingTags, type TrendingTag } from '../tags/trending.ts';
 
 interface LeftNavUser {
@@ -44,12 +45,15 @@ let popupOpen = $state(false);
 let tags = $state<TrendingTag[]>([]);
 let hiddenForModal = $state(false);
 let showAppPromo = $state(false);
+// Starts off so SSR and hydration agree; the effect below reads the stored
+// preference once mounted and follows later changes from Settings.
+let experimentalFeatures = $state(false);
 
 const user = $derived(props.currentUser ?? null);
 const active = $derived(props.activeItem ?? 'home');
 const unread = $derived(props.unreadCount ?? 0);
 const mailUnread = $derived(props.mailUnreadCount ?? 0);
-const navItems = $derived(navItemsFor(Boolean(user)));
+const navItems = $derived(navItemsFor(Boolean(user), { experimentalFeatures }));
 const displayName = $derived(user?.display_name || user?.username || '');
 const userInitial = $derived((user?.display_name || user?.username || '?').charAt(0).toUpperCase());
 const avatarStyle = $derived(
@@ -82,6 +86,15 @@ $effect(() => {
   if (!popupOpen) return;
   document.addEventListener('click', onDocumentClick);
   return () => document.removeEventListener('click', onDocumentClick);
+});
+
+$effect(() => {
+  const sync = () => {
+    experimentalFeatures = getExperimentalFeaturesEnabled();
+  };
+  sync();
+  window.addEventListener(EXPERIMENTAL_FEATURES_CHANGE_EVENT, sync);
+  return () => window.removeEventListener(EXPERIMENTAL_FEATURES_CHANGE_EVENT, sync);
 });
 
 $effect(() => {

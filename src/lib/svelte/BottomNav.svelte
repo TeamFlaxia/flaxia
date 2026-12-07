@@ -7,7 +7,8 @@ import { attachPlusBadge } from '../avatar.ts';
 import { t } from '../i18n.ts';
 import { nativeApiHref } from '../native-api.ts';
 import { iconHtml } from '../post/icon-html.ts';
-import { BOTTOM_NAV_ITEMS, bottomNavAvatarKey, bottomNavInitial } from './bottom-nav-model.ts';
+import { EXPERIMENTAL_FEATURES_CHANGE_EVENT, getExperimentalFeaturesEnabled } from '../settings.ts';
+import { bottomNavAvatarKey, bottomNavInitial, bottomNavItemsFor } from './bottom-nav-model.ts';
 
 export interface BottomNavUser {
   id: string;
@@ -33,9 +34,22 @@ let active = $state(activeItem);
 // svelte-ignore state_referenced_locally
 let user = $state<BottomNavUser | null>(currentUser);
 let avatarEl = $state<HTMLSpanElement>();
+// Starts off so SSR and hydration agree; the effect below reads the stored
+// preference once mounted and follows later changes from Settings.
+let experimentalFeatures = $state(false);
 
+const items = $derived(bottomNavItemsFor({ experimentalFeatures, signedIn: Boolean(user) }));
 const avatarKey = $derived(bottomNavAvatarKey(user?.avatar_key));
 const avatarStyle = $derived(avatarKey ? `background-image: url(${nativeApiHref(`/api/images/${avatarKey}`)})` : '');
+
+$effect(() => {
+  const sync = () => {
+    experimentalFeatures = getExperimentalFeaturesEnabled();
+  };
+  sync();
+  window.addEventListener(EXPERIMENTAL_FEATURES_CHANGE_EVENT, sync);
+  return () => window.removeEventListener(EXPERIMENTAL_FEATURES_CHANGE_EVENT, sync);
+});
 
 export function setActiveItem(item: string): void {
   active = item;
@@ -69,7 +83,7 @@ $effect(() => {
 </script>
 
 <nav class="bottom-nav">
-  {#each BOTTOM_NAV_ITEMS as item (item.id)}
+  {#each items as item (item.id)}
     <button
       type="button"
       class="bottom-nav-item"

@@ -12,7 +12,12 @@ export interface NavItemDef {
   icon: IconName;
 }
 
-export function navItemsFor(signedIn: boolean): NavItemDef[] {
+export interface NavItemsOptions {
+  /** Opt-in experimental features; Computers is hidden until enabled. */
+  experimentalFeatures?: boolean;
+}
+
+export function navItemsFor(signedIn: boolean, { experimentalFeatures = false }: NavItemsOptions = {}): NavItemDef[] {
   const items: NavItemDef[] = [
     { id: 'home', labelKey: 'nav.home', icon: 'home' },
     { id: 'explore', labelKey: 'nav.explore', icon: 'explore' },
@@ -23,8 +28,10 @@ export function navItemsFor(signedIn: boolean): NavItemDef[] {
     items.push(
       { id: 'notifications', labelKey: 'nav.notifications', icon: 'notifications' },
       { id: 'bookmarks', labelKey: 'nav.bookmarks', icon: 'bookmark' },
-      { id: 'computers', labelKey: 'nav.computers', icon: 'monitor' },
     );
+    if (experimentalFeatures) {
+      items.push({ id: 'computers', labelKey: 'nav.computers', icon: 'monitor' });
+    }
   }
 
   return items;
