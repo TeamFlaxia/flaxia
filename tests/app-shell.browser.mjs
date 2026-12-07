@@ -1717,18 +1717,20 @@ test('Flaxia Computers: Windows XP-style shell, full width, nav hidden', { timeo
     assert.equal(layout.navDisplay, 'none', 'Flaxia left nav hidden inside the XP desktop');
     assert.ok(layout.rightPanelHidden, 'right rail hidden');
 
-    // Windows XP-style oracle: XP.css title bars/window bodies/status bar,
+    // Windows XP-style oracle: the power-on show (BIOS, then the XP splash),
     // taskbar + green Start, window list, tray + clock; semantic HTML.
     await page.waitForSelector('.computers-taskbar.xp-taskbar', { timeout: 10_000 });
     assert.ok(await page.locator('.xp-desktop').count(), 'XP desktop');
     assert.ok(await page.locator('.xp-start').count(), 'green Start button');
-    assert.ok(await page.locator('.window .title-bar .title-bar-text').count(), 'XP title-bar oracle');
-    assert.ok(
-      await page.locator('.window .title-bar-controls button[aria-label="Close"]').count(),
-      'XP title-bar-controls oracle (aria-label)',
-    );
-    assert.ok(await page.locator('.window .window-body').count(), 'XP window-body oracle');
-    assert.ok(await page.locator('.xp-status-bar').count(), 'XP status bar oracle');
+    // While Linux boots the stage shows the power-on show (BIOS, then the XP
+    // splash); if booting already failed, the retry dialog is XP chrome.
+    await page.waitForSelector('.computers-boot, .xp-boot.window', { timeout: 10_000 });
+    if (await page.locator('.computers-boot').count()) {
+      await page.waitForSelector('.computers-boot .splash-screen', { timeout: 10_000 });
+      assert.ok(await page.locator('.computers-boot .splash-progress').count(), 'XP splash progress');
+    } else {
+      assert.ok(await page.locator('.xp-boot.window .title-bar .title-bar-text').count(), 'XP title-bar oracle');
+    }
     const xpFont = await page.evaluate(() => getComputedStyle(document.querySelector('.computers-page')).fontFamily);
     assert.match(xpFont, /Pixelated MS Sans Serif|Tahoma|sans-serif/, `XP.css applied: ${xpFont}`);
     assert.ok(await page.locator('.taskbar-start').count(), 'taskbar Start button');
