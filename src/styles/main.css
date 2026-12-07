@@ -1850,7 +1850,7 @@ h1 {
   .bottom-nav {
     /* Keep the bar fixed to the viewport. `position: sticky` let the browser
      * shift the bar while scrolling, which made Chromium skip painting some
-     * Lucide SVGs at non-100% browser zoom and left the bar below the fold in
+     * Tabler SVGs at non-100% browser zoom and left the bar below the fold in
      * Firefox. Fixed positioning keeps every icon painted; do not add a
      * transform here — it would break `position: fixed` on Android WebView. */
     position: fixed;

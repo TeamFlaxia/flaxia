@@ -17,6 +17,7 @@
       "!!**/migrations",
       "!!src/lib/pdfjs.generated.ts",
       "!!src/lib/offline-game-shell.generated.ts",
+      "!!src/lib/tabler-icons.generated.ts",
       "!!**/*.pem",
       "!!**/*.zip",
       "!!worker-configuration.d.ts",
