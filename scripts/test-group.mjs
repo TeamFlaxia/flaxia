@@ -265,6 +265,7 @@ const groups = {
     'settings/app-update-notice-model',
     'settings/bottom-nav-model',
     'settings/category-specs',
+    'settings/experimental-features',
     'settings/private-notes',
     'settings/svelte-leaves',
     'settings/user-post-list-model',
