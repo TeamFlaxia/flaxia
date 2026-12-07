@@ -77,7 +77,20 @@ disk spec; an existing disk grows, never shrinks).
 ## Image
 
 `packages/flaxia-computers/image/build.sh` builds unkernel's stock `debian`
-distro (pinned `v0.3.0-flaxia.1`) into `public/computers/debian.erofs`. It
+distro (pinned `v0.3.0-flaxia.1`) into `public/computers/debian.erofs`.
+
+The image is ~74 MiB, over Pages' 25 MiB per-file limit, so production serves
+it from the `flaxia-content` R2 bucket through
+`src/routes/computers/debian.erofs/+server.ts` (same origin, Range requests
+forwarded to R2). After a build, upload it once:
+
+```sh
+npx wrangler r2 object put flaxia-content/computers/debian.erofs \
+  --file public/computers/debian.erofs \
+  --content-type application/octet-stream
+```
+
+It
 needs Node.js >= 24 and Zig 0.16 (unkernel's prerequisites) plus network on
 the first run. That
 image already carries the kw layer (kwtty, the wlandr relay, the kwvk ICD)
