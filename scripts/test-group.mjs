@@ -49,6 +49,7 @@ const groups = {
     'crowd-node-entry',
     'computers',
     'computers-image-range',
+    'computers-xp-window-layout',
     'upload-limits',
     // Click-latency regression suites (no dev server required).
     'async-side-effects',
