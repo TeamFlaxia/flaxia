@@ -28,6 +28,20 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
 
+# Flaxia Computers: unkernel needs JSPI + SharedArrayBuffer (cross-origin
+# isolation) and serves the read-only Debian image from the same origin.
+# Scoped to Computers; COEP site-wide would break third-party frames/images.
+/computers
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+
+/computers/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  Cache-Control: public, max-age=0, must-revalidate
+
 # Pinned Crowd browser-node bundle (copied by the Vite build). Path contains
 # the version (v0.11.7-0), so it is safe to cache forever.
 /crowd/*

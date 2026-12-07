@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BOTTOM_NAV_ITEMS, bottomNavAvatarKey, bottomNavInitial } from '../../src/lib/svelte/bottom-nav-model.ts';
+import {
+  BOTTOM_NAV_ITEMS,
+  bottomNavAvatarKey,
+  bottomNavInitial,
+  bottomNavItemsFor,
+} from '../../src/lib/svelte/bottom-nav-model.ts';
 
 describe('svelte/bottom-nav-model', () => {
   it('keeps the four fixed tabs in order', () => {
@@ -13,6 +18,25 @@ describe('svelte/bottom-nav-model', () => {
         ['notifications', 'nav.notifications', 'notifications'],
       ],
     );
+  });
+
+  it('appends computers only for opted-in signed-in users', () => {
+    const base = BOTTOM_NAV_ITEMS.map((item) => item.id);
+    assert.deepEqual(
+      bottomNavItemsFor().map((item) => item.id),
+      base,
+    );
+    assert.deepEqual(
+      bottomNavItemsFor({ experimentalFeatures: true }).map((item) => item.id),
+      base,
+    );
+    assert.deepEqual(
+      bottomNavItemsFor({ experimentalFeatures: true, signedIn: true }).map((item) => item.id),
+      [...base, 'computers'],
+    );
+    const computers = bottomNavItemsFor({ experimentalFeatures: true, signedIn: true }).at(-1);
+    assert.equal(computers?.labelKey, 'nav.computers');
+    assert.equal(computers?.iconName, 'monitor');
   });
 
   it('accepts only the server avatar key shape', () => {

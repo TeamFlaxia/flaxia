@@ -20,6 +20,7 @@ const TITLES: Array<[RegExp, () => string]> = [
   [/^\/privacy/, () => t('legal.privacy_title')],
   [/^\/child-safety/, () => t('legal.child_safety_title')],
   [/^\/download/, () => t('app_download.title')],
+  [/^\/computers/, () => t('page_title.computers')],
   [/^\/admin/, () => t('page_title.admin')],
   [/^\/billing\//, () => t('page_title.billing')],
   [/^\/login/, () => t('nav.login')],

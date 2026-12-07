@@ -362,8 +362,15 @@ function createStaticServer() {
       });
       response.end(body);
     } catch {
-      response.writeHead(404);
-      response.end('not found');
+      // Unknown or unfulfillable paths fall back to the SPA entry.
+      try {
+        const body = await readFile(join(distDir, 'index.html'));
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        response.end(body);
+      } catch {
+        response.writeHead(404);
+        response.end('not found');
+      }
     }
   });
 }
@@ -989,6 +996,21 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       ['arcade', 'bookmarks', 'explore', 'home', 'notifications'],
       'signed-in nav items',
     );
+
+    // Computers is experimental: the nav entry appears only while the switch
+    // is on, and disappears again when it is turned off.
+    const setExperimental = (enabled) =>
+      signed.page.evaluate((value) => {
+        localStorage.setItem('flaxia_experimental_features', String(value));
+        window.dispatchEvent(new CustomEvent('flaxia:experimental-features-change', { detail: value }));
+      }, enabled);
+    await setExperimental(true);
+    await signed.page.waitForSelector('.left-nav .nav-item[data-nav-id="computers"]', { timeout: 10_000 });
+    await setExperimental(false);
+    await signed.page.waitForSelector('.left-nav .nav-item[data-nav-id="computers"]', {
+      state: 'detached',
+      timeout: 10_000,
+    });
     assert.equal(await signed.page.locator('.nav-tag').count(), 2, 'trending tags');
     assert.ok(await signed.page.$('.nav-user-area'), 'signed-in account row');
     assert.equal(await signed.page.$('.nav-auth-buttons'), null);
@@ -1648,6 +1670,81 @@ test('the bottom nav follows the route instead of keeping the Arcade tab', { tim
 
     await navigateTo('/explore');
     assert.deepEqual(await activeTabs(), ['explore']);
+
+    assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join(' | ')}`);
+  });
+});
+
+test('Flaxia Computers: Windows XP-style shell, full width, nav hidden', { timeout: 180000 }, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(String(error)));
+    await page.route('**/api/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/me') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ user: { id: 'u1', username: 'mikan', display_name: 'Mikan', language: 'en' } }),
+        });
+      }
+      if (path === '/api/auth/recovery/status') return route.fulfill({ status: 404, body: '{}' });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto(`${origin}/computers`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.computers-page', { timeout: 60_000 });
+
+    // Arcade-style full width, right rail + Flaxia left nav hidden on /computers.
+    const layout = await page.evaluate(() => {
+      const main = document.querySelector('.main-container');
+      const nav = document.querySelector('.left-nav');
+      const content = document.querySelector('.main-content');
+      const navBox = nav?.getBoundingClientRect();
+      return {
+        mainMaxWidth: main ? getComputedStyle(main).maxWidth : null,
+        mainWidth: main?.getBoundingClientRect().width ?? 0,
+        viewport: window.innerWidth,
+        navDisplay: nav ? getComputedStyle(nav).display : null,
+        rightPanelHidden:
+          !document.querySelector('.right-panel') ||
+          getComputedStyle(document.querySelector('.right-panel')).display === 'none',
+      };
+    });
+    assert.equal(layout.mainMaxWidth, '100%', 'full width like Arcade');
+    assert.ok(layout.mainWidth >= layout.viewport - 1, 'main container stretches to the viewport');
+    assert.equal(layout.navDisplay, 'none', 'Flaxia left nav hidden inside the XP desktop');
+    assert.ok(layout.rightPanelHidden, 'right rail hidden');
+
+    // Windows XP-style oracle: XP.css title bars/window bodies/status bar,
+    // taskbar + green Start, window list, tray + clock; semantic HTML.
+    await page.waitForSelector('.computers-taskbar.xp-taskbar', { timeout: 10_000 });
+    assert.ok(await page.locator('.xp-desktop').count(), 'XP desktop');
+    assert.ok(await page.locator('.xp-start').count(), 'green Start button');
+    assert.ok(await page.locator('.window .title-bar .title-bar-text').count(), 'XP title-bar oracle');
+    assert.ok(
+      await page.locator('.window .title-bar-controls button[aria-label="Close"]').count(),
+      'XP title-bar-controls oracle (aria-label)',
+    );
+    assert.ok(await page.locator('.window .window-body').count(), 'XP window-body oracle');
+    assert.ok(await page.locator('.xp-status-bar').count(), 'XP status bar oracle');
+    const xpFont = await page.evaluate(() => getComputedStyle(document.querySelector('.computers-page')).fontFamily);
+    assert.match(xpFont, /Pixelated MS Sans Serif|Tahoma|sans-serif/, `XP.css applied: ${xpFont}`);
+    assert.ok(await page.locator('.taskbar-start').count(), 'taskbar Start button');
+    assert.ok(await page.locator('.computers-taskbar .taskbar-apps[data-window-count]').count(), 'open-window list');
+    assert.ok(await page.locator('.computers-taskbar .taskbar-tray').count(), 'taskbar tray');
+    assert.ok((await page.locator('.computers-taskbar .taskbar-clock').textContent())?.length, 'taskbar clock');
+    assert.ok(await page.locator('.computers-stage').count(), 'PC-style stage');
+    // No iframe, no React-only marker: it's a normal page.
+    assert.equal(await page.locator('.computers-page iframe').count(), 0, 'not an iframe');
+
+    // Rendered screenshot artifact.
+    const outDir = join(fileURLToPath(new URL('.', import.meta.url)), 'test-results');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    await mkdir(outDir, { recursive: true });
+    await page.screenshot({ path: join(outDir, 'computers-xp.png'), fullPage: true });
+    await writeFile(join(outDir, 'computers-layout.json'), JSON.stringify(layout, null, 2));
 
     assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join(' | ')}`);
   });
