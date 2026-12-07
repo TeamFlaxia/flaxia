@@ -119,10 +119,14 @@ test('Flaxia Computers shell screenshots', { skip: !hasImage, timeout: 900_000 }
     await page.goto(`${origin}/computers`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.computers-page', { timeout: 60_000 });
     // The guest is up (the Start button enables when the desktop attached).
-    await page.waitForFunction(() => {
-      const b = document.querySelector('.taskbar-start');
-      return !!b && !b.hasAttribute('disabled');
-    }, null, { timeout: 600_000 });
+    await page.waitForFunction(
+      () => {
+        const b = document.querySelector('.taskbar-start');
+        return !!b && !b.hasAttribute('disabled');
+      },
+      null,
+      { timeout: 600_000 },
+    );
 
     // A terminal, as on the first run.
     await page.locator('.taskbar-start').click();

@@ -141,7 +141,9 @@ test('Flaxia Computers: real Wayland window syncs into the taskbar + screenshot'
       if (/~ ⇒\s*$/m.test(text) && /firefox-esr/.test(text)) break;
       await page.waitForTimeout(10_000);
     }
-    const beforeFirefox = Number(await page.locator('.computers-taskbar .taskbar-apps').getAttribute('data-window-count'));
+    const beforeFirefox = Number(
+      await page.locator('.computers-taskbar .taskbar-apps').getAttribute('data-window-count'),
+    );
     await termInput.focus();
     await page.keyboard.type('wland firefox-esr\n');
 

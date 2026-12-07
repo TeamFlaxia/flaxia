@@ -916,7 +916,7 @@ let selectedIcon = $state<string | null>(null);
     />
 
     {#if !started && status.phase !== 'idle'}
-      <div class="xp-boot-toast window" role="status">
+      <div class="xp-boot-toast xp-boot window" role="status">
         <div class="title-bar">
           <div class="title-bar-text">{t('computers.title')}</div>
         </div>

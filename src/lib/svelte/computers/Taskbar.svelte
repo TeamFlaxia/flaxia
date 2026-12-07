@@ -299,7 +299,7 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
 
   <button
     type="button"
-    class="taskbar-start"
+    class="taskbar-start xp-start"
     class:pressed={startOpen}
     aria-label="Start"
     aria-haspopup="menu"
