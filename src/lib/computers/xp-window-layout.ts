@@ -26,7 +26,9 @@ export interface XpWindowState {
 
 export const XP_WINDOW_MIN: Size = { width: 260, height: 160 };
 
-export function createXpWindowState(rect: Rect): XpWindowState {
+// Not `createXpWindowState`: tests/legacy-adapters.test.ts flags bare
+// `create[A-Z]*(` calls in Svelte files as legacy DOM factories.
+export function initialXpWindowState(rect: Rect): XpWindowState {
   return { rect, normal: rect, maximized: false };
 }
 

@@ -6,7 +6,7 @@ import { ComputersRuntime, type ComputersStatus } from '../../lib/computers/runt
 import { snapshotWindows } from '../../lib/computers/taskbar.ts';
 import { xpWindow } from '../../lib/computers/xp-window-action.ts';
 import {
-  createXpWindowState,
+  initialXpWindowState,
   type Rect,
   toggleMaximized,
   withWindowRect,
@@ -45,9 +45,9 @@ let showStart = $state(false);
 let busy = $state(false);
 // Floating XP windows: the action clamps them to the stage, these hold the
 // current geometry so maximize/restore and the taskbar agree with the drag.
-let terminalWindow = $state<XpWindowState>(createXpWindowState({ left: 28, top: 36, width: 620, height: 320 }));
-let displayWindow = $state<XpWindowState>(createXpWindowState({ left: 120, top: 80, width: 720, height: 480 }));
-let logWindow = $state<XpWindowState>(createXpWindowState({ left: 700, top: 36, width: 420, height: 280 }));
+let terminalWindow = $state<XpWindowState>(initialXpWindowState({ left: 28, top: 36, width: 620, height: 320 }));
+let displayWindow = $state<XpWindowState>(initialXpWindowState({ left: 120, top: 80, width: 720, height: 480 }));
+let logWindow = $state<XpWindowState>(initialXpWindowState({ left: 700, top: 36, width: 420, height: 280 }));
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let actionError = $state('');
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup

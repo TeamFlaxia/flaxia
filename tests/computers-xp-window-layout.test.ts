@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   clampWindowRect,
-  createXpWindowState,
+  initialXpWindowState,
   moveWindowRect,
   resizeWindowRect,
   toggleMaximized,
@@ -127,7 +127,7 @@ describe('resizeWindowRect', () => {
 
 describe('toggleMaximized', () => {
   it('fills the stage and restores the floating rect', () => {
-    const state = createXpWindowState({ left: 50, top: 60, width: 400, height: 300 });
+    const state = initialXpWindowState({ left: 50, top: 60, width: 400, height: 300 });
     const maximized = toggleMaximized(state, BOUNDS);
     assert.deepEqual(maximized.rect, { left: 0, top: 0, width: 1000, height: 700 });
     assert.equal(maximized.maximized, true);
@@ -139,7 +139,7 @@ describe('toggleMaximized', () => {
 
 describe('withWindowRect', () => {
   it('un-maximizes when the user drags a maximized window', () => {
-    const maximized = toggleMaximized(createXpWindowState({ left: 50, top: 60, width: 400, height: 300 }), BOUNDS);
+    const maximized = toggleMaximized(initialXpWindowState({ left: 50, top: 60, width: 400, height: 300 }), BOUNDS);
     const dragged = withWindowRect(maximized, { left: 80, top: 90, width: 400, height: 300 });
     assert.deepEqual(dragged.rect, { left: 80, top: 90, width: 400, height: 300 });
     assert.equal(dragged.maximized, false);
