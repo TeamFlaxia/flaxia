@@ -46,6 +46,11 @@ describe('parseRoute', () => {
     assert.equal(search?.searchType, 'users');
   });
 
+  it('parses the analytics route', () => {
+    assert.equal(parseRoute('/analytics', '')?.view, 'analytics');
+    assert.equal(parseRoute('/analytics/', '')?.view, 'analytics');
+  });
+
   it('parses admin tabs with alerts as default', () => {
     assert.equal(parseRoute('/admin', '')?.adminTab, 'alerts');
     assert.equal(parseRoute('/admin/users', '')?.adminTab, 'users');

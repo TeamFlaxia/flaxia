@@ -22,7 +22,6 @@ import {
 } from '../profile/modals.ts';
 import { signalSsrHandover } from '../ssr-handover.ts';
 import { mountPostCard } from '../timeline/cards.ts';
-import AnalyticsPanel from './AnalyticsPanel.svelte';
 
 interface CurrentUser {
   username: string;
@@ -52,9 +51,10 @@ interface Props {
   currentUser: CurrentUser | null;
   sandboxOrigin: string;
   onOpenSettings?: () => void;
+  onOpenAnalytics?: () => void;
 }
 
-let { username, currentUser = null, sandboxOrigin, onOpenSettings }: Props = $props();
+let { username, currentUser = null, sandboxOrigin, onOpenSettings, onOpenAnalytics }: Props = $props();
 
 let root: HTMLDivElement;
 let banner: HTMLDivElement;
@@ -389,8 +389,9 @@ onDestroy(() => {
           <div class="profile-bio">{#if bioHtml}{@html bioHtml}{:else}{bioText}{/if}</div>
           <div bind:this={joinedEl} class="profile-joined-date">{data?.created_at ? t('profile.joined', { date: new Date(data.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) }) : t('profile.joined', { date: t('common.loading') })}</div>
           {#if own}
-            <div class="profile-own-actions" style="display:flex;">
+            <div class="profile-own-actions" style="display:flex;flex-wrap:wrap;">
               <button class="profile-button profile-button--secondary" type="button" onclick={editProfile}>{t('profile.edit')}</button>
+              <button class="profile-button profile-button--secondary" type="button" onclick={() => onOpenAnalytics?.()}>{t('nav.analytics')}</button>
               <button class="profile-button profile-button--secondary" type="button" onclick={() => onOpenSettings?.()}>{t('nav.settings')}</button>
             </div>
           {/if}
@@ -406,10 +407,6 @@ onDestroy(() => {
         <div class="profile-stat profile-stat--link profile-stat--quiet" onclick={() => openBlockedUsers(() => { blockedCount = Math.max(0, blockedCount - 1); })} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter') openBlockedUsers(() => {}); }}><span class="stat-number">{formatCount(blockedCount)}</span> {t('profile.blocked_label')}</div>
       {/if}
     </div>
-
-    {#if own}
-      <AnalyticsPanel variant="profile" />
-    {/if}
 
     {#if !own}
       <hr />

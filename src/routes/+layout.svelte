@@ -59,6 +59,7 @@ const SELF_TITLE_TAG_ROUTES: ReadonlySet<string> = new Set([
 // generic title/canonical tags.
 const PRIVATE_ROUTE_IDS: ReadonlySet<string> = new Set([
   '/settings',
+  '/analytics',
   '/mail',
   '/mail/compose',
   '/mail/settings',

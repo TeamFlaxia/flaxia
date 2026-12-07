@@ -21,6 +21,7 @@ onMount(() => {
       currentUser={currentUser as never}
       sandboxOrigin={import.meta.env.VITE_SANDBOX_ORIGIN || "https://sandbox.flaxia.app"}
       onOpenSettings={() => void navigate("/settings")}
+      onOpenAnalytics={() => void navigate("/analytics")}
     />
 {/key}
 </ShellLayout>

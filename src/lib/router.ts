@@ -20,6 +20,7 @@ export type RouteView =
   | 'docs'
   | 'admin'
   | 'settings'
+  | 'analytics'
   | 'arcade'
   | 'maps'
   | 'billing-success'
@@ -156,6 +157,11 @@ export function parseRoute(path: string, search: string): RouteInfo | null {
 
   if (cleanPath === '/settings') {
     return { view: 'settings', postId: null, username: null, tag: null };
+  }
+
+  // Activity analytics - requires auth
+  if (cleanPath === '/analytics') {
+    return { view: 'analytics', postId: null, username: null, tag: null };
   }
 
   // Mail routes - requires auth (docs/mail.md §10)
