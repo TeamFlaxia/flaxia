@@ -4,13 +4,16 @@
 // per file), so it lives in the `flaxia-content` R2 bucket and this same-origin
 // route streams it. Same origin keeps it usable under COEP, and unkernel reads
 // it lazily with Range requests, which are forwarded to R2.
+import type { BlobStore } from '../../../../functions/lib/ports/index.ts';
 import { parseByteRange } from '../../../lib/computers/image-range.ts';
 import type { RequestHandler } from './$types';
 
 const IMAGE_KEY = 'computers/debian.erofs';
 
 const handle: RequestHandler = async ({ request, platform }) => {
-  const bucket = (platform?.env as { BUCKET?: R2Bucket } | undefined)?.BUCKET;
+  // The R2 binding satisfies BlobStore; route code stays on the port type so
+  // no Cloudflare dependency leaks past the adapter boundary.
+  const bucket = (platform?.env as { BUCKET?: BlobStore } | undefined)?.BUCKET;
   if (!bucket) return new Response('Computers image storage is unavailable.', { status: 503 });
 
   const head = await bucket.head(IMAGE_KEY);
