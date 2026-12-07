@@ -993,9 +993,24 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       await signed.page
         .locator('.left-nav .nav-item')
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-nav-id')).sort()),
-      ['arcade', 'bookmarks', 'computers', 'explore', 'home', 'notifications'],
+      ['arcade', 'bookmarks', 'explore', 'home', 'notifications'],
       'signed-in nav items',
     );
+
+    // Computers is experimental: the nav entry appears only while the switch
+    // is on, and disappears again when it is turned off.
+    const setExperimental = (enabled) =>
+      signed.page.evaluate((value) => {
+        localStorage.setItem('flaxia_experimental_features', String(value));
+        window.dispatchEvent(new CustomEvent('flaxia:experimental-features-change', { detail: value }));
+      }, enabled);
+    await setExperimental(true);
+    await signed.page.waitForSelector('.left-nav .nav-item[data-nav-id="computers"]', { timeout: 10_000 });
+    await setExperimental(false);
+    await signed.page.waitForSelector('.left-nav .nav-item[data-nav-id="computers"]', {
+      state: 'detached',
+      timeout: 10_000,
+    });
     assert.equal(await signed.page.locator('.nav-tag').count(), 2, 'trending tags');
     assert.ok(await signed.page.$('.nav-user-area'), 'signed-in account row');
     assert.equal(await signed.page.$('.nav-auth-buttons'), null);
