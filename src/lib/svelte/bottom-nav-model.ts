@@ -10,8 +10,8 @@ export interface BottomNavItem {
 
 export const BOTTOM_NAV_ITEMS = [
   { id: 'home', labelKey: 'nav.home', iconName: 'home' },
-  { id: 'explore', labelKey: 'nav.explore', iconName: 'search' },
-  { id: 'arcade', labelKey: 'nav.arcade', iconName: 'game' },
+  { id: 'explore', labelKey: 'nav.explore', iconName: 'explore' },
+  { id: 'arcade', labelKey: 'nav.arcade', iconName: 'arcade' },
   { id: 'notifications', labelKey: 'nav.notifications', iconName: 'notifications' },
 ] as const satisfies readonly BottomNavItem[];
 

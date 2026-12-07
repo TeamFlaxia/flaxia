@@ -13,8 +13,8 @@ describe('svelte/bottom-nav-model', () => {
       BOTTOM_NAV_ITEMS.map((item) => [item.id, item.labelKey, item.iconName]),
       [
         ['home', 'nav.home', 'home'],
-        ['explore', 'nav.explore', 'search'],
-        ['arcade', 'nav.arcade', 'game'],
+        ['explore', 'nav.explore', 'explore'],
+        ['arcade', 'nav.arcade', 'arcade'],
         ['notifications', 'nav.notifications', 'notifications'],
       ],
     );
