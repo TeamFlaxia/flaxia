@@ -9,11 +9,11 @@ import { assetUrl, escapeHtml, renderPostMedia } from './render-post-media.ts';
 export { assetUrl, escapeHtml } from './render-post-media.ts';
 
 /**
- * Lucide "leaf" icon as inline SVG. Used for the Fresh (like) count in SSR
- * HTML so the icon matches the SPA's Lucide icon instead of an emoji.
+ * Tabler "leaf" icon as inline SVG. Used for the Fresh (like) count in SSR
+ * HTML so the icon matches the SPA's Tabler icon instead of an emoji.
  */
 export function renderFreshIcon(className = 'ssr-fresh-icon'): string {
-  return `<svg class="${className}" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 20a10 10 0 0010-10 25.9 25.9 0 00-1.04-7.281 1 1 0 00-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0011 20"/><path d="M2 21a5 5 0 012.911-4.544C7.613 15.212 8.351 15.24 11 13"/></svg>`;
+  return `<svg class="${className}" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 21c.5 -4.5 2.5 -8 7 -10"/><path d="M9 18c6.218 0 10.5 -3.288 11 -12v-2h-4.014c-9 0 -11.986 4 -12 9c0 1 0 3 2 5h3l.014 0"/></svg>`;
 }
 
 export interface PostRow {
