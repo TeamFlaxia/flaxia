@@ -21,6 +21,7 @@ describe('settings/category-specs', () => {
       'billing',
       'crowd',
       'maps',
+      'experimental',
       'bug-report',
     ]);
     assert.equal(new Set(ids(SETTINGS_CATEGORY_SPECS)).size, SETTINGS_CATEGORY_SPECS.length);
@@ -44,6 +45,13 @@ describe('settings/category-specs', () => {
     assert.deepEqual(appearance.sections, ['display', 'language']);
     assert.equal(appearance.groupKey, 'settings.group_preferences');
 
+    const experimental = SETTINGS_CATEGORY_SPECS.find((spec) => spec.id === 'experimental');
+    assert.ok(experimental);
+    assert.equal(experimental.groupKey, 'settings.group_preferences');
+    assert.equal(experimental.iconName, 'experimental');
+    assert.deepEqual(experimental.sections, ['experimental']);
+    assert.equal(experimental.visibility, 'always');
+
     const bug = SETTINGS_CATEGORY_SPECS.find((spec) => spec.id === 'bug-report');
     assert.ok(bug);
     assert.equal(bug.groupKey, 'settings.group_other');
@@ -51,7 +59,7 @@ describe('settings/category-specs', () => {
 
   it('drops account-owned categories for guests', () => {
     const guest = resolveSettingsCategorySpecs({ signedIn: false });
-    assert.deepEqual(ids(guest), ['appearance', 'crowd', 'maps', 'bug-report']);
+    assert.deepEqual(ids(guest), ['appearance', 'crowd', 'maps', 'experimental', 'bug-report']);
   });
 
   it('keeps every category for signed-in web users', () => {
@@ -71,6 +79,7 @@ describe('settings/category-specs', () => {
       'titles',
       'crowd',
       'maps',
+      'experimental',
       'bug-report',
     ]);
   });
@@ -89,7 +98,7 @@ describe('settings/category-specs', () => {
       groups.map((group) => [group.key, ids(group.items)]),
       [
         ['settings.group_account', ['account', 'security']],
-        ['settings.group_preferences', ['appearance', 'emoji', 'titles', 'maps']],
+        ['settings.group_preferences', ['appearance', 'emoji', 'titles', 'maps', 'experimental']],
         ['settings.group_more', ['billing', 'crowd']],
         ['settings.group_other', ['bug-report']],
       ],

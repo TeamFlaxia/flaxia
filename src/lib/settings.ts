@@ -3,8 +3,10 @@ export type ReplyStyle = 'twitter' | '2ch';
 const REPLY_STYLE_KEY = 'flaxia_reply_style';
 const NSFW_KEY = 'flaxia_show_nsfw';
 const DATA_SAVER_KEY = 'flaxia_data_saver';
+const EXPERIMENTAL_FEATURES_KEY = 'flaxia_experimental_features';
 
 export const DATA_SAVER_CHANGE_EVENT = 'flaxia:data-saver-change';
+export const EXPERIMENTAL_FEATURES_CHANGE_EVENT = 'flaxia:experimental-features-change';
 
 export function getReplyStyle(): ReplyStyle {
   try {
@@ -48,6 +50,29 @@ export function setDataSaverMode(enabled: boolean): void {
   } catch {}
   try {
     window.dispatchEvent(new CustomEvent(DATA_SAVER_CHANGE_EVENT, { detail: enabled }));
+  } catch {
+    // Non-DOM test environments (e.g. node --test) have no window.
+  }
+}
+
+/**
+ * Master switch for opt-in, unfinished features. Off unless the user enabled
+ * it in Settings, so experimental code paths never run by default.
+ */
+export function getExperimentalFeaturesEnabled(): boolean {
+  try {
+    return localStorage.getItem(EXPERIMENTAL_FEATURES_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setExperimentalFeaturesEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(EXPERIMENTAL_FEATURES_KEY, String(enabled));
+  } catch {}
+  try {
+    window.dispatchEvent(new CustomEvent(EXPERIMENTAL_FEATURES_CHANGE_EVENT, { detail: enabled }));
   } catch {
     // Non-DOM test environments (e.g. node --test) have no window.
   }
