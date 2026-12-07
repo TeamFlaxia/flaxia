@@ -8,6 +8,7 @@ import {
   COMPUTERS_DISK_VERSION,
   COMPUTERS_IMAGE_PATH,
   COMPUTERS_MEMORY_MIB,
+  COMPUTERS_NET_ROUTES,
   COMPUTERS_WAYLAND_PORT,
   COMPUTERS_WISP_SERVERS,
   computersAccountKey,
@@ -55,6 +56,14 @@ describe('Flaxia Computers config', () => {
     assert.deepEqual(computersWispServers('   '), [...COMPUTERS_WISP_SERVERS]);
   });
 
+  it('routes Debian apt traffic through fetch() like unkernel.dev', () => {
+    // apt talks plain HTTP to deb.debian.org; answering it with fetch() from
+    // the CORS mirror is what makes apt work where the Wisp path stalls.
+    assert.equal(COMPUTERS_NET_ROUTES['deb.debian.org'], 'https://mirror.unkernel.dev/deb');
+    assert.equal(COMPUTERS_NET_ROUTES['mirror.unkernel.dev'], 'https://mirror.unkernel.dev');
+    assert.ok(Object.isFrozen(COMPUTERS_NET_ROUTES));
+  });
+
   it('is sized like a small PC and talks to the guest relay on vsock 1023', () => {
     assert.equal(COMPUTERS_MEMORY_MIB, 2048);
     assert.equal(COMPUTERS_CPUS, 4);
@@ -66,17 +75,27 @@ describe('Flaxia Computers XP shell', () => {
   it('uses scoped XP.css and XP semantic window chrome', () => {
     const css = read('../src/lib/computers/xp.css');
     assert.match(css, /@scope \(\.computers-page\) \{/m);
-    assert.match(css, /xp\.css\/dist\/XP\.css|Generated from xp.css/);
+    assert.match(css, /xp\.css\/dist\/XP\.css|Generated from xp\.css/);
 
     const page = read('../src/lib/svelte/ComputersPage.svelte');
     assert.match(page, /xp-desktop/);
-    assert.match(page, /class="title-bar"/);
-    assert.match(page, /class="title-bar-text"/);
-    assert.match(page, /class="title-bar-controls"/);
-    assert.match(page, /aria-label="Close"/);
-    assert.match(page, /class="window-body/);
-    assert.match(page, /class="status-bar xp-status-bar"/);
-    assert.match(page, /class="taskbar-start xp-start"/);
+    assert.match(page, /WindowFrame/);
+    assert.match(page, /Taskbar/);
+    assert.match(page, /Launcher/);
+    assert.match(page, /SettingsApp/);
+
+    // The window chrome and its controls live in the reusable frame.
+    const frame = read('../src/lib/svelte/computers/WindowFrame.svelte');
+    assert.match(frame, /class="title-bar xp-title"/);
+    assert.match(frame, /class="title-bar-text"/);
+    assert.match(frame, /class="title-bar-controls"/);
+    assert.match(frame, /aria-label="Close"/);
+    assert.match(frame, /class="window-body xp-body"/);
+    assert.match(frame, /class="status-bar xp-status-bar"/);
+
+    // The taskbar keeps the XP start button.
+    const taskbar = read('../src/lib/svelte/computers/Taskbar.svelte');
+    assert.match(taskbar, /class="taskbar-start/);
   });
 
   it('hides Flaxia rails inside the XP desktop but keeps it full width', () => {
@@ -157,7 +176,9 @@ describe('Flaxia Computers packaging', () => {
     const runtime = read('../src/lib/computers/runtime.ts');
     assert.doesNotMatch(runtime, /Xorg|xfce4|xserver/i);
     assert.match(runtime, /shm: true/);
-    assert.match(runtime, /net: \{ kind: 'net', backend: \{ kind: 'wisp', servers: this\.#wispServers \} \}/);
+    assert.match(runtime, /kind: 'wisp', servers: this\.#wispServers, routes:/);
+    // apt's plain-HTTP hosts are answered by fetch() from unkernel's mirror.
+    assert.match(runtime, /COMPUTERS_NET_ROUTES/);
   });
 
   it('mounts wland over the guest relay and wterm on the guest pty', () => {
@@ -187,7 +208,8 @@ describe('Flaxia Computers packaging', () => {
 
   it('holds a per-account cross-tab disk lock', () => {
     const runtime = read('../src/lib/computers/runtime.ts');
-    assert.match(runtime, /navigator\.locks\.request/);
+    const lock = read('../src/lib/computers/shell/disk-lock.ts');
+    assert.match(lock, /navigator\.locks\.request/);
     assert.match(runtime, /kwdisk:\$\{computersDiskName/);
     assert.doesNotMatch(runtime, /allow-same-origin/);
     // The lock only goes back after the kernel worker stopped: a second tab
@@ -233,9 +255,12 @@ describe('Flaxia Computers apps and display', () => {
 
     const page = read('../src/lib/svelte/ComputersPage.svelte');
     assert.match(page, /computers-display-canvas/);
-    assert.match(page, /openMinecraft/);
-    assert.match(page, /openOpenCode/);
     assert.match(page, /startDisplaySurface/);
+    // Apps come from the ported unkernel registry and run through the shared runtime.
+    assert.match(page, /launchApp/);
+    assert.match(page, /appById/);
+    assert.match(page, /SettingsApp/);
+    assert.match(page, /Taskbar/);
   });
 
   it('adds Minecraft and OpenCode strings to both locales', () => {

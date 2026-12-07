@@ -1,9 +1,11 @@
 # Flaxia Computers
 
-- Status: v2 (portable mode; Flaxia-owned Wisp proxy and snapshots later)
-- Updated: 2026-12-06
+- Status: v3 (unkernel's PC UI ported to the XP shell; portable mode,
+  Flaxia-owned Wisp proxy and snapshots later)
+- Updated: 2026-12-07
 - Related: `packages/flaxia-computers/`, `src/routes/computers/`,
-  `src/lib/computers/`, `packages/flaxia-computers/image/build.sh`
+  `src/lib/computers/`, `src/lib/svelte/computers/`,
+  `packages/flaxia-computers/image/build.sh`
 
 Flaxia Computers gives every Flaxia account one portable Debian 13 PC. It is
 a normal Flaxia page (`/computers`, SvelteKit + ShellLayout), not an iframe:
@@ -13,6 +15,36 @@ manager, titlebars and app windows are wland's, and the UI is **Svelte 5 +
 scoped XP.css (Windows XP-style, no React)**. The one X11 path is Minecraft:
 LWJGL's GLFW is X11-only, so the game runs on a guest Xorg (modesetting +
 glamor) and paints into the page's Display window.
+
+## Shell (ported from unkernel's PC UI)
+
+The page's own desktop shell is a port of unkernel.dev's PC interface into
+Svelte, keeping the Windows XP skin:
+
+- **Taskbar / dock** (`src/lib/svelte/computers/Taskbar.svelte`): the XP start
+  button and tray, with unkernel's Dock in the middle: a magnifying strip of
+  launcher, pinned and open-window tiles with running dots, one hover label,
+  a tile menu, and auto-hide with the same reveal delays (120 ms mouse reveal,
+  350 ms hide, 2500 ms after touch).
+- **Launcher** (`Launcher.svelte`, `src/lib/computers/shell/launcher-model.ts`):
+  unkernel's app grid, folders and search over the same app catalog.
+- **App catalog** (`src/lib/computers/apps/`): unkernel's 81 launcher apps in
+  their 11 groups, ported as data (MIT). Terminal apps run in the guest
+  through `src/lib/computers/shell/app-runtime.ts` (apt packages, guest files,
+  downloads and the app's commands in a terminal); page apps open the shell's
+  windows.
+- **Settings** (`SettingsApp.svelte`): unkernel's sections (Machine, Storage,
+  Network, Display and sound, Desktop, Keyboard, Session, About) in an XP
+  two-pane window, wired to Flaxia's runtime, disk, prefs and shortcut table.
+- **Windows** (`WindowFrame.svelte`, `src/lib/computers/shell/page-windows.svelte.ts`,
+  `effects.ts`, `snap.ts`): XP frames for the page's windows with unkernel's
+  open/close/minimize/restore effects (genie into the taskbar tile), FLIP for
+  maximize/restore, edge snapping, dragging and resizing.
+- **Guest windows** (`guest-wm.ts`): the taskbar can tile the guest's Wayland
+  windows into halves and quarters through wland's `setTiled`, and restore
+  their own size.
+- **Keyboard** (`src/lib/computers/shell/keys.ts`): unkernel's Ctrl-A prefix
+  table (Ctrl-Shift chords, Apple Cmd variants) bound to the shell's actions.
 
 ## Contract
 
@@ -26,12 +58,12 @@ glamor) and paints into the page's Display window.
 | OS | Debian 13 (trixie) |
 | Desktop | wland (Wayland compositor in WebAssembly), apps as windows |
 | X11 / Xfce | X11 only for Minecraft's Display window (guest Xorg modesetting/glamor); no Xfce |
-| UI | Svelte 5 + scoped XP.css (no React) |
+| UI | Svelte 5 + scoped XP.css (no React); the desktop shell is unkernel's PC UI ported |
 | Terminal | wterm (`@wterm/dom`) on the guest's pty (kwtty) |
-| Apps | Firefox (Wayland), OpenCode (terminal), Minecraft Java 1.16.5 (X11 Display) |
+| Apps | unkernel's launcher catalog (81 apps, 11 groups) running in the guest; Firefox, Minecraft Java 1.16.5 (X11 Display) and the terminal among them |
 | Sound | guest ALSA through `createAudioOut` (user-gesture enable) |
 | Data disk | 4 GiB per account, IndexedDB (`kwdata`) |
-| Network | guest TCP through a Wisp proxy (v1: `wss://wisp.unkernel.dev:6680/`) |
+| Network | guest TCP through a Wisp proxy (v1: `wss://wisp.unkernel.dev:6680/`), with Debian's apt hosts answered by `fetch()` from unkernel's CORS mirror |
 | Persistence | account-scoped `kwdata` disk |
 | Cross-device sync | no (later) |
 | Shared running VM | no |
@@ -42,11 +74,12 @@ stay on the account's own data disk.
 ## v2 acceptance
 
 Inside the page's desktop, the terminal runs `uname -a` and
-`cat /etc/os-release` (Debian 13), Firefox opens a Google search, OpenCode
-opens in a terminal, and Minecraft Java Edition 1.16.5 reaches its title
-screen in the Display window. Minecraft is the newest release that runs on
-the guest's OpenGL 2.1 (1.17+ need a 3.2 core profile); guest GL is
-accelerated through virgl on the page's WebGL2.
+`cat /etc/os-release` (Debian 13), Firefox opens a Google search, and
+Minecraft Java Edition 1.16.5 reaches its title screen in the Display window.
+Minecraft is the newest release that runs on the guest's OpenGL 2.1 (1.17+
+need a 3.2 core profile); guest GL is accelerated through virgl on the page's
+WebGL2. The launcher lists the same apps as unkernel.dev, and a terminal app
+installs what it names with apt on first launch.
 
 ## Runtime
 
@@ -67,12 +100,24 @@ disk spec; an existing disk grows, never shrinks).
 
 ## Apps
 
-- **Firefox** — Debian's `firefox-esr` on wland, installed on first use.
-- **OpenCode** — the image's `/usr/lib/kw/bin/opencode`, opened in a wterm
-  terminal; the same shell has Node, npm and Python for writing programs.
+The launcher is unkernel's app catalog (ported, MIT): 81 apps in 11 groups
+(system, agents, tools, runtimes, servers, linux, browsers, desktop, games,
+media, gl). Each app's metadata, icon, package list, files and commands are
+the same as on unkernel.dev; `app-runtime.ts` runs them in this guest:
+
+- **Firefox** / **Chromium** / **Ladybird** — Wayland windows on wland,
+  installed on first use.
 - **Minecraft Java 1.16.5** — `portablemc` (pipx) with aarch64 LWJGL 3.3.1
   and OpenJDK 21, on the guest Xorg. The first launch installs X/Java/pipx
   and downloads a few hundred MB from Mojang into `~/.minecraft`.
+- **Terminal apps** (htop, tmux, nvim, Doom, the games, the agents, the
+  runtimes, …) open in a wterm terminal after their apt packages are in.
+- **Display** (X11) and the **System** window (status, environment, kernel
+  log, errors) are the page's own.
+- **Settings** is the page's own, on unkernel's sections.
+
+An app that needs a device this page does not offer (serial, Bluetooth, the
+camera) shows why in the launcher instead of starting.
 
 ## Image
 
@@ -107,6 +152,13 @@ visible to the proxy, guest TLS is end to end. A Flaxia-owned Wisp proxy
 (Cloudflare Worker + `cloudflare:sockets`, authenticated, rate-limited) is a
 separate later deploy unit.
 
+`COMPUTERS_NET_ROUTES` (`src/lib/computers/config.ts`) is the same fetch-route
+set unkernel.dev uses: plain HTTP to `deb.debian.org` is answered by the
+page's `fetch()` from `https://mirror.unkernel.dev/deb`, and the mirror's own
+name maps to itself. This is what makes `apt-get` work: without it apt's HTTP
+goes through Wisp and stalls. The rest of the guest's TCP still goes through
+Wisp.
+
 ## Headers
 
 `/computers` and its image need cross-origin isolation (JSPI +
@@ -123,7 +175,18 @@ These are scoped to Computers in `_headers`, the Vite dev server, and
 third-party images and frames elsewhere in Flaxia.
 
 
-## Screenshots (v1)
+## Screenshots
+
+The v3 shell (unkernel's PC UI ported into the XP look; made by
+`tests/computers-shell.browser.mjs`):
+
+![Windows XP-style desktop with the dock-like taskbar and a terminal window](screenshots/computers-shell-desktop.png)
+
+![The launcher: unkernel's app catalog in folders, with search](screenshots/computers-shell-launcher.png)
+
+![Settings: unkernel's sections in an XP two-pane window](screenshots/computers-shell-settings.png)
+
+The v1 shell, for comparison:
 
 ![Windows XP-style desktop: full width, Flaxia rails hidden, taskbar](screenshots/computers-xp-desktop.png)
 

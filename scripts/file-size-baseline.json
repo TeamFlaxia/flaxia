@@ -2,7 +2,7 @@
   "functions/api/routes/activitypub.ts": 520,
   "functions/api/routes/auth.ts": 877,
   "functions/api/routes/games.ts": 666,
-  "functions/api/routes/media.ts": 644,
+  "functions/api/routes/media.ts": 642,
   "functions/api/routes/posts/composer.ts": 983,
   "functions/api/routes/posts/engagement.ts": 770,
   "functions/api/routes/posts/manage.ts": 652,
@@ -16,5 +16,8 @@
   "functions/lib/flaxia-auth.ts": 678,
   "functions/lib/render-html.ts": 704,
   "functions/lib/web-index.ts": 566,
-  "functions/lib/wvfs-zip-server.ts": 1088
+  "functions/lib/wvfs-zip-server.ts": 1088,
+  "src/lib/computers/apps/agents/ollama.ts": 561,
+  "src/lib/computers/apps/media/vlc.ts": 546,
+  "src/lib/computers/shell/keys.ts": 503
 }
