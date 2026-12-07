@@ -36,6 +36,16 @@ test('left nav installs mobile swipe handling', async () => {
   assert.match(source, /setupMobileLeftNav/);
 });
 
+test('the toolbox menu sits directly above the account row', async () => {
+  const source = await read('src/lib/svelte/LeftNav.svelte');
+  assert.match(source, /navToolItemsFor/);
+  assert.match(source, /class="nav-tools"/);
+  assert.ok(
+    source.indexOf('class="nav-tools"') < source.indexOf('class="nav-user-area"'),
+    'the toolbox must render before the account row',
+  );
+});
+
 test('bottom nav user state follows session props', async () => {
   const source = await read('src/lib/svelte/ShellLayout.svelte');
   assert.match(source, /updateUser/);

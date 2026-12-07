@@ -37,5 +37,18 @@ export function navItemsFor(signedIn: boolean, { experimentalFeatures = false }:
   return items;
 }
 
+/**
+ * Tools menu entries shown above the account row. These are account features,
+ * so guests get an empty list and the toolbox is not rendered for them.
+ */
+export function navToolItemsFor(signedIn: boolean): NavItemDef[] {
+  if (!signedIn) return [];
+  return [
+    { id: 'mail', labelKey: 'nav.mail', icon: 'mail' },
+    { id: 'translate', labelKey: 'nav.translate', icon: 'translate' },
+    { id: 'computers', labelKey: 'nav.computers', icon: 'monitor' },
+  ];
+}
+
 /** Sections that are account-only and must never appear in the guest rail. */
 export const ACCOUNT_ONLY_NAV_IDS = ['maps', 'translate', 'notifications', 'bookmarks', 'computers'] as const;

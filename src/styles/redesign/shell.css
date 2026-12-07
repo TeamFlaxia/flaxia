@@ -388,6 +388,80 @@
   border-top: 1px solid var(--border);
 }
 
+/* --- Toolbox menu (above the account row) --- */
+.nav-tools {
+  position: relative;
+}
+
+.nav-tools-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin: 0;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.nav-tools-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.nav-tools-toggle:active {
+  background: var(--bg-active);
+}
+
+.nav-tools-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.nav-tools-toggle:hover .nav-tools-icon {
+  color: var(--text-primary);
+}
+
+.nav-tools-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-tools-caret {
+  flex: 0 0 auto;
+  padding: 0 3px;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-base) var(--ease-standard);
+}
+
+.nav-tools-caret--open {
+  transform: rotate(90deg);
+  color: var(--text-primary);
+}
+
 .left-nav .nav-user-area {
   position: relative;
   display: flex;
@@ -479,8 +553,9 @@
   color: var(--text-primary);
 }
 
-/* Account popup */
-.nav-user-popup {
+/* Footer popups (account + toolbox) share one shell. */
+.nav-user-popup,
+.nav-tools-popup {
   position: absolute;
   left: 0;
   right: 0;
@@ -495,12 +570,13 @@
   box-shadow: var(--shadow-md);
 }
 
-.nav-user-popup--open {
+.nav-user-popup--open,
+.nav-tools-popup--open {
   display: block;
   animation: fx-fade-in var(--duration-fast) var(--ease-standard) both;
 }
 
-.nav-user-popup-item {
+.nav-popup-item {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -521,25 +597,25 @@
     color var(--duration-fast) var(--ease-standard);
 }
 
-.nav-user-popup-item:hover {
+.nav-popup-item:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.nav-user-popup-item--active {
+.nav-popup-item--active {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
 
-.nav-user-popup-item--active .nav-popup-icon {
+.nav-popup-item--active .nav-popup-icon {
   color: var(--accent-text);
 }
 
-.nav-user-popup-item .nav-dm-badge {
+.nav-popup-item .nav-dm-badge {
   margin-left: auto;
 }
 
-.nav-user-popup-item:active {
+.nav-popup-item:active {
   background: var(--bg-active);
 }
 
@@ -551,7 +627,7 @@
   color: var(--text-muted);
 }
 
-.nav-user-popup-item:hover .nav-popup-icon {
+.nav-popup-item:hover .nav-popup-icon {
   color: var(--text-primary);
 }
 
@@ -1333,6 +1409,13 @@
     align-items: center;
   }
 
+  /* Footer menus open beside the rail, so they must not be clipped. The
+     extra specificity is needed because main.css (loaded later) sets
+     overflow-y: auto on the same element. */
+  .main-container > .left-nav {
+    overflow: visible;
+  }
+
   .nav-brand-name,
   .nav-kbd,
   .nav-item-label,
@@ -1340,6 +1423,8 @@
   .nav-post-label,
   .nav-user-info,
   .nav-user-kebab,
+  .nav-tools-label,
+  .nav-tools-caret,
   .nav-legal-links,
   .nav-section-label {
     display: none !important;
@@ -1369,10 +1454,27 @@
     margin: 0;
   }
 
-  .nav-user-area {
+  .nav-user-area,
+  .nav-tools-toggle {
     justify-content: center;
     padding: 6px;
     width: 44px;
+  }
+
+  .nav-tools-icon {
+    width: auto;
+    height: auto;
+  }
+
+  /* Without this the menus keep left/right: 0 inside the 44px row and get
+     clipped by the rail, so the account and toolbox menus are unreadable.
+     main.css loads later and resets left/right on .nav-user-popup, hence the
+     .left-nav prefix. */
+  .left-nav .nav-user-popup,
+  .left-nav .nav-tools-popup {
+    left: calc(100% + 12px);
+    right: auto;
+    width: 200px;
   }
 
   .nav-auth-buttons {

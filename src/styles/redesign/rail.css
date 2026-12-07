@@ -226,6 +226,8 @@
   .left-nav.left-nav--icons .nav-post-label,
   .left-nav.left-nav--icons .nav-user-info,
   .left-nav.left-nav--icons .nav-user-kebab,
+  .left-nav.left-nav--icons .nav-tools-label,
+  .left-nav.left-nav--icons .nav-tools-caret,
   .left-nav.left-nav--icons .nav-legal-links,
   .left-nav.left-nav--icons .nav-section-label {
     display: none;
@@ -254,14 +256,21 @@
     margin: 0;
   }
 
-  .left-nav.left-nav--icons .nav-user-area {
+  .left-nav.left-nav--icons .nav-user-area,
+  .left-nav.left-nav--icons .nav-tools-toggle {
     justify-content: center;
     width: 44px;
     padding: 6px;
   }
 
-  /* The account menu floats to the right of the compact rail. */
-  .left-nav.left-nav--icons .nav-user-popup {
+  .left-nav.left-nav--icons .nav-tools-icon {
+    width: auto;
+    height: auto;
+  }
+
+  /* Footer menus float to the right of the compact rail. */
+  .left-nav.left-nav--icons .nav-user-popup,
+  .left-nav.left-nav--icons .nav-tools-popup {
     left: calc(100% + 12px);
     right: auto;
     width: 200px;

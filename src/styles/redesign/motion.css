@@ -139,6 +139,7 @@
 }
 
 .nav-user-popup--open,
+.nav-tools-popup--open,
 .post-menu-dropdown {
   animation: menu-pop 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
   transform-origin: top;
@@ -357,6 +358,7 @@ html.is-theme-switching *::after {
   .nav-item--active::before,
   .feed-toggle-btn.active::after,
   .nav-user-popup--open,
+  .nav-tools-popup--open,
   .post-menu-dropdown,
   .skeleton-card,
   .skeleton-box,

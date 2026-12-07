@@ -77,6 +77,7 @@ const ICON_MAP = {
   compose: 'pencil',
   refresh: 'refresh',
   sliders: 'adjustments-horizontal',
+  wrench: 'tool',
   experimental: 'flask',
   check: 'check',
   translate: 'arrows-left-right',
