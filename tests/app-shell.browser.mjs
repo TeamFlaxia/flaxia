@@ -661,16 +661,50 @@ test('/settings mounts the engine-rendered sections for a signed-in user', { tim
       };
     });
 
-    const settingsPane = await page.evaluate(() => {
-      const pane = document.querySelector('.settings-two-pane');
-      const nav = document.querySelector('.settings-nav');
+    const settingsMenu = await page.evaluate(() => {
+      const overview = document.querySelector('.settings-overview');
+      const items = [...document.querySelectorAll('.settings-category')];
+      const tops = items.map((item) => item.getBoundingClientRect().top);
       return {
-        columns: getComputedStyle(pane).gridTemplateColumns.split(' ').filter(Boolean).length,
-        navDirection: nav ? getComputedStyle(nav).flexDirection : '',
+        overviewVisible: !!overview && !overview.hidden && getComputedStyle(overview).display !== 'none',
+        itemCount: items.length,
+        labelled: items.filter((item) => item.querySelector('.settings-category-label')?.textContent?.trim()).length,
+        described: items.filter((item) => item.querySelector('.settings-category-description')?.textContent?.trim())
+          .length,
+        iconCount: items.filter((item) => item.querySelector('.settings-category-icon svg')).length,
+        stacked: tops.every((top, index) => index === 0 || top > tops[index - 1]),
       };
     });
-    assert.equal(settingsPane.columns, 1, 'the 600px settings page must stack its panes');
-    assert.equal(settingsPane.navDirection, 'row', 'the narrow settings rail must be horizontal');
+    assert.ok(settingsMenu.overviewVisible, 'the settings menu must open on the category overview');
+    assert.ok(settingsMenu.itemCount >= 8, `expected the category list, found ${settingsMenu.itemCount}`);
+    assert.equal(settingsMenu.labelled, settingsMenu.itemCount, 'every category row needs a label');
+    assert.equal(settingsMenu.described, settingsMenu.itemCount, 'every category row needs a description');
+    assert.equal(settingsMenu.iconCount, settingsMenu.itemCount, 'every category row needs its icon');
+    assert.ok(settingsMenu.stacked, 'the category rows must be stacked vertically');
+
+    await page.click('.settings-category');
+    await page.waitForFunction(() => document.querySelector('.settings-overview')?.hidden === true);
+    const detail = await page.evaluate(() => ({
+      overviewHidden: document.querySelector('.settings-overview')?.hidden ?? false,
+      openPanels: document.querySelectorAll('.settings-panel:not([hidden])').length,
+      title: document.querySelector('.settings-header h1')?.textContent?.trim() ?? '',
+    }));
+    assert.equal(detail.overviewHidden, true, 'opening a category must hide the overview');
+    assert.equal(detail.openPanels, 1, 'exactly one category panel must be visible');
+    assert.ok(detail.title.length > 0, 'the header must show the category title');
+
+    await page.click('.settings-back');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.settings-overview')?.hidden === false &&
+        document.activeElement?.classList.contains('settings-category'),
+    );
+    const returned = await page.evaluate(() => ({
+      overviewHidden: document.querySelector('.settings-overview')?.hidden ?? false,
+      openPanels: document.querySelectorAll('.settings-panel:not([hidden])').length,
+    }));
+    assert.equal(returned.overviewHidden, false, 'back must return to the category overview');
+    assert.equal(returned.openPanels, 0, 'returning to the overview must close the category panel');
 
     assert.ok(result.sectionCount >= 8, `expected the settings panels, found ${result.sectionCount}`);
     assert.deepEqual(

@@ -18,13 +18,43 @@ let categories = $state<SettingsCategory[]>([]);
 let active = $state<string | null>(null);
 let content: { categories: SettingsCategory[]; destroy: () => void } | null = null;
 const panels = new Map<string, HTMLElement>();
+const buttons = new Map<string, HTMLButtonElement>();
+let overviewScrollY = 0;
 
 const groups = $derived(groupSettingsCategories(categories));
+const activeCategory = $derived(categories.find((category) => category.id === active) ?? null);
 
 function showCategory(id: string, moveFocus = true): void {
   if (!categories.some((category) => category.id === id)) return;
+  if (active === null) overviewScrollY = window.scrollY;
   active = id;
-  if (moveFocus) void tick().then(() => panels.get(id)?.focus({ preventScroll: false }));
+  if (!moveFocus) return;
+  void tick().then(() => {
+    window.scrollTo({ top: 0 });
+    panels.get(id)?.focus({ preventScroll: true });
+  });
+}
+
+function goBack(): void {
+  if (active === null) {
+    window.history.back();
+    return;
+  }
+  const previous = active;
+  active = null;
+  void tick().then(() => {
+    buttons.get(previous)?.focus({ preventScroll: true });
+    window.scrollTo({ top: overviewScrollY });
+  });
+}
+
+function registerButton(node: HTMLButtonElement, id: string) {
+  buttons.set(id, node);
+  return {
+    destroy() {
+      buttons.delete(id);
+    },
+  };
 }
 
 function registerPanel(node: HTMLElement, id: string) {
@@ -50,9 +80,7 @@ onMount(() => {
   content = loadSettingsCategories({ currentUser } as never);
   const loaded = content.categories;
   categories = loaded;
-  const requested =
-    initialCategory && loaded.some((category) => category.id === initialCategory) ? initialCategory : null;
-  active = requested ?? loaded[0]?.id ?? null;
+  active = initialCategory && loaded.some((category) => category.id === initialCategory) ? initialCategory : null;
   void tick().then(() => {
     if (root) attachIcons(root);
   });
@@ -60,57 +88,65 @@ onMount(() => {
     content?.destroy();
     content = null;
     panels.clear();
+    buttons.clear();
   };
 });
 </script>
 
 <div class="settings-page" bind:this={root}>
   <header class="settings-header">
-    <button type="button" class="settings-back" aria-label={t('common.back')} onclick={() => window.history.back()}>
+    <button
+      type="button"
+      class="settings-back"
+      aria-label={active ? t('settings.back_to_overview') : t('common.back')}
+      onclick={goBack}
+    >
       ←
     </button>
     <h1 tabindex="-1">
       <span class="settings-title-icon" data-icon="settings" aria-hidden="true"></span>
-      {t('settings.title')}
+      {activeCategory ? t(activeCategory.titleKey) : t('settings.title')}
     </h1>
   </header>
 
-  <div class="settings-two-pane">
-    <nav class="settings-nav" aria-label={t('settings.title')}>
-      {#each groups as group (group.key)}
-        <section class="settings-nav-group">
-          <h2 class="settings-nav-group-title">{t(group.key)}</h2>
-          <div class="settings-nav-list">
-            {#each group.items as category (category.id)}
-              <button
-                type="button"
-                class="settings-nav-item"
-                class:settings-nav-item--active={active === category.id}
-                aria-current={active === category.id ? 'page' : undefined}
-                onclick={() => showCategory(category.id)}
-              >
-                <span class="settings-nav-icon" data-icon={category.iconName} aria-hidden="true"></span>
-                <span class="settings-nav-label">{t(category.titleKey)}</span>
-              </button>
-            {/each}
-          </div>
-        </section>
-      {/each}
-    </nav>
+  <nav class="settings-overview" aria-label={t('settings.title')} hidden={active !== null}>
+    <p class="settings-introduction">{t('settings.introduction')}</p>
+    {#each groups as group (group.key)}
+      <section class="settings-group">
+        <h2 class="settings-group-title">{t(group.key)}</h2>
+        <div class="settings-category-list">
+          {#each group.items as category (category.id)}
+            <button
+              type="button"
+              class="settings-category"
+              use:registerButton={category.id}
+              onclick={() => showCategory(category.id)}
+            >
+              <span class="settings-category-icon" data-icon={category.iconName} aria-hidden="true"></span>
+              <span class="settings-category-text">
+                <span class="settings-category-label">{t(category.titleKey)}</span>
+                <span class="settings-category-description">{t(category.descriptionKey)}</span>
+              </span>
+              <span class="settings-category-chevron" aria-hidden="true">›</span>
+            </button>
+          {/each}
+        </div>
+      </section>
+    {/each}
+  </nav>
 
-    <div class="settings-content">
-      {#each categories as category (category.id)}
-        <section
-          class="settings-panel"
-          aria-label={t(category.titleKey)}
-          tabindex="-1"
-          hidden={active !== category.id}
-          use:registerPanel={category.id}
-          use:appendSections={category.sections}
-        >
-          <p class="settings-panel-description">{t(category.descriptionKey)}</p>
-        </section>
-      {/each}
-    </div>
+  <div class="settings-content" hidden={active === null}>
+    {#each categories as category (category.id)}
+      <section
+        class="settings-panel"
+        aria-label={t(category.titleKey)}
+        tabindex="-1"
+        hidden={active !== category.id}
+        use:registerPanel={category.id}
+        use:appendSections={category.sections}
+      >
+        <p class="settings-panel-description">{t(category.descriptionKey)}</p>
+      </section>
+    {/each}
   </div>
 </div>
