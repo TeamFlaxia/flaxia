@@ -1723,10 +1723,11 @@ test('Flaxia Computers: Windows XP-style shell, full width, nav hidden', { timeo
     assert.ok(await page.locator('.xp-desktop').count(), 'XP desktop');
     assert.ok(await page.locator('.xp-start').count(), 'green Start button');
     // While Linux boots the stage shows the power-on show (BIOS, then the XP
-    // splash); if booting already failed, the retry dialog is XP chrome.
+    // splash); if booting already failed, the retry dialog is XP chrome. The
+    // boot can fail mid-animation, so wait for whichever state comes first.
     await page.waitForSelector('.computers-boot, .xp-boot.window', { timeout: 10_000 });
-    if (await page.locator('.computers-boot').count()) {
-      await page.waitForSelector('.computers-boot .splash-screen', { timeout: 10_000 });
+    await page.waitForSelector('.computers-boot .splash-screen, .xp-boot.window', { timeout: 15_000 });
+    if (await page.locator('.computers-boot .splash-screen').count()) {
       assert.ok(await page.locator('.computers-boot .splash-progress').count(), 'XP splash progress');
     } else {
       assert.ok(await page.locator('.xp-boot.window .title-bar .title-bar-text').count(), 'XP title-bar oracle');
