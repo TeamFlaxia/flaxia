@@ -16,6 +16,7 @@ import '../computers/xp.css';
 import type { WindowEntry } from 'wland/client';
 import { t } from '../../lib/i18n.ts';
 import { iconHtml } from '../../lib/post/icon-html.ts';
+import ComputersBootScreen from './ComputersBootScreen.svelte';
 
 interface ComputersUser {
   id: string;
@@ -256,7 +257,11 @@ function activate(w: WindowEntry): void {
       </button>
     </div>
 
-    {#if status.phase !== 'running'}
+    {#if status.phase !== 'running' && status.phase !== 'error' && status.phase !== 'unsupported' && status.phase !== 'stopped'}
+      <ComputersBootScreen {status} />
+    {/if}
+
+    {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
       <section class="window xp-boot" role="status">
         <div class="title-bar">
           <div class="title-bar-text">{t('computers.title')}</div>
@@ -274,9 +279,7 @@ function activate(w: WindowEntry): void {
             {#if status.phase === 'unsupported'}
               <p class="xp-note">{t('computers.unsupported_body')}</p>
             {/if}
-            {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
-              <button type="button" onclick={retry} disabled={busy}>{t('computers.retry')}</button>
-            {/if}
+            <button type="button" onclick={retry} disabled={busy}>{t('computers.retry')}</button>
           </div>
         </div>
         <div class="status-bar xp-status-bar">
