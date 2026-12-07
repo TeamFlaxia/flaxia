@@ -28,6 +28,17 @@ export const COMPUTERS_WAYLAND_PORT = 1023;
 export const COMPUTERS_WISP_SERVERS = ['wss://wisp.unkernel.dev:6680/'];
 
 /**
+ * Plain-HTTP hosts answered by the page's fetch() instead of the Wisp proxy,
+ * from a CORS mirror with the same paths under the base (unkernel's
+ * DEFAULT_ROUTES): Debian's apt sources. This is what makes apt work: without
+ * it the guest's HTTP to deb.debian.org goes through Wisp and stalls.
+ */
+export const COMPUTERS_NET_ROUTES: Readonly<Record<string, string>> = Object.freeze({
+  'deb.debian.org': 'https://mirror.unkernel.dev/deb',
+  'mirror.unkernel.dev': 'https://mirror.unkernel.dev',
+});
+
+/**
  * A 64-bit FNV-1a digest as 16 lowercase hex characters. It keeps distinct
  * account ids on distinct disks even when they sanitize to the same prefix.
  */

@@ -1,122 +1,560 @@
 <script lang="ts">
-import { onMount } from 'svelte';
-import { computersImageUrl, computersWispServers } from '../../lib/computers/config.ts';
+// Flaxia Computers: a per-account Debian 13 PC in a Flaxia page.
+//
+// unkernel runs the kernel, wland the guest's Wayland desktop (its windows
+// are hosted in this page). This component is the XP shell around them,
+// ported from unkernel's PC UI: the taskbar/dock, the launcher, the page's
+// own windows (with their open/close/minimize effects), the Settings app,
+// the shortcuts and the app runtime. Keep the shell's own DOM outside
+// wland's container: wland owns its children and removes them on dispose.
+import { onMount, tick } from 'svelte';
+import { t } from '../../lib/i18n.ts';
+import '../computers/xp.css';
+import '../computers/shell.css';
+import type { SupportReport } from 'unkernel/web';
+import type { WindowEntry } from 'wland/client';
+import { appById, GROUPS } from '../../lib/computers/apps/index.ts';
+import { setPageHost } from '../../lib/computers/apps/page-host.ts';
+import type { App } from '../../lib/computers/apps/types.ts';
+import {
+  COMPUTERS_CPUS,
+  COMPUTERS_DISK_BYTES,
+  COMPUTERS_DISPLAY_HEIGHT,
+  COMPUTERS_DISPLAY_WIDTH,
+  COMPUTERS_MEMORY_MIB,
+  COMPUTERS_NET_ROUTES,
+  computersDiskName,
+  computersImageUrl,
+  computersWispServers,
+} from '../../lib/computers/config.ts';
 import { startDisplaySurface } from '../../lib/computers/display.ts';
 import { ComputersRuntime, type ComputersStatus } from '../../lib/computers/runtime.ts';
-import { snapshotWindows } from '../../lib/computers/taskbar.ts';
-import { xpWindow } from '../../lib/computers/xp-window-action.ts';
 import {
-  initialXpWindowState,
-  type Rect,
-  toggleMaximized,
-  withWindowRect,
-  type XpWindowState,
-} from '../../lib/computers/xp-window-layout.ts';
-import '../computers/xp.css';
-import type { WindowEntry } from 'wland/client';
-import { t } from '../../lib/i18n.ts';
-import { iconHtml } from '../../lib/post/icon-html.ts';
-import ComputersBootScreen from './ComputersBootScreen.svelte';
+  aptState,
+  type LaunchCapabilities,
+  launchApp,
+  unavailableReason,
+} from '../../lib/computers/shell/app-runtime.ts';
+import { wallpaperCss } from '../../lib/computers/shell/desktop.ts';
+import { playEffect, type Rect } from '../../lib/computers/shell/effects.ts';
+import { fmtBytes, fmtUptime } from '../../lib/computers/shell/format.ts';
+import { GuestTiler } from '../../lib/computers/shell/guest-wm.ts';
+import Icon from '../../lib/computers/shell/Icon.svelte';
+import type { ComputersIconName } from '../../lib/computers/shell/icons.ts';
+import { installShortcuts } from '../../lib/computers/shell/keys.ts';
+import { type PageWindowId, PageWindows } from '../../lib/computers/shell/page-windows.svelte.ts';
+import { isPinned, onPinsChange, pinApp, pins as pinList, unpinApp } from '../../lib/computers/shell/pins.ts';
+import { loadPrefs, PREFS_KEY, type ShellPrefs, savePrefs } from '../../lib/computers/shell/prefs.ts';
+import type { SettingsActions, SettingsFacts, SettingsSectionId } from '../../lib/computers/shell/settings-model.ts';
+import { shellActions } from '../../lib/computers/shell/shell-actions.ts';
+import type { Size } from '../../lib/computers/shell/snap.ts';
+import { type TaskbarEntry, taskbarEntries } from '../../lib/computers/shell/window-model.ts';
+import { snapshotWindows } from '../../lib/computers/taskbar.ts';
+import AppGlyph from '../../lib/svelte/computers/AppGlyph.svelte';
+import DesktopMenu from '../../lib/svelte/computers/DesktopMenu.svelte';
+import Launcher from '../../lib/svelte/computers/Launcher.svelte';
+import SettingsApp from '../../lib/svelte/computers/SettingsApp.svelte';
+import StartMenu from '../../lib/svelte/computers/StartMenu.svelte';
+import Taskbar from '../../lib/svelte/computers/Taskbar.svelte';
+import WindowFrame from '../../lib/svelte/computers/WindowFrame.svelte';
 
 interface ComputersUser {
   id: string;
   username: string;
 }
-
 let { currentUser }: { currentUser: ComputersUser } = $props();
 
-let desktop: HTMLDivElement;
-let terminalHost: HTMLDivElement;
-let stage = $state<HTMLDivElement>();
-let logBody = $state<HTMLDivElement>();
+// ---- the machine -------------------------------------------------------
+let stage = $state<HTMLElement>();
+let desktop = $state<HTMLElement>();
+let terminalHost = $state<HTMLElement>();
+let displayCanvas = $state<HTMLCanvasElement>();
 let runtime = $state<ComputersRuntime | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let status = $state<ComputersStatus>({ phase: 'idle', message: '' });
+let support = $state<SupportReport | null>(null);
 let logs = $state<string[]>([]);
-let windows = $state<WindowEntry[]>([]);
-let showLog = $state(false);
-let showTerminal = $state(false);
-let showDisplay = $state(false);
+let guestWindows = $state<WindowEntry[]>([]);
+let waylandReady = $state(false);
 let displayMode = $state<{ width: number; height: number } | null>(null);
-let displayCanvas = $state<HTMLCanvasElement | undefined>(undefined);
 let soundState = $state<string | undefined>(undefined);
 let soundPlaying = $state(false);
-let minecraftBusy = $state(false);
-let showStart = $state(false);
 let busy = $state(false);
-// Floating XP windows: the action clamps them to the stage, these hold the
-// current geometry so maximize/restore and the taskbar agree with the drag.
-let terminalWindow = $state<XpWindowState>(initialXpWindowState({ left: 28, top: 36, width: 620, height: 320 }));
-let displayWindow = $state<XpWindowState>(initialXpWindowState({ left: 120, top: 80, width: 720, height: 480 }));
-let logWindow = $state<XpWindowState>(initialXpWindowState({ left: 700, top: 36, width: 420, height: 280 }));
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let actionError = $state('');
-// biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
+let notice = $state('');
+let appStatus = $state('');
+let bootedAt = $state(0);
+let uptimeMs = $state(0);
 let clock = $state('');
+let prefixArmed = $state(false);
+let storage = $state<{ usage?: number; quota?: number }>({});
+const apt = aptState();
+let tiler: GuestTiler | null = null;
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
-const imageUrl = computersImageUrl(import.meta.env.VITE_COMPUTERS_IMAGE_URL);
-const wispServers = computersWispServers(import.meta.env.VITE_COMPUTERS_WISP_SERVERS);
+// ---- the shell ---------------------------------------------------------
+const windows = new PageWindows();
+let prefs = $state<ShellPrefs>(loadPrefs());
+let launcherOpen = $state(false);
+let startOpen = $state(false);
+let desktopMenu = $state<{ x: number; y: number } | null>(null);
+let settingsSection = $state<SettingsSectionId>('machine');
+type SystemTab = 'status' | 'env' | 'log' | 'errors';
+let systemSection = $state<SystemTab>('log');
+const SYSTEM_TABS: { id: SystemTab; label: string }[] = [
+  { id: 'status', label: 'Status' },
+  { id: 'env', label: 'Environment' },
+  { id: 'log', label: 'Kernel log' },
+  { id: 'errors', label: 'Errors' },
+];
+function openSystem(section: SystemTab = 'status'): void {
+  systemSection = section;
+  windows.open('logs', area());
+}
 
+const area = (): Size => ({ w: stage?.clientWidth ?? 1280, h: stage?.clientHeight ?? 800 });
+
+const started = $derived(status.phase === 'running');
+const maximized = $derived(
+  Object.values(windows.windows).some((w) => w.open && w.maximized) || guestWindows.some((w) => w.maximized),
+);
+const capabilities = $derived<LaunchCapabilities>({
+  display: true,
+  net: true,
+  sound: true,
+  wayland: waylandReady,
+  vk: typeof navigator !== 'undefined' && !!(navigator as Navigator & { gpu?: unknown }).gpu,
+  serial: false,
+  bluetooth: false,
+  camera: false,
+  cpus: COMPUTERS_CPUS,
+  distro: 'debian',
+});
+const pinnedApps = $derived(prefs.pins.map((id) => appById(id)).filter((a): a is App => !!a));
+const pinnedTiles = $derived(
+  pinnedApps.map((app) => ({
+    id: app.id,
+    title: app.title,
+    icon: appIconName(app),
+    running: appRunning(app.id),
+    active: appActive(app.id),
+  })),
+);
+const errors = $derived(
+  [
+    ...(actionError ? [actionError] : []),
+    ...logs.filter((line) => /\b(error|failed|failure|panic|exception|refused|denied)\b/i.test(line)),
+  ].slice(-100),
+);
+const taskItems = $derived(
+  taskbarEntries(
+    Object.values(windows.windows).map((w) => ({
+      id: w.id,
+      title: w.title,
+      icon: w.icon,
+      open: w.open,
+      minimized: w.minimized,
+      focused: w.focused,
+    })),
+    guestWindows.map((w) => ({
+      key: w.key,
+      title: w.title,
+      appId: w.appId,
+      focused: w.focused,
+      minimized: w.minimized,
+    })),
+  ),
+);
+const settingsFacts = $derived<SettingsFacts>({
+  phase: status.phase,
+  message: status.message,
+  cpus: COMPUTERS_CPUS,
+  memoryMiB: COMPUTERS_MEMORY_MIB,
+  diskName: computersDiskName(currentUser.id),
+  diskBytes: COMPUTERS_DISK_BYTES,
+  display: { width: COMPUTERS_DISPLAY_WIDTH, height: COMPUTERS_DISPLAY_HEIGHT, mode: displayMode },
+  audio: { state: soundState, playing: soundPlaying },
+  wispServers: computersWispServers(import.meta.env.VITE_COMPUTERS_WISP_SERVERS),
+  netRoutes: COMPUTERS_NET_ROUTES,
+  support: {
+    ok: support?.ok ?? false,
+    problems: support?.problems ?? ['Not checked yet'],
+    jspi: support?.jspi ?? false,
+    crossOriginIsolated: typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated,
+  },
+  storage,
+  uptimeMs,
+});
+const settingsActions: SettingsActions = {
+  openLogs: () => openSystem('log'),
+  openDisplay: () => openDisplay(),
+  enableSound: () => enableSound(),
+  powerOff: () => void powerOff(),
+  retry: () => void retry(),
+  reset: () => reset(),
+  openTerminal: (command) => void openTerminalWindow(command),
+  refreshStorage: () => refreshStorage(),
+  setPref: (key, value) => setPref(key, value),
+  onclose: () => {
+    const id = windows.focusedId;
+    if (id) windows.close(id);
+  },
+};
+
+// ---- lifecycle ---------------------------------------------------------
 onMount(() => {
-  const tick = () => {
+  const tickClock = () => {
     clock = new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    if (bootedAt) uptimeMs = Date.now() - bootedAt;
   };
-  tick();
-  const timer = setInterval(tick, 1000);
-  const syncWindows = () => {
-    windows = snapshotWindows(runtime?.wland);
+  tickClock();
+  const timer = setInterval(tickClock, 1000);
+
+  runtime = makeRuntime();
+  void runtime.boot();
+
+  setPageHost({
+    openTerminal: () => void openTerminalWindow(),
+    openSettings: (section) => openSettings(section as SettingsSectionId | undefined),
+    openSystem: (section) => openSystem((section as SystemTab) ?? 'status'),
+    openDocs: () => windows.open('about', area()),
+    openPreview: () => void openTerminalWindow('ss -ltn'),
+    workspaceWidth: () => area().w,
+  });
+
+  const removeKeys = installShortcuts(shortcuts, { onPrefix: (armed) => (prefixArmed = armed) });
+  // The ported pins module owns the taskbar's list; mirror it into the prefs state.
+  prefs = { ...prefs, pins: pinList() };
+  const removePins = onPinsChange(() => {
+    prefs = { ...prefs, pins: pinList() };
+  });
+  // The same Alt+F9/F10 bindings wland gives the guest's windows, for the
+  // page's own (Alt+F11 fullscreen is the browser's).
+  const onAltKeys = (e: KeyboardEvent) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey) return;
+    const id = windows.focusedId;
+    if (!id) return;
+    if (e.key === 'F9') {
+      e.preventDefault();
+      windows.minimize(id);
+    } else if (e.key === 'F10') {
+      e.preventDefault();
+      windows.toggleMax(id, area());
+    }
   };
-  runtime = new ComputersRuntime({
+  window.addEventListener('keydown', onAltKeys);
+  // Another tab changed the shell's preferences (pins, wallpaper): follow it.
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === PREFS_KEY || e.key === null) prefs = loadPrefs();
+  };
+  window.addEventListener('storage', onStorage);
+  void refreshStorage();
+  return () => {
+    clearInterval(timer);
+    removeKeys();
+    removePins();
+    window.removeEventListener('keydown', onAltKeys);
+    window.removeEventListener('storage', onStorage);
+    setPageHost(null);
+    void runtime?.dispose();
+  };
+});
+
+function makeRuntime(): ComputersRuntime {
+  return new ComputersRuntime({
     accountId: currentUser.id,
-    imageUrl,
-    wispServers,
-    desktop,
+    imageUrl: computersImageUrl(import.meta.env.VITE_COMPUTERS_IMAGE_URL),
+    wispServers: computersWispServers(import.meta.env.VITE_COMPUTERS_WISP_SERVERS),
+    desktop: desktop as HTMLElement,
     onStatus: (next) => {
       status = next;
+      support = runtime?.support ?? support;
+      if (next.phase === 'running' && !bootedAt) bootedAt = Date.now();
+      if (next.phase === 'running') syncWindows();
     },
     onLog: (line) => {
       logs = [...logs.slice(-199), line];
     },
-    onWindowsChange: syncWindows,
+    onWindowsChange: () => syncWindows(),
     onDisplayChange: (mode) => {
       displayMode = mode;
-      if (mode) showDisplay = true;
+      if (mode) windows.open('display', area());
     },
     onAudioChange: () => {
       soundState = runtime?.audioState;
       soundPlaying = runtime?.audioPlaying ?? false;
     },
   });
-  void runtime.boot();
-  return () => {
-    clearInterval(timer);
-    void runtime?.dispose();
-  };
+}
+
+function syncWindows(): void {
+  const wland = runtime?.wland;
+  guestWindows = snapshotWindows(wland);
+  waylandReady = !!wland;
+  if (wland && !tiler) tiler = new GuestTiler(wland.engine, area);
+  // The guest's focused window owns the keyboard: no page window stays
+  // pressed then (one focused list for the taskbar).
+  if (guestWindows.some((w) => w.focused)) {
+    for (const w of Object.values(windows.windows)) w.focused = false;
+  }
+  syncGuestVisibility();
+}
+
+// A page window taking the focus takes the keyboard from the guest.
+$effect(() => {
+  if (windows.focusedId) runtime?.wland?.input.blur();
 });
 
+// The Display canvas: the surface exists only while its window is open and
+// not minimized, so a hidden display stops painting and releasing input.
 $effect(() => {
-  if (!showDisplay || !displayCanvas || !runtime) return;
+  const display = windows.get('display');
+  if (!display.open || display.minimized || !displayCanvas || !runtime || !displayMode) return;
   const surface = startDisplaySurface(displayCanvas, runtime);
   return () => surface.dispose();
 });
 
-// Follow new log lines while the Logs window is open.
-$effect(() => {
-  const last = logs.at(-1);
-  if (!showLog || !logBody || last === undefined) return;
-  logBody.scrollTop = logBody.scrollHeight;
+// ---- page windows ------------------------------------------------------
+function openTerminalWindow(command?: string): Promise<void> {
+  windows.open('terminal', area());
+  return tick().then(async () => {
+    if (!terminalHost || !runtime) return;
+    // One wterm per window: the previous session's DOM goes with its pty.
+    terminalHost.replaceChildren();
+    await runtime.openTerminal(terminalHost, command);
+  });
+}
+
+function openDisplay(): void {
+  windows.open('display', area());
+}
+
+function openSettings(section?: SettingsSectionId): void {
+  if (section) settingsSection = section;
+  windows.open('settings', area());
+}
+
+function appIconName(app: App): ComputersIconName {
+  if (app.id === 'terminal') return 'terminal';
+  if (app.id === 'settings') return 'sys';
+  if (app.id === 'system') return 'log';
+  if (app.id === 'docs') return 'docs';
+  if (app.id === 'firefox') return 'explore';
+  if (app.id === 'minecraft') return 'game';
+  if (app.id === 'display') return 'monitor';
+  return 'grid';
+}
+
+function appRunning(appId: string): boolean {
+  if (appId === 'terminal') return windows.get('terminal').open;
+  if (appId === 'settings') return windows.get('settings').open;
+  if (appId === 'system') return windows.get('logs').open;
+  if (appId === 'docs') return windows.get('about').open;
+  return guestWindows.some((w) => w.appId === appId || (!!w.appId && w.appId.startsWith(appId)));
+}
+
+function appActive(appId: string): boolean {
+  if (appId === 'terminal') return windows.get('terminal').focused;
+  if (appId === 'settings') return windows.get('settings').focused;
+  if (appId === 'system') return windows.get('logs').focused;
+  if (appId === 'docs') return windows.get('about').focused;
+  return guestWindows.some((w) => w.focused && (w.appId === appId || (!!w.appId && w.appId.startsWith(`${appId}-`))));
+}
+
+function tileFor(taskId: string): DOMRect | null {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector<HTMLElement>(`.taskbar-app[data-task-id="${taskId}"]`)?.getBoundingClientRect() ?? null;
+}
+
+function taskTileRect(id: PageWindowId): DOMRect | null {
+  return tileFor(`page:${id}`);
+}
+
+// ---- the guest windows' minimize/restore effects -------------------------
+// wland's view no longer hides minimized windows (manageDisplay: false), so
+// this hides them after flying them into their taskbar button, as unkernel's
+// wmfx does for its own windows, and flies them back out on restore.
+const hiddenGuests = new Set<string>();
+
+function tileRectFor(taskId: string): Rect | null {
+  const r = tileFor(taskId);
+  return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
+}
+
+function syncGuestVisibility(): void {
+  const wland = runtime?.wland;
+  if (!wland) {
+    hiddenGuests.clear();
+    return;
+  }
+  const live = new Set(guestWindows.map((w) => w.key));
+  for (const key of hiddenGuests) if (!live.has(key)) hiddenGuests.delete(key);
+  for (const w of guestWindows) {
+    const el = wland.view.window(w.key)?.element;
+    if (!el) continue;
+    const tile = tileRectFor(`guest:${w.key}`);
+    if (w.minimized && !hiddenGuests.has(w.key)) {
+      hiddenGuests.add(w.key);
+      el.style.pointerEvents = 'none';
+      const anim = playEffect(el, 'minimize', { tile });
+      const hide = () => {
+        if (hiddenGuests.has(w.key)) el.style.display = 'none';
+        el.style.pointerEvents = '';
+      };
+      if (anim) void anim.finished.then(hide).catch(hide);
+      else hide();
+    } else if (!w.minimized && hiddenGuests.has(w.key)) {
+      hiddenGuests.delete(w.key);
+      el.style.display = '';
+      playEffect(el, 'restore', { tile });
+    }
+  }
+}
+
+// ---- launching apps ----------------------------------------------------
+async function launch(app: App): Promise<void> {
+  launcherOpen = false;
+  startOpen = false;
+  if (app.kind === 'page') {
+    app.open();
+    return;
+  }
+  if (!runtime?.kernel) {
+    setNotice('The PC is still starting.');
+    return;
+  }
+  busy = true;
+  actionError = '';
+  appStatus = `Starting ${app.title}…`;
+  try {
+    await launchApp(app, {
+      vm: runtime.kernel,
+      capabilities,
+      apt,
+      openTerminal: (command) => openTerminalWindow(command),
+      log: (line) => {
+        logs = [...logs.slice(-199), line];
+      },
+      status: (update) => {
+        appStatus = update.message;
+      },
+    });
+  } catch (error) {
+    actionError = error instanceof Error ? error.message : String(error);
+    openSystem('errors');
+  } finally {
+    busy = false;
+    appStatus = '';
+  }
+}
+
+function launchById(id: string): void {
+  // A tile stands for its app's window: show that one instead of starting
+  // another (unkernel's Dock does the same).
+  const pageWindow = windows.windows[id as PageWindowId];
+  if (pageWindow?.open) {
+    windows.restore(id as PageWindowId);
+    return;
+  }
+  const guest = guestWindows.filter((w) => w.appId === id || (!!w.appId && w.appId.startsWith(`${id}-`))).at(-1);
+  if (guest) {
+    guest.raise();
+    return;
+  }
+  const app = appById(id);
+  if (app) void launch(app);
+  else void openTerminalWindow(id);
+}
+
+function togglePin(id: string): void {
+  if (isPinned(id)) unpinApp(id);
+  else pinApp(id);
+}
+
+function setPref<K extends keyof ShellPrefs>(key: K, value: ShellPrefs[K]): void {
+  prefs = savePrefs({ [key]: value } as Partial<ShellPrefs>);
+}
+
+// ---- taskbar actions ---------------------------------------------------
+function activateItem(item: TaskbarEntry): void {
+  if (item.kind === 'page') windows.restore(item.id.slice(5) as PageWindowId);
+  else guestWindows.find((w) => w.key === item.guestKey)?.restore();
+}
+
+function minimizeItem(item: TaskbarEntry): void {
+  if (item.kind === 'page') windows.minimize(item.id.slice(5) as PageWindowId);
+  else guestWindows.find((w) => w.key === item.guestKey)?.minimize();
+}
+
+function closeItem(item: TaskbarEntry): void {
+  if (item.kind === 'page') windows.close(item.id.slice(5) as PageWindowId);
+  else guestWindows.find((w) => w.key === item.guestKey)?.close();
+}
+
+function maximizeItem(item: TaskbarEntry): void {
+  if (item.kind === 'page') {
+    windows.toggleMax(item.id.slice(5) as PageWindowId, area());
+    return;
+  }
+  const w = guestWindows.find((x) => x.key === item.guestKey);
+  if (w) w.setMaximized(!w.maximized);
+}
+
+function tileItem(item: TaskbarEntry, side: 'left' | 'right'): void {
+  if (item.kind === 'page') {
+    windows.snap(item.id.slice(5) as PageWindowId, side, area());
+    return;
+  }
+  const entry = guestWindows.find((w) => w.key === item.guestKey);
+  if (!entry || !tiler) return;
+  const size = runtime?.wland?.view.window(entry.key)?.acked;
+  tiler.toggle(
+    { entry, size: size && size.width > 0 && size.height > 0 ? { w: size.width, h: size.height } : null },
+    side,
+  );
+}
+
+// ---- shell actions (keyboard) -----------------------------------------
+const shortcuts = shellActions({
+  openConsole: () => void openTerminalWindow(),
+  newTab: () => void openTerminalWindow(),
+  newWindow: () => void openTerminalWindow(),
+  closeTab: () => windows.close('terminal'),
+  openSystem: (section) => openSystem((section as SystemTab) ?? 'status'),
+  openSettings: (section) => openSettings(section as SettingsSectionId | undefined),
+  openStorage: () => openSettings('storage'),
+  openEnv: () => openSystem('env'),
+  openLog: () => openSystem('log'),
+  openErrors: () => openSystem('errors'),
+  openKeys: () => openSettings('keys'),
+  toggleDisplay: () =>
+    windows.get('display').open
+      ? windows.get('display').minimized
+        ? windows.restore('display')
+        : windows.minimize('display')
+      : openDisplay(),
+  toggleWayland: () => {
+    const top = guestWindows.filter((w) => !w.minimized).at(-1);
+    if (top) top.raise();
+    else setNotice('No Wayland app is running yet.');
+  },
+  toggleLauncher: () => (launcherOpen = !launcherOpen),
+  togglePreview: () => void launchById('firefox'),
+  copyDiagnostics: () => void copyDiagnostics(),
+  reboot: () => void reboot(),
+  suspend: () => void powerOff(),
+  openAbout: () => windows.open('about', area()),
+  snap: (arrow) => {
+    const id = windows.focusedId;
+    if (id) windows.snapArrow(id, arrow, area());
+  },
+  selectTerminal: () => {
+    windows.restore('terminal');
+  },
 });
 
-function stageSize(): { width: number; height: number } {
-  return { width: stage?.clientWidth ?? 0, height: stage?.clientHeight ?? 0 };
-}
-
-function icon(name: Parameters<typeof iconHtml>[0], size = 16): string {
-  return iconHtml(name, size);
-}
-
+// ---- commands ----------------------------------------------------------
 async function run(action: () => Promise<void>): Promise<void> {
-  if (!runtime || busy) return;
+  if (busy) return;
   busy = true;
   actionError = '';
   try {
@@ -128,95 +566,31 @@ async function run(action: () => Promise<void>): Promise<void> {
   }
 }
 
-async function openTerminal(): Promise<void> {
-  if (!runtime) return;
-  showStart = false;
-  showTerminal = true;
-  await run(async () => {
-    await Promise.resolve();
-    await runtime?.openTerminal(terminalHost);
-  });
-}
-
-function openFirefox(): void {
-  showStart = false;
-  void run(async () => {
-    await runtime?.openFirefox();
-  });
-}
-
-async function openMinecraft(): Promise<void> {
-  showStart = false;
-  showDisplay = true;
-  // The first run installs X, Java, pipx and the launcher: show the log so the
-  // package output and the Mojang download are visible instead of a still box.
-  showLog = true;
-  minecraftBusy = true;
-  try {
-    await run(async () => {
-      await runtime?.openMinecraft();
-    });
-  } finally {
-    minecraftBusy = false;
-  }
-}
-
-async function openOpenCode(): Promise<void> {
-  if (!runtime) return;
-  showStart = false;
-  showTerminal = true;
-  await run(async () => {
-    await Promise.resolve();
-    await runtime?.openOpenCode(terminalHost);
-  });
-}
-
 function enableSound(): void {
   runtime?.startAudio();
   soundState = runtime?.audioState;
 }
 
-function powerOff(): void {
-  showStart = false;
-  void run(async () => {
+async function powerOff(): Promise<void> {
+  startOpen = false;
+  windows.close('terminal');
+  await run(async () => {
     await runtime?.shutdown();
   });
 }
 
 function reset(): void {
-  showStart = false;
+  startOpen = false;
   if (!window.confirm(t('computers.reset_confirm'))) return;
   void run(async () => {
     await runtime?.reset();
   });
 }
 
-function retry(): void {
-  if (!runtime) return;
-  void run(async () => {
-    const next = new ComputersRuntime({
-      accountId: currentUser.id,
-      imageUrl,
-      wispServers,
-      desktop,
-      onStatus: (value) => {
-        status = value;
-      },
-      onLog: (line) => {
-        logs = [...logs.slice(-199), line];
-      },
-      onWindowsChange: () => {
-        windows = snapshotWindows(runtime?.wland);
-      },
-      onDisplayChange: (mode) => {
-        displayMode = mode;
-        if (mode) showDisplay = true;
-      },
-      onAudioChange: () => {
-        soundState = runtime?.audioState;
-        soundPlaying = runtime?.audioPlaying ?? false;
-      },
-    });
+async function retry(): Promise<void> {
+  windows.close('terminal');
+  await run(async () => {
+    const next = makeRuntime();
     const previous = runtime;
     runtime = next;
     await previous?.dispose();
@@ -224,274 +598,356 @@ function retry(): void {
   });
 }
 
-function activate(w: WindowEntry): void {
-  if (w.minimized || !w.focused) w.restore();
-  else w.minimize();
+async function reboot(): Promise<void> {
+  if (!window.confirm('Reboot Flaxia Computers?')) return;
+  await run(async () => {
+    await runtime?.shutdown();
+    await retry();
+  });
 }
+
+function setNotice(message: string): void {
+  notice = message;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (notice = ''), 3200);
+}
+
+async function refreshStorage(): Promise<void> {
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    storage = { usage: estimate?.usage, quota: estimate?.quota };
+  } catch {
+    storage = {};
+  }
+}
+
+async function copyDiagnostics(): Promise<void> {
+  const report = [
+    'Flaxia Computers diagnostics',
+    `when: ${new Date().toISOString()}`,
+    `user agent: ${navigator.userAgent}`,
+    `CPUs: ${navigator.hardwareConcurrency ?? '?'} (guest ${COMPUTERS_CPUS})`,
+    `memory: ${COMPUTERS_MEMORY_MIB} MiB`,
+    `crossOriginIsolated: ${typeof crossOriginIsolated !== 'undefined' ? crossOriginIsolated : '?'}`,
+    `support: ${support ? `${support.ok ? 'ok' : 'not ok'} (wasm ${support.wasm}, bigint ${support.bigint}, jspi ${support.jspi}${support.problems.length ? `: ${support.problems.join('; ')}` : ''})` : 'not checked'}`,
+    `status: ${status.phase} ${status.message}`,
+    `disk: ${computersDiskName(currentUser.id)}`,
+    'log:',
+    ...logs.slice(-40),
+  ].join('\n');
+  try {
+    await navigator.clipboard.writeText(report);
+    setNotice('Diagnostics copied.');
+  } catch {
+    logs = [...logs.slice(-199), report];
+    openSystem('errors');
+    setNotice('Clipboard refused; the diagnostics are in the log.');
+  }
+}
+
+function onDesktopContext(e: MouseEvent): void {
+  const target = e.target as HTMLElement;
+  if (
+    !(
+      target === stage ||
+      target.classList.contains('computers-desktop') ||
+      target.classList.contains('xp-wallpaper') ||
+      target.classList.contains('xp-desktop-icons')
+    )
+  )
+    return;
+  e.preventDefault();
+  desktopMenu = { x: e.clientX, y: e.clientY };
+}
+
+function nextWallpaper(): void {
+  const ids = ['bliss', 'azure', 'dusk', 'solid'] as const;
+  const at = ids.indexOf(prefs.wallpaper);
+  setPref('wallpaper', ids[(at + 1) % ids.length]);
+}
+
+// The desktop's icons: the pinned apps plus a fixed few.
+const DESKTOP_IDS = ['terminal', 'firefox', 'minecraft', 'settings', 'docs', 'system'] as const;
+const desktopApps = $derived(DESKTOP_IDS.map((id) => appById(id)).filter((a): a is App => !!a));
+
+let selectedIcon = $state<string | null>(null);
 </script>
 
-<div class="computers-page xp-desktop">
-  <div class="computers-stage" bind:this={stage}>
-    <div class="computers-desktop" bind:this={desktop}></div>
-    <!-- wland owns its container's children: keep our own UI next to it -->
-    <div class="xp-desktop-icons">
-      <button type="button" class="xp-icon" onclick={openTerminal} disabled={status.phase !== 'running'}>
-        <span>{@html icon('terminal', 32)}</span>
-        <span>{t('computers.terminal')}</span>
-      </button>
-      <button type="button" class="xp-icon" onclick={openFirefox} disabled={status.phase !== 'running'}>
-        <span>{@html icon('explore', 32)}</span>
-        <span>Firefox</span>
-      </button>
-      <button type="button" class="xp-icon" onclick={openMinecraft} disabled={status.phase !== 'running' || minecraftBusy}>
-        <span>{@html icon('game', 32)}</span>
-        <span>{t('computers.minecraft')}</span>
-      </button>
-      <button type="button" class="xp-icon" onclick={openOpenCode} disabled={status.phase !== 'running'}>
-        <span>{@html icon('terminal', 32)}</span>
-        <span>{t('computers.opencode')}</span>
-      </button>
-      <button type="button" class="xp-icon" onclick={reset} disabled={busy}>
-        <span>{@html icon('trash', 32)}</span>
-        <span>{t('computers.reset')}</span>
-      </button>
+<div
+  class="computers-page xp-desktop"
+  class:xp-no-motion={!prefs.animations}
+  style:--xp-font-size="{prefs.fontSize}px"
+>
+    <div class="computers-stage" bind:this={stage} oncontextmenu={onDesktopContext} role="application" aria-label="Flaxia Computers desktop">
+      <!-- wland's windows live here; the wallpaper and the dimmer are ours -->
+      <div class="xp-wallpaper" class:xp-wallpaper-blur={prefs.blur} style:background={wallpaperCss(prefs.wallpaper)} aria-hidden="true"></div>
+      <div class="xp-dim" style:opacity={prefs.dim / 100} aria-hidden="true"></div>
+      <div class="computers-desktop" bind:this={desktop}></div>
+
+      <div class="xp-desktop-icons" aria-label="Desktop icons">
+        {#each desktopApps as app (app.id)}
+          <button
+            type="button"
+            class="xp-icon"
+            class:selected={selectedIcon === app.id}
+            disabled={!started}
+            onclick={() => {
+              selectedIcon = app.id;
+              void launch(app);
+            }}
+            onkeydown={(e) => {
+              if (e.key === 'Enter') void launch(app);
+            }}
+            title={app.desc}
+          >
+            <span class="xp-icon-image"><AppGlyph icon={app.icon} size={40} /></span>
+            <span class="xp-icon-label">{app.title}</span>
+          </button>
+        {/each}
+      </div>
+
+      <!-- The page's own windows, in XP frames -->
+      {#each Object.values(windows.windows) as w (w.id)}
+        <WindowFrame id={w.id} {windows} area={area} getTileRect={taskTileRect} motion={prefs.animations}>
+          {#snippet children()}
+            {#if w.id === 'terminal'}
+              <div class="computers-terminal" bind:this={terminalHost}></div>
+            {:else if w.id === 'display'}
+              <div class="xp-display-body-inner">
+                {#if displayMode}
+                  <canvas
+                    bind:this={displayCanvas}
+                    class="computers-display-canvas"
+                    width={displayMode.width}
+                    height={displayMode.height}
+                  ></canvas>
+                {:else}
+                  <p class="xp-note">{t('computers.display_waiting')}</p>
+                {/if}
+              </div>
+            {:else if w.id === 'logs'}
+              <div class="xp-system">
+                <div class="xp-system-tabs" role="tablist" aria-label="System">
+                  {#each SYSTEM_TABS as tab (tab.id)}
+                    <button
+                      type="button"
+                      role="tab"
+                      class="xp-system-tab"
+                      class:active={systemSection === tab.id}
+                      aria-selected={systemSection === tab.id}
+                      onclick={() => (systemSection = tab.id)}
+                    >{tab.label}</button>
+                  {/each}
+                </div>
+                <div class="xp-system-body" role="tabpanel">
+                  {#if systemSection === 'status'}
+                    <dl class="xp-system-facts">
+                      <dt>State</dt><dd>{status.phase}{status.message ? `: ${status.message}` : ''}</dd>
+                      <dt>Uptime</dt><dd>{fmtUptime(uptimeMs / 1000)}</dd>
+                      <dt>CPUs</dt><dd>{COMPUTERS_CPUS} guest, {navigator.hardwareConcurrency ?? '?'} host threads</dd>
+                      <dt>Memory</dt><dd>{COMPUTERS_MEMORY_MIB} MiB</dd>
+                      <dt>Display</dt><dd>{displayMode ? `${displayMode.width}×${displayMode.height}` : `${COMPUTERS_DISPLAY_WIDTH}×${COMPUTERS_DISPLAY_HEIGHT} (idle)`}</dd>
+                      <dt>Sound</dt><dd>{soundState ?? 'idle'}{soundPlaying ? ', playing' : ''}</dd>
+                      <dt>Data disk</dt><dd>{computersDiskName(currentUser.id)} ({fmtBytes(COMPUTERS_DISK_BYTES)})</dd>
+                    </dl>
+                  {:else if systemSection === 'env'}
+                    <dl class="xp-system-facts">
+                      <dt>Browser</dt><dd class="xp-wrap">{navigator.userAgent}</dd>
+                      <dt>Support</dt><dd>{support ? (support.ok ? 'ok' : 'not ok') : 'not checked'}</dd>
+                      <dt>JSPI</dt><dd>{support ? String(support.jspi) : '?'}</dd>
+                      <dt>Wasm</dt><dd>{support ? String(support.wasm) : '?'}</dd>
+                      <dt>BigInt</dt><dd>{support ? String(support.bigint) : '?'}</dd>
+                      <dt>Cross-origin isolated</dt><dd>{typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated ? 'yes' : 'no'}</dd>
+                      <dt>Wisp</dt><dd class="xp-wrap">{computersWispServers(import.meta.env.VITE_COMPUTERS_WISP_SERVERS).join(', ')}</dd>
+                      {#if support?.problems?.length}
+                        <dt>Problems</dt><dd class="xp-wrap">{support.problems.join('; ')}</dd>
+                      {/if}
+                    </dl>
+                  {:else if systemSection === 'errors'}
+                    {#if errors.length === 0}
+                      <p>No errors.</p>
+                    {:else}
+                      <ol class="computers-log-lines xp-error-lines">
+                        {#each errors as line, index (index)}
+                          <li>{line}</li>
+                        {/each}
+                      </ol>
+                    {/if}
+                  {:else}
+                    {#if logs.length === 0}
+                      <p>{t('computers.no_logs')}</p>
+                    {:else}
+                      <ol class="computers-log-lines">
+                        {#each logs as line, index (index)}
+                          <li>{line}</li>
+                        {/each}
+                      </ol>
+                    {/if}
+                  {/if}
+                </div>
+              </div>
+            {:else if w.id === 'settings'}
+              <SettingsApp facts={settingsFacts} {prefs} actions={settingsActions} section={settingsSection} onselect={(s) => (settingsSection = s)} />
+            {:else if w.id === 'about'}
+              <div class="xp-about">
+                <p class="xp-about-mark"><Icon name="mark" size={48} /></p>
+                <h3>Flaxia Computers</h3>
+                <p>A Debian 13 PC in your Flaxia account, running on unkernel.</p>
+                <dl>
+                  <dt>Kernel</dt>
+                  <dd>unkernel (Linux, WebAssembly)</dd>
+                  <dt>Desktop</dt>
+                  <dd>wland Wayland compositor + wterm</dd>
+                  <dt>Shell</dt>
+                  <dd>Svelte 5, XP.css, Flaxia</dd>
+                  <dt>Disk</dt>
+                  <dd>{computersDiskName(currentUser.id)}</dd>
+                </dl>
+                <p class="xp-note">
+                  Flaxia Computers is AGPL-3.0-only. unkernel's SDK is MIT and its kernel GPL-2.0-only; wland is MPL-2.0
+                  AND MIT. Debian packages keep their own licenses.
+                </p>
+                <p><a href="https://unkernel.dev" target="_blank" rel="noreferrer">unkernel.dev</a> · <a href="https://flaxia.app" target="_blank" rel="noreferrer">flaxia.app</a></p>
+              </div>
+            {/if}
+          {/snippet}
+          {#snippet footer()}
+            {#if w.id === 'terminal'}
+              <p>Debian 13 · kwtty</p>
+            {:else if w.id === 'display'}
+              <p>{t('computers.display')} · X11 · Minecraft {t('computers.minecraft_version')}</p>
+            {:else if w.id === 'logs'}
+              <p>{logs.length} lines</p>
+            {:else if w.id === 'settings'}
+              <p>{status.phase === 'running' ? 'Connected' : status.phase}</p>
+            {:else if w.id === 'about'}
+              <p>Flaxia Computers · v1</p>
+            {/if}
+          {/snippet}
+        </WindowFrame>
+      {/each}
+
+      {#if launcherOpen}
+        <Launcher
+          open={launcherOpen}
+          groups={GROUPS}
+          pinned={prefs.pins}
+          running={appRunning}
+          unavailable={(app) => unavailableReason(app, capabilities)}
+          onlaunch={(app) => void launch(app)}
+          onpin={togglePin}
+          onunpin={togglePin}
+          onclose={() => (launcherOpen = false)}
+        />
+      {/if}
+
+      {#if desktopMenu}
+        <DesktopMenu
+          x={desktopMenu.x}
+          y={desktopMenu.y}
+          onclose={() => (desktopMenu = null)}
+          onterminal={() => void openTerminalWindow()}
+          onsettings={() => openSettings('display')}
+          onwallpaper={nextWallpaper}
+          onrefresh={() => {
+            syncWindows();
+            void refreshStorage();
+          }}
+          onabout={() => windows.open('about', area())}
+        />
+      {/if}
     </div>
 
-    {#if status.phase !== 'running' && status.phase !== 'error' && status.phase !== 'unsupported' && status.phase !== 'stopped'}
-      <ComputersBootScreen {status} />
-    {/if}
+    <StartMenu
+      open={startOpen}
+      username={currentUser.username}
+      pinned={pinnedApps}
+      running={appRunning}
+      started={started}
+      onlaunch={(app) => void launch(app)}
+      onallapps={() => {
+        startOpen = false;
+        launcherOpen = true;
+      }}
+      onsettings={() => {
+        startOpen = false;
+        openSettings();
+      }}
+      onpoweroff={() => void powerOff()}
+      onreset={reset}
+      onclose={() => (startOpen = false)}
+    />
 
-    {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
-      <section class="window xp-boot" role="status">
+    <Taskbar
+      items={taskItems}
+      pinned={pinnedTiles}
+      startOpen={startOpen}
+      started={started}
+      booting={status.phase === 'checking' || status.phase === 'booting' || status.phase === 'starting'}
+      bootProgress={status.progress ?? null}
+      bootMessage={status.message}
+      bootError={status.phase === 'error' || status.phase === 'unsupported'}
+      sound={{ state: soundState, playing: soundPlaying }}
+      network={started}
+      {clock}
+      autoHide={prefs.taskbarAutoHide}
+      {maximized}
+      onstart={() => {
+        startOpen = !startOpen;
+        if (startOpen) launcherOpen = false;
+      }}
+      onlauncher={() => {
+        launcherOpen = !launcherOpen;
+        if (launcherOpen) startOpen = false;
+      }}
+      onlaunch={launchById}
+      onactivate={activateItem}
+      onminimize={minimizeItem}
+      onclose={closeItem}
+      onrestore={activateItem}
+      onmaximize={maximizeItem}
+      ontile={tileItem}
+      ontray={(id) => {
+        if (id === 'logs') openSystem('log');
+        else if (id === 'sound') enableSound();
+        else if (id === 'network') openSettings('network');
+        else if (id === 'power') void powerOff();
+      }}
+    />
+
+    {#if !started && status.phase !== 'idle'}
+      <div class="xp-boot-toast window" role="status">
         <div class="title-bar">
           <div class="title-bar-text">{t('computers.title')}</div>
-          <div class="title-bar-controls">
-            <button aria-label="Minimize" disabled></button>
-            <button aria-label="Maximize" disabled></button>
-            <button aria-label="Close" disabled></button>
-          </div>
         </div>
-        <div class="window-body xp-boot-body">
-          <span class="xp-boot-icon">{@html icon(status.phase === 'error' ? 'warning' : 'monitor', 32)}</span>
+        <div class="window-body xp-boot-toast-body">
+          <Icon name={status.phase === 'error' ? 'warning' : 'monitor'} size={24} />
           <div>
             <strong>{status.phase === 'unsupported' ? t('computers.unsupported_title') : t('computers.status_title')}</strong>
             <p>{status.message || t('computers.starting')}</p>
-            {#if status.phase === 'unsupported'}
-              <p class="xp-note">{t('computers.unsupported_body')}</p>
+            {#if status.phase === 'unsupported'}<p class="xp-note">{t('computers.unsupported_body')}</p>{/if}
+            {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
+              <button type="button" onclick={() => void retry()} disabled={busy}>{t('computers.retry')}</button>
             {/if}
-            <button type="button" onclick={retry} disabled={busy}>{t('computers.retry')}</button>
           </div>
-        </div>
-        <div class="status-bar xp-status-bar">
-          <p>{t('computers.title')}</p>
-        </div>
-      </section>
-    {/if}
-
-    {#if showTerminal}
-      <section
-        class="window xp-window xp-terminal-window"
-        aria-label={t('computers.terminal')}
-        use:xpWindow={{
-          rect: terminalWindow.rect,
-          min: { width: 320, height: 200 },
-          onRectChange: (rect) => (terminalWindow = withWindowRect(terminalWindow, rect)),
-        }}
-      >
-        <div class="title-bar">
-          <div class="title-bar-text">{t('computers.terminal')}</div>
-          <div class="title-bar-controls">
-            <button aria-label="Minimize" onclick={() => (showTerminal = false)}></button>
-            <button aria-label="Maximize" onclick={() => (terminalWindow = toggleMaximized(terminalWindow, stageSize()))}></button>
-            <button aria-label="Close" onclick={() => (showTerminal = false)}></button>
-          </div>
-        </div>
-        <div class="window-body xp-terminal-body">
-          <div class="computers-terminal" bind:this={terminalHost}></div>
-        </div>
-        <div class="status-bar xp-status-bar"><p>Debian 13 · kwtty</p></div>
-        <span class="xp-resize-handle" aria-hidden="true"></span>
-      </section>
-    {/if}
-
-    {#if showDisplay}
-      <section
-        class="window xp-window xp-display-window"
-        aria-label={t('computers.display')}
-        use:xpWindow={{
-          rect: displayWindow.rect,
-          min: { width: 320, height: 240 },
-          onRectChange: (rect) => (displayWindow = withWindowRect(displayWindow, rect)),
-        }}
-      >
-        <div class="title-bar">
-          <div class="title-bar-text">{t('computers.display')} · Debian 13</div>
-          <div class="title-bar-controls">
-            <button aria-label="Minimize" onclick={() => (showDisplay = false)}></button>
-            <button aria-label="Maximize" onclick={() => (displayWindow = toggleMaximized(displayWindow, stageSize()))}></button>
-            <button aria-label="Close" onclick={() => (showDisplay = false)}></button>
-          </div>
-        </div>
-        <div class="window-body xp-display-body">
-          {#if displayMode}
-            <canvas bind:this={displayCanvas} class="computers-display-canvas" width={displayMode.width} height={displayMode.height}></canvas>
-          {:else}
-            <p class="xp-note">{t('computers.display_waiting')}</p>
-          {/if}
-        </div>
-        <div class="status-bar xp-status-bar"><p>Minecraft {t('computers.minecraft_version')} · X11</p></div>
-        <span class="xp-resize-handle" aria-hidden="true"></span>
-      </section>
-    {/if}
-
-    {#if showLog}
-      <section
-        class="window xp-window xp-log-window"
-        aria-label={t('computers.logs')}
-        use:xpWindow={{
-          rect: logWindow.rect,
-          min: { width: 260, height: 160 },
-          onRectChange: (rect) => (logWindow = withWindowRect(logWindow, rect)),
-        }}
-      >
-        <div class="title-bar">
-          <div class="title-bar-text">{t('computers.logs')}</div>
-          <div class="title-bar-controls">
-            <button aria-label="Minimize" onclick={() => (showLog = false)}></button>
-            <button aria-label="Maximize" onclick={() => (logWindow = toggleMaximized(logWindow, stageSize()))}></button>
-            <button aria-label="Close" onclick={() => (showLog = false)}></button>
-          </div>
-        </div>
-        <div class="window-body xp-log-body" bind:this={logBody}>
-          {#if logs.length === 0}
-            <p>{t('computers.no_logs')}</p>
-          {:else}
-            <ol class="computers-log-lines">
-              {#each logs as line, index (index)}
-                <li>{line}</li>
-              {/each}
-            </ol>
-          {/if}
-        </div>
-        <div class="status-bar xp-status-bar"><p>{logs.length} lines</p></div>
-        <span class="xp-resize-handle" aria-hidden="true"></span>
-      </section>
-    {/if}
-
-    {#if actionError}
-      <p class="xp-error" role="alert">{actionError}</p>
-    {/if}
-  </div>
-
-  <!-- Windows XP-style taskbar -->
-  <footer class="computers-taskbar xp-taskbar">
-    <button type="button" class="taskbar-start xp-start" onclick={() => (showStart = !showStart)} disabled={status.phase !== 'running'}>
-      <span class="xp-start-flag">{@html icon('monitor', 17)}</span>
-      <span>start</span>
-    </button>
-
-    <div class="taskbar-apps xp-task-buttons" data-window-count={windows.length}>
-      {#each windows as w (w.key)}
-        <button type="button" class="taskbar-app xp-task-button" class:active={w.focused && !w.minimized} title={w.title} onclick={() => activate(w)}>
-          <span class="taskbar-app-title">{w.title}</span>
-        </button>
-      {/each}
-      {#if showTerminal}
-        <button type="button" class="taskbar-app xp-task-button active" onclick={() => (showTerminal = !showTerminal)}>
-          <span class="taskbar-app-title">{t('computers.terminal')}</span>
-        </button>
-      {/if}
-      {#if showDisplay}
-        <button type="button" class="taskbar-app xp-task-button active" onclick={() => (showDisplay = !showDisplay)}>
-          <span class="taskbar-app-title">{t('computers.display')}</span>
-        </button>
-      {/if}
-    </div>
-
-    <div class="taskbar-tray xp-tray">
-      <button type="button" class="xp-tray-button" onclick={() => (showLog = !showLog)} title={t('computers.logs')}>{@html icon('terminal', 13)}</button>
-      <button
-        type="button"
-        class="xp-tray-button"
-        onclick={enableSound}
-        disabled={soundState !== 'waiting' || soundPlaying}
-        aria-pressed={soundPlaying}
-        title={t('computers.enable_sound')}
-      >{@html icon('audio', 13)}</button>
-      <button type="button" class="xp-tray-button" onclick={powerOff} disabled={busy || status.phase !== 'running'} title={t('computers.power_off')}>{@html icon('lock', 13)}</button>
-      <span class="taskbar-clock xp-clock">{clock}</span>
-    </div>
-
-    {#if showStart}
-      <button type="button" class="start-backdrop" aria-label="Close" onclick={() => (showStart = false)}></button>
-      <div class="xp-start-menu window" role="menu">
-        <div class="xp-start-head"><span>{currentUser.username}</span></div>
-        <div class="xp-start-columns">
-          <div class="xp-start-left">
-            <button type="button" class="start-menu-item" role="menuitem" onclick={openFirefox} disabled={busy || status.phase !== 'running'}>
-              {@html icon('explore', 20)}<span>Firefox</span>
-            </button>
-            <button type="button" class="start-menu-item" role="menuitem" onclick={openTerminal} disabled={status.phase !== 'running'}>
-              {@html icon('terminal', 20)}<span>{t('computers.terminal')}</span>
-            </button>
-            <button
-              type="button"
-              class="start-menu-item"
-              role="menuitem"
-              onclick={openMinecraft}
-              disabled={busy || minecraftBusy || status.phase !== 'running'}
-            >{@html icon('game', 20)}<span>{t('computers.minecraft')}</span></button>
-            <button
-              type="button"
-              class="start-menu-item"
-              role="menuitem"
-              onclick={openOpenCode}
-              disabled={busy || status.phase !== 'running'}
-            >{@html icon('terminal', 20)}<span>{t('computers.opencode')}</span></button>
-            <button
-              type="button"
-              class="start-menu-item"
-              role="menuitem"
-              onclick={() => {
-                showDisplay = true;
-                showStart = false;
-              }}
-              disabled={status.phase !== 'running'}
-            >{@html icon('monitor', 20)}<span>{t('computers.display')}</span></button>
-            <button
-              type="button"
-              class="start-menu-item"
-              role="menuitem"
-              onclick={() => {
-                showLog = true;
-                showStart = false;
-              }}
-            >{@html icon('terminal', 20)}<span>{t('computers.logs')}</span></button>
-            <div class="xp-start-sep"></div>
-            <button type="button" class="start-menu-item" role="menuitem" onclick={powerOff} disabled={busy || status.phase !== 'running'}>{@html icon('lock', 20)}<span>{t('computers.power_off')}</span></button>
-            <button
-              type="button"
-              class="start-menu-item xp-danger"
-              role="menuitem"
-              onclick={reset}
-              disabled={busy || status.phase === 'checking' || status.phase === 'booting' || status.phase === 'starting'}
-            >{@html icon('trash', 20)}<span>{t('computers.reset')}</span></button>
-          </div>
-          <div class="xp-start-right">
-            <strong>Flaxia Computers</strong>
-            <p>{t('computers.hint')}</p>
-          </div>
-        </div>
-        <div class="xp-start-footer">
-          <button type="button" onclick={powerOff} disabled={busy || status.phase !== 'running'}>{@html icon('lock', 15)} {t('computers.power_off')}</button>
         </div>
       </div>
     {/if}
-  </footer>
-</div>
+
+    {#if appStatus || actionError || notice}
+      <div class="xp-toast" role="status" class:xp-toast-error={!!actionError}>
+        {actionError || appStatus || notice}
+      </div>
+    {/if}
+
+    {#if prefixArmed}
+      <div class="xp-prefix-hint" role="status">Ctrl-A …</div>
+    {/if}
+  </div>
 
 <style>
   .computers-page.xp-desktop {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100vh;
@@ -500,6 +956,7 @@ function activate(w: WindowEntry): void {
     overflow: hidden;
     color: #000;
     font-family: "Pixelated MS Sans Serif", Tahoma, sans-serif;
+    font-size: var(--xp-font-size, 13px);
   }
 
   .computers-stage {
@@ -508,30 +965,49 @@ function activate(w: WindowEntry): void {
     min-height: 0;
     min-width: 0;
     overflow: hidden;
-    /* Keep window z-indexes below the taskbar/start menu. */
-    isolation: isolate;
+  }
+
+  .xp-wallpaper {
+    position: absolute;
+    inset: -8px;
+    z-index: 0;
+    background-size: cover;
+    background-position: center;
+    transition: background 0.3s ease-out;
+  }
+
+  .xp-wallpaper.xp-wallpaper-blur {
+    filter: blur(7px);
+  }
+
+  .xp-dim {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: #000;
+    pointer-events: none;
+    transition: opacity 0.2s ease-out;
   }
 
   .computers-desktop {
     position: absolute;
     inset: 0;
+    z-index: 2;
     overflow: hidden;
-    /* original CSS-only sky/hill, not a copyrighted wallpaper asset */
-    background:
-      radial-gradient(90% 60% at 78% 18%, #bfe3ff 0%, transparent 60%),
-      linear-gradient(180deg, #2369b3 0%, #5aa5dc 52%, #77bd5b 52.5%, #2f7434 100%);
+    background: transparent;
   }
 
   .xp-desktop-icons {
-    z-index: 1;
     position: absolute;
     top: 12px;
     left: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 84px);
+    grid-auto-rows: min-content;
+    gap: 10px;
     max-height: calc(100% - 24px);
-    overflow-y: auto;
+    align-content: start;
   }
 
   .xp-icon {
@@ -541,116 +1017,127 @@ function activate(w: WindowEntry): void {
     gap: 4px;
     width: 84px;
     padding: 4px;
-    border: 1px solid transparent;
+    border: 1px dotted transparent;
     background: transparent;
     color: #fff;
     font: inherit;
     font-size: 11px;
     text-shadow: 1px 1px 2px #000;
-    cursor: pointer;
+    cursor: default;
+    user-select: none;
   }
 
-  .xp-icon:hover:not(:disabled) {
-    border-color: rgba(255, 255, 255, 0.5);
+  .xp-icon:hover:not(:disabled),
+  .xp-icon.selected {
+    border-color: rgba(255, 255, 255, 0.6);
     background: rgba(20, 60, 130, 0.35);
   }
 
-  .xp-icon > span:first-child {
+  .xp-icon:disabled {
+    opacity: 0.6;
+  }
+
+  .xp-icon-image {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     color: #fff;
+    filter: drop-shadow(1px 1px 1px rgba(0, 0, 0, 0.65));
   }
 
-  .xp-window,
-  .xp-boot {
-    position: absolute;
-    z-index: 5;
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    max-width: 100%;
-    max-height: 100%;
-    background: #ece9d8;
-    padding: 3px;
-    box-shadow: 2px 3px 12px rgba(0, 0, 0, 0.35);
+  .xp-icon-label {
+    max-width: 78px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .xp-window > .title-bar {
-    flex: 0 0 auto;
-    cursor: grab;
-    user-select: none;
-    touch-action: none;
-  }
-
-  .xp-resize-handle {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    z-index: 2;
-    width: 16px;
-    height: 16px;
-    cursor: nwse-resize;
-    touch-action: none;
-    background: linear-gradient(
-      135deg,
-      transparent 0 55%,
-      #8b8b8b 55% 62%,
-      transparent 62% 70%,
-      #8b8b8b 70% 77%,
-      transparent 77%
-    );
-  }
-
-  .xp-boot {
-    top: 50%;
-    left: 50%;
-    width: min(420px, 90%);
-    transform: translate(-50%, -50%);
-  }
-
-  .xp-boot-body {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: 96px;
-  }
-
-  .xp-boot-icon {
-    display: inline-flex;
-    color: #2166b0;
-  }
-
-  .xp-boot-body p {
-    margin: 6px 0 0;
-    font-size: 12px;
-  }
-
-  .xp-note {
-    color: #555;
-  }
-
-  .xp-terminal-body,
-  .xp-log-body {
+  .computers-terminal {
     flex: 1;
     min-height: 0;
-    overflow: auto;
-    padding: 6px;
+    background: #000;
+    overflow: hidden;
   }
 
-  /* xp.css hides the display overflow; the window may be smaller than the
-     framebuffer, so let the body scroll instead. */
-  .xp-window .xp-display-body {
-    overflow: auto;
-  }
-
-  .xp-terminal-body .computers-terminal {
-    height: 100%;
+  .xp-display-body-inner {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     min-height: 0;
     padding: 0;
     background: #000;
+    overflow: hidden;
+  }
+
+  .xp-system {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: #fff;
+  }
+
+  .xp-system-tabs {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    padding: 3px 3px 0;
+    border-bottom: 1px solid #919b9c;
+    background: #ece9d8;
+  }
+
+  .xp-system-tab {
+    border: 1px solid #919b9c;
+    border-bottom: 0;
+    border-radius: 3px 3px 0 0;
+    padding: 3px 9px;
+    background: #f1efe2;
+    color: #000;
+    font: inherit;
+    font-size: 11px;
+    cursor: default;
+  }
+
+  .xp-system-tab.active {
+    position: relative;
+    top: 1px;
+    background: #fff;
+    font-weight: 700;
+  }
+
+  .xp-system-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 8px;
+    font-size: 11px;
+  }
+
+  .xp-system-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 3px 12px;
+    margin: 0;
+  }
+
+  .xp-system-facts dt {
+    font-weight: 700;
+  }
+
+  .xp-system-facts dd {
+    margin: 0;
+    min-width: 0;
+  }
+
+  .xp-wrap {
+    overflow-wrap: anywhere;
+  }
+
+  .xp-error-lines li {
+    color: #900;
   }
 
   .computers-log-lines {
@@ -660,227 +1147,125 @@ function activate(w: WindowEntry): void {
     font-size: 11px;
   }
 
-  .xp-status-bar {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 4px;
-    font-size: 11px;
+  .xp-note {
+    color: #555;
   }
 
-  .xp-status-bar p {
-    margin: 0;
-  }
-
-  .xp-error {
-    position: absolute;
-    left: 10px;
-    bottom: 10px;
-    z-index: 10;
-    margin: 0;
-    max-width: min(520px, 90%);
-    padding: 6px 8px;
-    background: #fff0f0;
-    border: 1px solid #c00;
-    font-size: 12px;
-  }
-
-  .computers-taskbar.xp-taskbar {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: 34px;
-    flex: 0 0 34px;
-    padding: 2px 4px;
-    background: linear-gradient(180deg, #245edb 0%, #3f8cf3 12%, #245edb 100%);
-    color: #fff;
-    font-size: 11px;
-  }
-
-  .taskbar-start.xp-start {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 10px 0 6px;
-    border: 1px solid #1c4a9c;
-    border-radius: 0 10px 10px 0;
-    background: linear-gradient(180deg, #63b34b 0%, #3c9228 90%);
-    color: #fff;
-    font: inherit;
-    font-size: 13px;
-    font-weight: 700;
-    font-style: italic;
-    text-shadow: 1px 1px 1px #15460c;
-    cursor: pointer;
-  }
-
-  .xp-start-flag {
-    display: inline-flex;
-  }
-
-  .taskbar-apps.xp-task-buttons {
-    display: flex;
+  .xp-about {
     flex: 1;
-    align-items: center;
-    gap: 3px;
-    min-width: 0;
-    overflow: hidden;
-  }
-
-  .taskbar-app.xp-task-button {
-    display: inline-flex;
-    align-items: center;
-    min-width: 40px;
-    max-width: 180px;
-    height: 26px;
-    padding: 0 8px;
-    border: 1px solid #173b7a;
-    background: #3d81e8;
-    color: #fff;
-    font: inherit;
-    font-size: 11px;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .taskbar-app.xp-task-button.active {
-    background: #1751b7;
-    border-style: inset;
-  }
-
-  .taskbar-app-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .taskbar-tray.xp-tray {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 8px;
-    border-left: 1px solid rgba(255, 255, 255, 0.35);
-    background: linear-gradient(180deg, #25a3e8 0%, #1595dc 100%);
-  }
-
-  .xp-tray-button {
-    border: 0;
-    background: transparent;
-    color: #fff;
-    cursor: pointer;
-    padding: 2px;
-  }
-
-  .taskbar-clock.xp-clock {
-    min-width: 48px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .start-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 25;
-    border: 0;
-    background: transparent;
-    cursor: default;
-  }
-
-  .xp-start-menu {
-    position: absolute;
-    left: 2px;
-    bottom: calc(100% + 2px);
-    z-index: 30;
-    display: flex;
-    flex-direction: column;
-    width: min(380px, calc(100vw - 8px));
-    max-height: calc(100vh - 48px);
-    padding: 3px;
-    background: #fff;
-    box-shadow: 2px 3px 12px rgba(0, 0, 0, 0.4);
-  }
-
-  .xp-start-head {
-    display: flex;
-    align-items: center;
-    height: 54px;
-    padding: 0 14px;
-    border-radius: 8px 8px 0 0;
-    background: linear-gradient(180deg, #2c6fcb 0%, #1a478e 100%);
-    color: #fff;
-    font-size: 15px;
-    font-weight: 700;
-    text-shadow: 1px 1px 2px #000;
-  }
-
-  .xp-start-columns {
-    display: flex;
-    min-height: 180px;
+    min-height: 0;
     overflow: auto;
-  }
-
-  .xp-start-left {
-    width: 58%;
-    padding: 8px 6px;
+    padding: 14px 18px;
     background: #fff;
   }
 
-  .xp-start-right {
-    flex: 1;
-    padding: 12px;
-    background: linear-gradient(160deg, #d8e8ff 0%, #2058ae 100%);
-    color: #fff;
-    font-size: 11px;
+  .xp-about h3 {
+    margin: 6px 0;
+    font-size: 17px;
   }
 
-  .xp-start-right strong {
-    display: block;
-    margin-bottom: 8px;
+  .xp-about p {
+    margin: 6px 0;
   }
 
-  .start-menu-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    padding: 6px 8px;
-    border: 0;
-    background: transparent;
-    color: #000;
-    font: inherit;
+  .xp-about-mark {
+    text-align: center;
+  }
+
+  .xp-about dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 3px 12px;
+    margin: 10px 0;
     font-size: 12px;
-    text-align: left;
-    cursor: pointer;
   }
 
-  .start-menu-item:hover:not(:disabled) {
-    background: #316ac5;
-    color: #fff;
+  .xp-about dt {
+    font-weight: 700;
   }
 
-  .start-menu-item.xp-danger {
-    color: #b00;
+  .xp-about dd {
+    margin: 0;
   }
 
-  .xp-start-sep {
-    height: 1px;
-    margin: 6px 4px;
-    background: #b8b8b8;
+  .xp-boot-toast {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 20;
+    width: min(420px, 90%);
+    transform: translate(-50%, -50%);
+    background: #ece9d8;
+    padding: 3px;
+    box-shadow: 2px 3px 12px rgba(0, 0, 0, 0.35);
   }
 
-  .xp-start-footer {
+  .xp-boot-toast-body {
     display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-    padding: 6px 10px;
-    background: #1a478e;
+    align-items: flex-start;
+    gap: 14px;
+    min-height: 96px;
+    padding: 10px;
   }
 
-  .xp-start-footer button {
+  .xp-boot-toast-body p {
+    margin: 6px 0 0;
+    font-size: 12px;
+  }
+
+  .xp-boot-toast-body button {
+    margin-top: 8px;
+  }
+
+  .xp-toast {
+    position: absolute;
+    right: 10px;
+    bottom: 42px;
+    z-index: 55;
+    max-width: min(420px, 90%);
+    padding: 6px 10px;
+    border: 1px solid #7a6e49;
+    background: #ffffe1;
+    color: #000;
+    font-size: 12px;
+    box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.3);
+    animation: toast-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .xp-toast.xp-toast-error {
+    border-color: #c00;
+    background: #fff0f0;
+    color: #900;
+  }
+
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  .xp-prefix-hint {
+    position: absolute;
+    bottom: 42px;
+    left: 50%;
+    z-index: 55;
+    padding: 3px 10px;
+    border: 1px solid #1c4a9c;
+    border-radius: 3px;
+    background: #245edb;
+    color: #fff;
     font-size: 11px;
+    transform: translateX(-50%);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .xp-wallpaper,
+    .xp-dim {
+      transition: none;
+    }
+    .xp-toast {
+      animation: none;
+    }
   }
 </style>

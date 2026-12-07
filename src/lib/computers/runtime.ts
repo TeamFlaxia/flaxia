@@ -14,6 +14,7 @@ import type {
   DisplayMode,
   Evdev,
   KernelHandle,
+  SupportReport,
   VsockListener,
 } from 'unkernel/web';
 import type { Wland } from 'wland/client';
@@ -26,9 +27,11 @@ import {
   COMPUTERS_DISPLAY_HEIGHT,
   COMPUTERS_DISPLAY_WIDTH,
   COMPUTERS_MEMORY_MIB,
+  COMPUTERS_NET_ROUTES,
   COMPUTERS_WAYLAND_PORT,
   computersDiskName,
 } from './config.ts';
+import { DiskLock } from './shell/disk-lock.ts';
 import { type ComputersTerminal, openTerminal } from './terminal.ts';
 
 type UnkernelModule = typeof import('unkernel/web');
@@ -47,6 +50,12 @@ export type ComputersPhase =
 export interface ComputersStatus {
   phase: ComputersPhase;
   message: string;
+  /**
+   * How far the boot is, 0 to 1, when the kernel reports a measurable step
+   * (a download's bytes); null while it is indeterminate (compiling, starting).
+   * The boot indicator draws it as a ring, as unkernel's does.
+   */
+  progress?: number | null;
 }
 
 export interface ComputersRuntimeOptions {
@@ -74,12 +83,13 @@ export class ComputersRuntime {
   readonly #onAudioChange: () => void;
   #mod: UnkernelModule | null = null;
   #vm: KernelHandle | null = null;
+  #support: SupportReport | null = null;
   #wland: Wland | null = null;
   #listener: VsockListener | null = null;
   #terminal: ComputersTerminal | null = null;
   #audio: AudioOut | null = null;
   #displayMode: DisplayMode | null = null;
-  #releaseDiskLock: (() => void) | null = null;
+  #diskLock = new DiskLock();
   #booting = false;
   #disposed = false;
   #status: ComputersStatus = { phase: 'idle', message: '' };
@@ -103,6 +113,16 @@ export class ComputersRuntime {
   /** The live page-side Wayland desktop, for reading the window list. */
   get wland(): Wland | null {
     return this.#wland;
+  }
+
+  /** The running kernel, for guest commands (the launcher's apps). Null while it boots or after it stops. */
+  get kernel(): KernelHandle | null {
+    return this.#vm;
+  }
+
+  /** What checkSupport() said about this browser, once boot() has asked. */
+  get support(): SupportReport | null {
+    return this.#support;
   }
 
   /** The window list (wland `windows()`); refreshed on `onWindowsChange`. */
@@ -152,6 +172,7 @@ export class ComputersRuntime {
       const mod = await import('unkernel/web');
       this.#mod = mod;
       const support = await mod.checkSupport();
+      this.#support = support;
       if (!support.ok) {
         this.setStatus('unsupported', support.problems.join('; '));
         return;
@@ -185,7 +206,13 @@ export class ComputersRuntime {
           this.#onDisplayChange?.(mode);
         },
         sound: audio,
-        net: { kind: 'net', backend: { kind: 'wisp', servers: this.#wispServers } },
+        // routes: Debian's plain-HTTP apt hosts are answered by the page's
+        // fetch() from unkernel's CORS mirror (as on unkernel.dev); the rest
+        // of the guest's TCP goes through Wisp.
+        net: {
+          kind: 'net',
+          backend: { kind: 'wisp', servers: this.#wispServers, routes: { ...COMPUTERS_NET_ROUTES } },
+        },
         disks: [
           {
             kind: 'data',
@@ -333,8 +360,8 @@ export class ComputersRuntime {
     }
   }
 
-  private setStatus(phase: ComputersPhase, message: string): void {
-    this.#status = { phase, message };
+  private setStatus(phase: ComputersPhase, message: string, progress: number | null = null): void {
+    this.#status = { phase, message, progress };
     this.#onStatus(this.#status);
   }
 
@@ -343,43 +370,14 @@ export class ComputersRuntime {
     this.#onLog(line);
   }
 
-  /**
-   * One writer per account disk: two workers writing the same ext4 image
-   * would corrupt it. Web Locks also covers two tabs of this page.
-   */
+  /** One writer per account disk (disk-lock.ts): two workers writing the same ext4 image would corrupt it. */
   private async acquireDiskLock(): Promise<void> {
-    if (typeof navigator === 'undefined') return;
-    if (!navigator.locks) {
-      // unkernel itself falls back to a BroadcastChannel probe; here the
-      // reader is just told that the disk is unprotected in this browser.
-      this.log('Web Locks unavailable: another tab could open this PC at the same time.');
-      return;
-    }
-    const name = `kwdisk:${computersDiskName(this.#accountId)}`;
-    let release!: () => void;
-    let acquired = false;
-    await new Promise<void>((resolve) => {
-      void navigator.locks.request(name, { mode: 'exclusive', ifAvailable: true }, async (lock) => {
-        if (!lock) {
-          resolve();
-          return;
-        }
-        acquired = true;
-        resolve();
-        await new Promise<void>((done) => {
-          release = done;
-        });
-      });
-    });
-    if (!acquired) throw new Error('This PC is already open in another tab.');
-    this.#releaseDiskLock = () => release();
+    await this.#diskLock.acquire(`kwdisk:${computersDiskName(this.#accountId)}`, (line) => this.log(line));
   }
 
   /** Release the cross-tab disk lock, whoever currently holds it. Idempotent. */
   private releaseDiskLock(): void {
-    const release = this.#releaseDiskLock;
-    this.#releaseDiskLock = null;
-    release?.();
+    this.#diskLock.release();
   }
 
   /** Flush the data disk, then stop the kernel worker. */
@@ -410,8 +408,9 @@ export class ComputersRuntime {
       return;
     }
     if ('loaded' in progress && 'total' in progress && progress.total > 0) {
-      const percent = Math.min(100, Math.round((progress.loaded / progress.total) * 100));
-      this.setStatus('booting', `Loading ${progress.stage}… ${percent}%`);
+      const ratio = Math.min(1, Math.max(0, progress.loaded / progress.total));
+      const percent = Math.round(ratio * 100);
+      this.setStatus('booting', `Loading ${progress.stage}… ${percent}%`, ratio);
     }
   }
 
@@ -448,6 +447,10 @@ export class ComputersRuntime {
       // The built-in window manager draws client-side frames and owns the
       // Alt+drag / Alt+F9/F10/F11 bindings; the page's chrome stays outside.
       decorations: 'client',
+      // The page animates a minimized window into its taskbar button and hides
+      // it itself (ComputersPage syncGuestVisibility), so the view must not
+      // write the element's display.
+      manageDisplay: false,
     });
     this.#wland = desktop;
     this.log('Desktop attached; Wayland apps show as windows in this page.');

@@ -1,0 +1,35 @@
+/* Flaxia Computers: styles for the DOM wland creates.
+   Svelte's scoped styles cannot reach wland's window elements, so these live
+   in a plain stylesheet, scoped to the Computers page like xp.css. */
+
+@keyframes xp-wl-open {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@scope (.computers-page) {
+  /* The shell's animations preference: everything instant. */
+  .xp-no-motion *,
+  .xp-no-motion *::before,
+  .xp-no-motion *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  .wland-window {
+    animation: xp-wl-open 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .wland-window canvas {
+    outline: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wland-window {
+      animation: none;
+    }
+  }
+}

@@ -82,10 +82,13 @@ test('Flaxia Computers: real Wayland window syncs into the taskbar + screenshot'
       res.end(String(error));
     }
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  // A fixed port: unkernel's apt mirror allows a known set of Origins, and
+  // the page's Origin is this server's (a random port would be refused).
+  const port = Number(process.env.COMPUTERS_TEST_PORT ?? 8788);
+  await new Promise((resolve) => server.listen(port, 'localhost', resolve));
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  const origin = `http://127.0.0.1:${address.port}`;
+  const origin = `http://localhost:${address.port}`;
 
   const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader'] });
   try {
@@ -114,7 +117,7 @@ test('Flaxia Computers: real Wayland window syncs into the taskbar + screenshot'
 
     // Open a real Wayland app in the guest; it must appear AND sync in.
     await page.locator('.taskbar-start').click();
-    await page.locator('.start-menu-item').nth(1).click(); // terminal
+    await page.locator('.start-menu-item', { hasText: 'Terminal' }).first().click();
     const termInput = page.locator('.computers-terminal textarea');
     await termInput.waitFor({ timeout: 120_000 });
 
@@ -138,13 +141,15 @@ test('Flaxia Computers: real Wayland window syncs into the taskbar + screenshot'
       if (/~ ⇒\s*$/m.test(text) && /firefox-esr/.test(text)) break;
       await page.waitForTimeout(10_000);
     }
+    const beforeFirefox = Number(await page.locator('.computers-taskbar .taskbar-apps').getAttribute('data-window-count'));
     await termInput.focus();
     await page.keyboard.type('wland firefox-esr\n');
 
     // wland emits onWindowsChange; the Svelte taskbar re-renders from
-    // snapshotWindows(wland) → `.taskbar-app` + data-window-count >= 1.
+    // snapshotWindows(wland) → a new `.taskbar-app` and a higher count.
     await page.waitForFunction(
-      () => Number(document.querySelector('.computers-taskbar .taskbar-apps')?.getAttribute('data-window-count')) >= 1,
+      (n) => Number(document.querySelector('.computers-taskbar .taskbar-apps')?.getAttribute('data-window-count')) > n,
+      beforeFirefox,
       { timeout: 300_000 },
     );
     const count = await page.locator('.computers-taskbar .taskbar-apps').getAttribute('data-window-count');
@@ -161,7 +166,7 @@ test('Flaxia Computers: real Wayland window syncs into the taskbar + screenshot'
   }
 });
 
-test('Flaxia Computers: Minecraft paints the Display and OpenCode is available', {
+test('Flaxia Computers: Minecraft paints the Display and OpenCode is on the PATH', {
   skip: !hasImage,
   timeout: 1_500_000,
 }, async () => {
@@ -209,10 +214,13 @@ test('Flaxia Computers: Minecraft paints the Display and OpenCode is available',
       res.end(String(error));
     }
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  // A fixed port: unkernel's apt mirror allows a known set of Origins, and
+  // the page's Origin is this server's (a random port would be refused).
+  const port = Number(process.env.COMPUTERS_TEST_PORT ?? 8788);
+  await new Promise((resolve) => server.listen(port, 'localhost', resolve));
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  const origin = `http://127.0.0.1:${address.port}`;
+  const origin = `http://localhost:${address.port}`;
 
   const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader'] });
   try {
@@ -264,15 +272,15 @@ test('Flaxia Computers: Minecraft paints the Display and OpenCode is available',
       fullPage: true,
     });
 
-    // OpenCode: the icon opens a guest terminal; the CLI is on the guest PATH.
-    await page.locator('.xp-desktop-icons .xp-icon', { hasText: 'OpenCode' }).click();
+    // OpenCode: the shim is on the guest PATH, checked in a terminal.
+    await page.locator('.xp-desktop-icons .xp-icon', { hasText: 'Terminal' }).click();
     const termInput = page.locator('.computers-terminal textarea');
     await termInput.waitFor({ timeout: 120_000 });
     await termInput.focus();
     await page.keyboard.press('Control+c');
-    await page.keyboard.type('command -v opencode\n');
+    await page.keyboard.type('echo OPENCODE_$(command -v opencode)\n');
     await page.waitForFunction(
-      () => /opencode/.test(document.querySelector('.computers-terminal .term-grid')?.textContent ?? ''),
+      () => /OPENCODE_\//.test(document.querySelector('.computers-terminal .term-grid')?.textContent ?? ''),
       null,
       { timeout: 120_000, polling: 1000 },
     );
