@@ -11,6 +11,7 @@ export type SettingsCategoryId =
   | 'billing'
   | 'crowd'
   | 'maps'
+  | 'experimental'
   | 'bug-report';
 
 export type SettingsSectionId =
@@ -25,6 +26,7 @@ export type SettingsSectionId =
   | 'billing'
   | 'crowd'
   | 'maps'
+  | 'experimental'
   | 'bug-report';
 
 /**
@@ -119,6 +121,15 @@ export const SETTINGS_CATEGORY_SPECS = [
     descriptionKey: 'settings.maps_description',
     iconName: 'maps',
     sections: ['maps'],
+    visibility: 'always',
+  },
+  {
+    id: 'experimental',
+    groupKey: 'settings.group_preferences',
+    titleKey: 'settings.experimental',
+    descriptionKey: 'settings.experimental_description',
+    iconName: 'experimental',
+    sections: ['experimental'],
     visibility: 'always',
   },
   {

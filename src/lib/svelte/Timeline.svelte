@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount } from 'svelte';
+import { onDestroy, onMount, tick } from 'svelte';
 import { presentForYou } from '../../../shared/recommendation/mix.ts';
 import {
   decodeVector,
@@ -7,6 +7,7 @@ import {
   RECOMMENDATION_VECTOR_DIM,
 } from '../../../shared/recommendation/vector-codec.ts';
 import { type Ad, isAd, type Post, type TimelineItem } from '../../../shared/types/post.ts';
+import { getExperimentRanking } from '../experiment.ts';
 import { createFabButton as makeFabButton } from '../fab-button.ts';
 import { t } from '../i18n.ts';
 import { injectAds } from '../inject-ads.ts';
@@ -67,6 +68,13 @@ let hashtag = $state('');
 let forYouQueue: Post[] = [];
 let forYouProfile: RecommendationProfile | null = null;
 let seenIds = new Set<string>();
+// New posts wait in a pill instead of interrupting the reader's scroll
+// position. Opening the pill is the completion cue; recomputing the feed
+// underneath is what makes the return loop feel alive.
+let newPosts = $state<Post[]>([]);
+let pollTimer: number | undefined;
+let pollInFlight = false;
+const NEW_POSTS_POLL_MS = 45_000;
 let generation = 0;
 let destroyed = false;
 let fabButton: HTMLElement | null = null;
@@ -105,8 +113,10 @@ function buildApiUrl(pageCursor?: string): string {
   return `/api/${mode === 'foryou' ? 'posts/recommended' : 'posts'}?${params.toString()}`;
 }
 
-async function fetchForYouBatch(pageCursor?: string): Promise<{ queue: Post[]; nextCursor?: string } | null> {
-  if (!forYouProfile) return null;
+async function fetchForYouBatch(
+  profile: RecommendationProfile,
+  pageCursor?: string,
+): Promise<{ queue: Post[]; nextCursor?: string } | null> {
   const params = new URLSearchParams({
     limit: String(getForYouBatchSize()),
     client_rank: '1',
@@ -132,11 +142,12 @@ async function fetchForYouBatch(pageCursor?: string): Promise<{ queue: Post[]; n
   }
   const ranked = rankCandidates({
     items: posts,
-    profile: forYouProfile.vector,
+    profile: profile.vector,
     getVector: (post) => vectors.get(post.id) ?? null,
     getBaseScore: (post) => data.base_scores?.[post.id] ?? 0,
     getAuthor: (post) => post.user_id,
     limit: posts.length,
+    ...getExperimentRanking(),
   });
   // Personal ranking decides the best posts; For You stays local-only.
   const queue = presentForYou(ranked, ranked.length);
@@ -164,7 +175,7 @@ async function loadInitial(): Promise<void> {
       const profile = await getRecommendationProfile();
       if (destroyed || gen !== generation) return;
       if (profile) {
-        const batch = await fetchForYouBatch();
+        const batch = await fetchForYouBatch(profile);
         if (destroyed || gen !== generation) return;
         if (batch && (batch.queue.length > 0 || batch.nextCursor)) {
           forYouProfile = profile;
@@ -210,7 +221,7 @@ async function loadMore(): Promise<void> {
       page = takePage(getTimelinePageSize());
       while (page.length === 0 && cursor) {
         const previousCursor = cursor;
-        const batch = await fetchForYouBatch(cursor);
+        const batch = await fetchForYouBatch(forYouProfile, cursor);
         if (destroyed || gen !== generation) return;
         if (!batch) break;
         forYouQueue = batch.queue;
@@ -267,6 +278,7 @@ function resetAndLoad(): void {
   loadedOnce = false;
   errorMessage = '';
   items = [];
+  newPosts = [];
   seenIds.clear();
   forYouQueue = [];
   forYouProfile = null;
@@ -281,10 +293,50 @@ function switchMode(next: Mode): void {
   resetAndLoad();
 }
 
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function handleNewPost(post: Post): void {
   // The recommendation API excludes your own posts, so For You must not prepend.
   if (mode === 'foryou') return;
-  items = [post, ...items];
+  if (items.some((item) => !isAd(item) && item.id === post.id)) return;
+  if (newPosts.some((queued) => queued.id === post.id)) return;
+  seenIds.add(post.id);
+  newPosts = [post, ...newPosts];
+}
+
+/** New posts from other authors arrive here; own posts use handleNewPost. */
+async function pollNewPosts(): Promise<void> {
+  if (pollInFlight || destroyed || loading || refreshing || mode === 'foryou' || !currentUser) return;
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+  pollInFlight = true;
+  try {
+    const response = await fetch(buildApiUrl(), saveDataFetchInit());
+    if (!response.ok) return;
+    const data = (await response.json()) as { posts?: Post[] };
+    for (const post of data.posts ?? []) {
+      if (seenIds.has(post.id)) continue;
+      if (items.some((item) => !isAd(item) && item.id === post.id)) continue;
+      seenIds.add(post.id);
+      newPosts = [post, ...newPosts];
+    }
+  } catch {
+    // Polling is best-effort; the reload button remains the explicit path.
+  } finally {
+    pollInFlight = false;
+  }
+}
+
+async function showNewPosts(): Promise<void> {
+  if (newPosts.length === 0) return;
+  const existing = new Set(items.filter((item) => !isAd(item)).map((item) => item.id));
+  const fresh = newPosts.filter((post) => !existing.has(post.id));
+  items = [...fresh, ...items];
+  newPosts = [];
+  await tick();
+  postList?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  postList?.focus({ preventScroll: true });
 }
 
 function submitHashtag(): void {
@@ -355,6 +407,10 @@ onMount(() => {
     });
   }
 
+  if (currentUser) {
+    pollTimer = window.setInterval(() => void pollNewPosts(), NEW_POSTS_POLL_MS);
+  }
+
   if (loadSentinel && typeof IntersectionObserver !== 'undefined') {
     observer = new IntersectionObserver(
       (entries) => {
@@ -373,6 +429,7 @@ onDestroy(() => {
   if (boundModeShortcut) window.removeEventListener('keydown', boundModeShortcut);
   disposePostCreated?.();
   disposePull?.();
+  if (pollTimer) window.clearInterval(pollTimer);
   observer?.disconnect();
   fabObserver?.disconnect();
   fabButton?.remove();
@@ -445,7 +502,14 @@ function updateFab(): void {
     <div class="timeline-error">{errorMessage}</div>
   {/if}
 
-  <div bind:this={postList} class="post-list">
+  {#if newPosts.length > 0}
+    <button class="new-posts-pill" type="button" onclick={() => void showNewPosts()}>
+      <span class="new-posts-pill-dot" aria-hidden="true"></span>
+      {t('timeline.new_posts', { count: newPosts.length })}
+    </button>
+  {/if}
+
+  <div bind:this={postList} class="post-list" tabindex="-1">
     {#each items as item (item.id)}
       <CardHost {item} options={cardOptions} />
     {/each}

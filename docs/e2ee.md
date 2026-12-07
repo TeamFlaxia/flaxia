@@ -40,6 +40,12 @@ explicit preference vector, but the interaction events used to build it
 An operator can approximate interests from those events; E2EE does not make
 observable behaviour private.
 
+Federated dwell updates stay inside the same boundary: `buildFederatedDelta()`
+reads the decrypted profile and public post embeddings in the browser, and only
+a clipped, locally noised delta is submitted. The Crowd node never receives the
+profile vector or per-event features, and the orchestrator aggregates deltas by
+`sampleCount` rather than raw behaviour.
+
 ---
 
 ## Key hierarchy

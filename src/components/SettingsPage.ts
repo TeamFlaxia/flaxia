@@ -10,6 +10,7 @@ import SettingsCrowdSection from '../lib/svelte/SettingsCrowdSection.svelte';
 import SettingsDisplaySection from '../lib/svelte/SettingsDisplaySection.svelte';
 import SettingsEmailSection from '../lib/svelte/SettingsEmailSection.svelte';
 import SettingsEmojiSection from '../lib/svelte/SettingsEmojiSection.svelte';
+import SettingsExperimentalSection from '../lib/svelte/SettingsExperimentalSection.svelte';
 import SettingsLanguageSection from '../lib/svelte/SettingsLanguageSection.svelte';
 import SettingsMapsSection from '../lib/svelte/SettingsMapsSection.svelte';
 import SettingsPasswordSection from '../lib/svelte/SettingsPasswordSection.svelte';
@@ -66,6 +67,7 @@ const SECTION_MOUNTS: Record<SettingsSectionId, (currentUser?: SettingsUser) => 
   billing: () => mountSettingsSection(SettingsBillingSection),
   crowd: () => mountSettingsSection(SettingsCrowdSection),
   maps: () => mountSettingsSection(SettingsMapsSection),
+  experimental: () => mountSettingsSection(SettingsExperimentalSection),
   'bug-report': () => mountSettingsSection(SettingsBugReportSection),
 };
 

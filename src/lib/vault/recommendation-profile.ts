@@ -155,6 +155,78 @@ async function rebuildProfile(): Promise<RecommendationProfile | null> {
 }
 
 /**
+ * The only shape that may leave the E2EE boundary for Crowd. It carries a
+ * clipped delta, not the profile vector and not per-event features.
+ */
+export interface LocalFederatedDelta {
+  round: number;
+  modelVersion: string;
+  priorFingerprint: string;
+  dim: number;
+  delta: number[];
+  sampleCount: number;
+  clipNorm: number;
+  noiseSigma: number;
+}
+
+function clipL2(vector: number[], clipNorm: number): number[] {
+  let sum = 0;
+  for (const value of vector) sum += value * value;
+  const norm = Math.sqrt(sum);
+  if (!(norm > clipNorm) || norm === 0) return vector;
+  const scale = clipNorm / norm;
+  return vector.map((value) => value * scale);
+}
+
+/**
+ * Build a federated-update delta while the vault is unlocked. The weighted
+ * target is computed from public post embeddings and the decrypted profile
+ * vector; only the clipped difference leaves the browser. Callers can add
+ * local DP noise before submitting it to Crowd.
+ */
+export async function buildFederatedDelta(options: {
+  round: number;
+  modelVersion: string;
+  priorFingerprint: string;
+  clipNorm?: number;
+  noiseSigma?: number;
+}): Promise<LocalFederatedDelta | null> {
+  if (!isVaultUnlocked()) return null;
+  const profile = await getRecommendationProfile();
+  if (!profile) return null;
+  const response = await fetchSources();
+  if (!response) return null;
+
+  const dim = Number(response.dim);
+  if (!Number.isInteger(dim) || dim < 1 || dim > 4096 || dim !== profile.dim) return null;
+
+  const decoded = (Array.isArray(response.sources) ? response.sources : [])
+    .map((source) => ({
+      vector: decodeVector(source.vector, dim),
+      weight: Number(source.weight),
+    }))
+    .filter(
+      (source): source is { vector: number[]; weight: number } =>
+        source.vector !== null && Number.isFinite(source.weight) && source.weight > 0,
+    );
+  const target = weightedMeanVector(decoded, dim);
+  if (!target) return null;
+
+  const delta = target.map((value, index) => value - profile.vector[index]);
+  const clipNorm = Math.min(Math.max(Number(options.clipNorm ?? 1), 0.1), 10);
+  return {
+    round: Math.max(0, Math.round(options.round)),
+    modelVersion: options.modelVersion,
+    priorFingerprint: options.priorFingerprint,
+    dim,
+    delta: clipL2(delta, clipNorm),
+    sampleCount: Math.max(1, decoded.length),
+    clipNorm,
+    noiseSigma: Math.min(Math.max(Number(options.noiseSigma ?? 0.01), 0), 1),
+  };
+}
+
+/**
  * Return the decrypted profile, rebuilding it when stale/dirty. A locked vault
  * or missing signal history yields null, which callers treat as "show the
  * server-side feed" rather than an error.

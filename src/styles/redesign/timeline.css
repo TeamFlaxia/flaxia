@@ -1791,3 +1791,55 @@
     animation: none;
   }
 }
+
+/* New-post pill: a return cue that never moves the reader's current card. */
+.new-posts-pill {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: fit-content;
+  margin: 0.4rem auto 0.5rem;
+  padding: 0.4rem 0.85rem;
+  background: var(--primary);
+  color: var(--primary-fg);
+  border: 0;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-base) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.new-posts-pill:hover {
+  background: var(--primary-hover);
+}
+
+.new-posts-pill:active {
+  transform: translateY(1px);
+}
+
+.new-posts-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* The feed receives focus after the pill expands; avoid a giant focus ring. */
+.post-list:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-posts-pill {
+    transition: none;
+  }
+}

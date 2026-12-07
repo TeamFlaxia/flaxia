@@ -22,13 +22,13 @@ import {
 import { stripPostColors } from '../../shared/post-colors.ts';
 import { buildPlamoPrompt, PLAMO_MODEL_ID, PLAMO_TASK, translateModelFor } from '../../shared/translate-languages.ts';
 import { postTextSha } from './ai-index.ts';
+import { handleFederatedWebhook } from './federated.ts';
 import { hmacHex, signatureEquals } from './hmac.ts';
 import { loadBlocklist, matchBlocklist, matchSignatureEntry } from './scan/blocklist.ts';
 import { clamavVerdict, parseContainerOutput, parseVideoPhashes } from './scan/container-result.ts';
 import { getFileScan, recordInfection, setScanPhash, setScanStatus } from './scan/db.ts';
 import type { FileFeatures } from './scan/features.ts';
 import { handleCcExtractResult, handleEmbedGemmaResult, handleWebIndexTaskFailure } from './web-index.ts';
-
 export interface CrowdEnv {
   CROWD_ORCHESTRATOR_URL?: string;
   CROWD_API_KEY?: string;
@@ -1344,7 +1344,7 @@ export async function handleCrowdWebhook(request: Request, env: CrowdEnv, db: D1
         await handleEmbedGemmaResult(url, event, db, env);
       } else if (callbackType === 'translate') {
         await handleTranslateResult(url, event, db);
-      }
+      } else if (callbackType === 'federated-update') await handleFederatedWebhook(event, env);
     } else if (event.status === 'failed') {
       console.log(
         `Task failed: taskId=${event.taskId}, type=${callbackType || 'unknown'}, error=${event.error || 'unknown'}`,

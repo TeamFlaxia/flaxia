@@ -14,6 +14,7 @@ const groups = {
     'deploy-targets',
     'dev-worker-watch',
     'docs-manifest-build',
+    'experiment',
     'export-popup-headers',
     'i18n-locale',
     'i18n-scope',
@@ -80,6 +81,8 @@ const groups = {
     'arcade-wvfs-flawless',
     // Flaxia+ entitlement rules (pure unit test, no dev server required).
     'entitlements',
+    // Federated prior reflection (pure unit test, no dev server required).
+    'federated',
   ],
   'auth-vault': [
     'auth',
@@ -125,6 +128,7 @@ const groups = {
     'ai-tags-e2e',
     'duplicate-posts',
     'foryou-language-affinity',
+    'engagement-analytics',
     'iframe-reload',
     'link-preview',
     'link-preview-integration',
@@ -143,6 +147,7 @@ const groups = {
     'recommendation-visibility',
     'recommendation-action-signals',
     'recommendation-ranking-adjustments',
+    'recommendation-dwell',
     'reply-visibility',
     'visibility-quote-media',
     'visibility-read-paths',
@@ -261,6 +266,7 @@ const groups = {
     'settings/app-update-notice-model',
     'settings/bottom-nav-model',
     'settings/category-specs',
+    'settings/experimental-features',
     'settings/private-notes',
     'settings/svelte-leaves',
     'settings/user-post-list-model',

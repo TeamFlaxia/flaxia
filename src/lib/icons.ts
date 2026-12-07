@@ -20,6 +20,7 @@ import {
   EyeOff,
   FileText,
   Flag,
+  FlaskConical,
   Forward,
   Gamepad2,
   Hash,
@@ -127,6 +128,7 @@ export type IconName =
   | 'compose'
   | 'refresh'
   | 'sliders'
+  | 'experimental'
   | 'check'
   | 'translate'
   | 'mail-open'
@@ -196,6 +198,7 @@ const ICON_NODES: Record<IconName, IconNode> = {
   compose: PenLine,
   refresh: RefreshCw,
   sliders: SlidersHorizontal,
+  experimental: FlaskConical,
   check: Check,
   translate: ArrowLeftRight,
   'mail-open': MailOpen,

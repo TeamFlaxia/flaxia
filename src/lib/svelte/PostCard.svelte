@@ -5,6 +5,7 @@ import { stripPostColors } from '../../../shared/post-colors.ts';
 import { stripMediaCues } from '../../../shared/post-cues.ts';
 import { type Post, PostCardMode, type QuotedPost, type ReactionSummary } from '../../../shared/types/post.ts';
 import { showSignInPrompt } from '../../components/SignInPrompt.ts';
+import { engagementTracker, observeDwell } from '../engagement-tracker.ts';
 import { t } from '../i18n.ts';
 import { impressionTracker } from '../impression-tracker.ts';
 import { pauseMediaIn } from '../media-mute.ts';
@@ -234,6 +235,7 @@ async function toggleFresh(): Promise<void> {
     const data = (await res.json()) as { fresh_count: number; is_freshed?: boolean; freshed?: boolean };
     freshCount = data.fresh_count;
     freshed = data.is_freshed ?? data.freshed ?? freshed;
+    if (freshed) engagementTracker.track('like', props.post.id);
     markRecommendationProfileDirty();
     refreshActions();
     broadcast({ is_freshed: freshed, fresh_count: freshCount });
@@ -260,6 +262,7 @@ async function toggleReload(): Promise<void> {
     const data = (await res.json()) as { reload_count: number; is_reloaded?: boolean; reloaded?: boolean };
     reloadCount = data.reload_count;
     reloaded = data.is_reloaded ?? data.reloaded ?? reloaded;
+    if (reloaded) engagementTracker.track('reload', props.post.id);
     markRecommendationProfileDirty();
     refreshActions();
     broadcast({ is_reloaded: reloaded, reload_count: reloadCount });
@@ -660,6 +663,7 @@ onMount(() => {
         if (needsImpression && !impressionSent) {
           impressionSent = true;
           impressionTracker.trackImpression(props.post.id);
+          if (props.currentUser) engagementTracker.track('impression', props.post.id);
         }
         if (needsLinkPreview && !linkPreviewLoaded) {
           linkPreviewLoaded = true;
@@ -676,6 +680,10 @@ onMount(() => {
   } else if (needsLinkPreview) {
     linkPreviewLoaded = true;
     mountLinkPreview(linkHost, currentText);
+  }
+  if (needsImpression && props.currentUser) {
+    const disposeDwell = observeDwell(root, props.post.id);
+    onDestroy(disposeDwell);
   }
 });
 
