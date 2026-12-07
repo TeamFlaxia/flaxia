@@ -10,7 +10,7 @@ import { closeLeftNav } from '../left-nav-drawer.ts';
 import { setupLeftNavResize } from '../left-nav-resize.ts';
 import { isModalOpen } from '../modal-state.ts';
 import { isNativeApp, nativeApiHref } from '../native-api.ts';
-import { navItemsFor } from '../nav-items.ts';
+import { navItemsFor, navToolItemsFor } from '../nav-items.ts';
 import { navigate } from '../navigation.ts';
 import { iconHtml } from '../post/icon-html.ts';
 import { EXPERIMENTAL_FEATURES_CHANGE_EVENT, getExperimentalFeaturesEnabled } from '../settings.ts';
@@ -42,6 +42,7 @@ let avatarEl: HTMLDivElement;
 let nameEl: HTMLSpanElement;
 
 let popupOpen = $state(false);
+let toolsOpen = $state(false);
 let tags = $state<TrendingTag[]>([]);
 let hiddenForModal = $state(false);
 let showAppPromo = $state(false);
@@ -54,6 +55,7 @@ const active = $derived(props.activeItem ?? 'home');
 const unread = $derived(props.unreadCount ?? 0);
 const mailUnread = $derived(props.mailUnreadCount ?? 0);
 const navItems = $derived(navItemsFor(Boolean(user), { experimentalFeatures }));
+const toolItems = $derived(navToolItemsFor(Boolean(user)));
 const displayName = $derived(user?.display_name || user?.username || '');
 const userInitial = $derived((user?.display_name || user?.username || '?').charAt(0).toUpperCase());
 const avatarStyle = $derived(
@@ -70,12 +72,31 @@ function go(item: string): void {
 
 function togglePopup(event: MouseEvent): void {
   event.stopPropagation();
+  toolsOpen = false;
   popupOpen = !popupOpen;
 }
 
+function toggleTools(event: MouseEvent): void {
+  event.stopPropagation();
+  popupOpen = false;
+  toolsOpen = !toolsOpen;
+}
+
+function closeMenus(): void {
+  popupOpen = false;
+  toolsOpen = false;
+}
+
 function onDocumentClick(event: MouseEvent): void {
+  const target = event.target as Node;
   const area = root?.querySelector('.nav-user-area');
-  if (area && !area.contains(event.target as Node)) popupOpen = false;
+  const tools = root?.querySelector('.nav-tools');
+  if (area && !area.contains(target)) popupOpen = false;
+  if (tools && !tools.contains(target)) toolsOpen = false;
+}
+
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') closeMenus();
 }
 
 function updateModalVisibility(): void {
@@ -83,9 +104,13 @@ function updateModalVisibility(): void {
 }
 
 $effect(() => {
-  if (!popupOpen) return;
+  if (!popupOpen && !toolsOpen) return;
   document.addEventListener('click', onDocumentClick);
-  return () => document.removeEventListener('click', onDocumentClick);
+  document.addEventListener('keydown', onDocumentKeydown);
+  return () => {
+    document.removeEventListener('click', onDocumentClick);
+    document.removeEventListener('keydown', onDocumentKeydown);
+  };
 });
 
 $effect(() => {
@@ -216,6 +241,37 @@ const popupItems = [
 
   <div class="nav-footer">
     {#if user}
+      <div class="nav-tools">
+        <button type="button" class="nav-tools-toggle" aria-expanded={toolsOpen} aria-haspopup="menu" onclick={toggleTools}>
+          <span class="nav-tools-icon">{@html iconHtml('wrench', 18)}</span>
+          <span class="nav-tools-label">{t('nav.tools')}</span>
+          <span class="nav-tools-caret" class:nav-tools-caret--open={toolsOpen}>⋯</span>
+        </button>
+        <div class="nav-tools-popup" class:nav-tools-popup--open={toolsOpen} role="menu">
+          {#each toolItems as item (item.id)}
+            <button
+              type="button"
+              class="nav-popup-item nav-tools-popup-item"
+              class:nav-popup-item--active={active === item.id}
+              data-nav-id={item.id}
+              role="menuitem"
+              aria-current={active === item.id ? 'page' : undefined}
+              onclick={(event) => {
+                event.stopPropagation();
+                closeMenus();
+                go(item.id);
+              }}
+            >
+              <span class="nav-popup-icon">{@html iconHtml(item.icon, 16)}</span>
+              <span>{t(item.labelKey)}</span>
+              {#if item.id === 'mail' && mailUnread > 0}
+                <span class="nav-dm-badge">{mailUnread >= 99 ? '99+' : mailUnread}</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      </div>
+
       <div class="nav-user-area" onclick={togglePopup}>
         <div class="nav-user-avatar" bind:this={avatarEl} style={avatarStyle}>
           {#if !user.avatar_key}{userInitial}{/if}
@@ -232,13 +288,13 @@ const popupItems = [
           {#each popupItems as item (item.id)}
             <button
               type="button"
-              class="nav-user-popup-item"
-              class:nav-user-popup-item--active={active === item.id}
+              class="nav-popup-item nav-user-popup-item"
+              class:nav-popup-item--active={active === item.id}
               data-nav-id={item.id}
               aria-current={active === item.id ? 'page' : undefined}
               onclick={(event) => {
                 event.stopPropagation();
-                popupOpen = false;
+                closeMenus();
                 go(item.id);
               }}
             >

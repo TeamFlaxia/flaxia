@@ -1057,6 +1057,21 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       'the current section is marked active',
     );
 
+    // The toolbox sits above the account row and opens the tool shortcuts.
+    assert.ok(await signed.page.$('.nav-tools'), 'toolbox row');
+    assert.equal(await signed.page.locator('.nav-tools-popup--open').count(), 0, 'toolbox starts closed');
+    await signed.page.click('.nav-tools-toggle');
+    assert.equal(await signed.page.locator('.nav-tools-popup--open').count(), 1, 'toolbox opens');
+    assert.deepEqual(
+      await signed.page
+        .locator('.nav-tools-popup-item')
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-nav-id'))),
+      ['mail', 'translate', 'computers'],
+      'toolbox tools',
+    );
+    await signed.page.keyboard.press('Escape');
+    assert.equal(await signed.page.locator('.nav-tools-popup--open').count(), 0, 'Escape closes the toolbox');
+
     await signed.page.click('.nav-user-area');
     assert.equal(await signed.page.locator('.nav-user-popup--open').count(), 1, 'account popup opens');
     await signed.page.locator('.nav-user-popup-item[data-nav-id="settings"]').click();
@@ -1077,10 +1092,84 @@ test('the left nav renders guest and signed-in states and routes its menus', {
     assert.ok(await guest.page.$('.nav-auth-buttons'), 'guest auth buttons');
     assert.ok(await guest.page.$('.nav-promo'), 'guest promo card');
     assert.equal(await guest.page.$('.nav-user-area'), null);
+    assert.equal(await guest.page.$('.nav-tools'), null, 'guest has no toolbox');
     await guest.page.locator('.nav-signin-button').first().click();
     await guest.page.waitForURL(/\/register|\/login/, { timeout: 10_000 });
     assert.deepEqual(guest.pageErrors, []);
     await guest.page.close();
+  });
+});
+
+test('the compact left rail opens its footer menus beside the rail', {
+  timeout: 120_000,
+}, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const cases = [
+      { label: 'tablet rail (900px)', viewport: { width: 900, height: 900 }, icons: false },
+      { label: 'dragged icon rail', viewport: { width: 1400, height: 1000 }, icons: true },
+    ];
+
+    for (const testCase of cases) {
+      const { page, pageErrors } = await openApp(browser, `${origin}/explore`, SIGNED_IN_STUBS, testCase.viewport);
+      if (testCase.icons) {
+        await page.evaluate(() => localStorage.setItem('flaxia_left_nav_width', '72'));
+        await page.reload({ waitUntil: 'load' });
+      }
+      await page.waitForSelector('.nav-user-area', { timeout: 30_000 });
+      if (testCase.icons) {
+        await page.waitForSelector('.left-nav.left-nav--icons', { timeout: 10_000 });
+      }
+
+      const measure = (anchorSelector, popupSelector) =>
+        page.evaluate(
+          ([anchor, popup]) => {
+            const anchorEl = document.querySelector(anchor);
+            const popupEl = document.querySelector(popup);
+            if (!anchorEl || !popupEl) return null;
+            const anchorRect = anchorEl.getBoundingClientRect();
+            const popupRect = popupEl.getBoundingClientRect();
+            const hit = document.elementFromPoint(popupRect.left + 8, popupRect.top + 8);
+            return {
+              anchorRight: anchorRect.right,
+              popupLeft: popupRect.left,
+              popupRight: popupRect.right,
+              popupWidth: popupRect.width,
+              viewportWidth: window.innerWidth,
+              // False when an ancestor clips the popup even though its box is 200px.
+              hitTestable: Boolean(hit && popupEl.contains(hit)),
+            };
+          },
+          [anchorSelector, popupSelector],
+        );
+
+      await page.click('.nav-user-area');
+      const account = await measure('.nav-user-area', '.nav-user-popup--open');
+      assert.ok(account, `${testCase.label}: account popup missing`);
+      assert.ok(account.popupWidth >= 180, `${testCase.label}: account popup squeezed to ${account.popupWidth}px`);
+      assert.ok(
+        account.popupLeft >= account.anchorRight + 8,
+        `${testCase.label}: account popup should open beside the row`,
+      );
+      assert.ok(
+        account.popupRight <= account.viewportWidth + 1,
+        `${testCase.label}: account popup leaves the viewport`,
+      );
+      assert.ok(account.hitTestable, `${testCase.label}: account popup is clipped or covered`);
+
+      await page.click('.nav-tools-toggle');
+      const tools = await measure('.nav-tools-toggle', '.nav-tools-popup--open');
+      assert.ok(tools, `${testCase.label}: toolbox popup missing`);
+      assert.ok(tools.popupWidth >= 180, `${testCase.label}: toolbox popup squeezed to ${tools.popupWidth}px`);
+      assert.ok(
+        tools.popupLeft >= tools.anchorRight + 8,
+        `${testCase.label}: toolbox popup should open beside the row`,
+      );
+      assert.ok(tools.popupRight <= tools.viewportWidth + 1, `${testCase.label}: toolbox popup leaves the viewport`);
+      assert.ok(tools.hitTestable, `${testCase.label}: toolbox popup is clipped or covered`);
+
+      assert.deepEqual(pageErrors, []);
+      await page.close();
+    }
   });
 });
 

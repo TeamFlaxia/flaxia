@@ -1,7 +1,7 @@
 // Primary navigation model: guests get the public sections only.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ACCOUNT_ONLY_NAV_IDS, navItemsFor } from '../src/lib/nav-items.ts';
+import { ACCOUNT_ONLY_NAV_IDS, navItemsFor, navToolItemsFor } from '../src/lib/nav-items.ts';
 
 const ids = (signedIn: boolean, experimentalFeatures = false) =>
   navItemsFor(signedIn, { experimentalFeatures }).map((item) => item.id);
@@ -39,6 +39,26 @@ describe('navItemsFor', () => {
     for (const signedIn of [false, true]) {
       const list = ids(signedIn);
       assert.equal(new Set(list).size, list.length);
+    }
+  });
+});
+
+describe('navToolItemsFor', () => {
+  it('gives guests no tools', () => {
+    assert.deepEqual(navToolItemsFor(false), []);
+  });
+
+  it('lists mail, translate and computers for signed-in users', () => {
+    assert.deepEqual(
+      navToolItemsFor(true).map((item) => item.id),
+      ['mail', 'translate', 'computers'],
+    );
+  });
+
+  it('labels every tool through the locale files', () => {
+    for (const item of navToolItemsFor(true)) {
+      assert.match(item.labelKey, /^nav\./);
+      assert.ok(item.icon, `${item.id} needs an icon`);
     }
   });
 });
