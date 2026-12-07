@@ -48,10 +48,25 @@ describe('navToolItemsFor', () => {
     assert.deepEqual(navToolItemsFor(false), []);
   });
 
-  it('lists mail, translate and computers for signed-in users', () => {
+  it('lists mail, translate and maps for signed-in users', () => {
     assert.deepEqual(
       navToolItemsFor(true).map((item) => item.id),
-      ['mail', 'translate', 'computers'],
+      ['mail', 'translate', 'maps'],
+    );
+  });
+
+  it('adds computers only when experimental features are on', () => {
+    assert.deepEqual(
+      navToolItemsFor(true, { experimentalFeatures: true }).map((item) => item.id),
+      ['mail', 'translate', 'maps', 'computers'],
+    );
+    assert.equal(
+      navToolItemsFor(true).some((item) => item.id === 'computers'),
+      false,
+    );
+    assert.equal(
+      navToolItemsFor(false, { experimentalFeatures: true }).some((item) => item.id === 'computers'),
+      false,
     );
   });
 

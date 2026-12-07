@@ -55,7 +55,7 @@ const active = $derived(props.activeItem ?? 'home');
 const unread = $derived(props.unreadCount ?? 0);
 const mailUnread = $derived(props.mailUnreadCount ?? 0);
 const navItems = $derived(navItemsFor(Boolean(user), { experimentalFeatures }));
-const toolItems = $derived(navToolItemsFor(Boolean(user)));
+const toolItems = $derived(navToolItemsFor(Boolean(user), { experimentalFeatures }));
 const displayName = $derived(user?.display_name || user?.username || '');
 const userInitial = $derived((user?.display_name || user?.username || '?').charAt(0).toUpperCase());
 const avatarStyle = $derived(
@@ -161,9 +161,6 @@ onMount(() => {
 
 const popupItems = [
   { id: 'profile', key: 'nav.profile', icon: 'profile' },
-  { id: 'mail', key: 'nav.mail', icon: 'mail' },
-  { id: 'maps', key: 'nav.maps', icon: 'maps' },
-  { id: 'translate', key: 'nav.translate', icon: 'translate' },
   { id: 'settings', key: 'nav.settings', icon: 'settings' },
 ] as const;
 </script>
@@ -300,9 +297,6 @@ const popupItems = [
             >
               <span class="nav-popup-icon">{@html iconHtml(item.icon, 16)}</span>
               <span>{t(item.key)}</span>
-              {#if item.id === 'mail' && mailUnread > 0}
-                <span class="nav-dm-badge">{mailUnread >= 99 ? '99+' : mailUnread}</span>
-              {/if}
             </button>
           {/each}
         </div>
