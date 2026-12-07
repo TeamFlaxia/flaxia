@@ -4,10 +4,19 @@ import { computersImageUrl, computersWispServers } from '../../lib/computers/con
 import { startDisplaySurface } from '../../lib/computers/display.ts';
 import { ComputersRuntime, type ComputersStatus } from '../../lib/computers/runtime.ts';
 import { snapshotWindows } from '../../lib/computers/taskbar.ts';
+import { xpWindow } from '../../lib/computers/xp-window-action.ts';
+import {
+  initialXpWindowState,
+  type Rect,
+  toggleMaximized,
+  withWindowRect,
+  type XpWindowState,
+} from '../../lib/computers/xp-window-layout.ts';
 import '../computers/xp.css';
 import type { WindowEntry } from 'wland/client';
 import { t } from '../../lib/i18n.ts';
 import { iconHtml } from '../../lib/post/icon-html.ts';
+import ComputersBootScreen from './ComputersBootScreen.svelte';
 
 interface ComputersUser {
   id: string;
@@ -18,6 +27,8 @@ let { currentUser }: { currentUser: ComputersUser } = $props();
 
 let desktop: HTMLDivElement;
 let terminalHost: HTMLDivElement;
+let stage = $state<HTMLDivElement>();
+let logBody = $state<HTMLDivElement>();
 let runtime = $state<ComputersRuntime | null>(null);
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let status = $state<ComputersStatus>({ phase: 'idle', message: '' });
@@ -33,6 +44,11 @@ let soundPlaying = $state(false);
 let minecraftBusy = $state(false);
 let showStart = $state(false);
 let busy = $state(false);
+// Floating XP windows: the action clamps them to the stage, these hold the
+// current geometry so maximize/restore and the taskbar agree with the drag.
+let terminalWindow = $state<XpWindowState>(initialXpWindowState({ left: 28, top: 36, width: 620, height: 320 }));
+let displayWindow = $state<XpWindowState>(initialXpWindowState({ left: 120, top: 80, width: 720, height: 480 }));
+let logWindow = $state<XpWindowState>(initialXpWindowState({ left: 700, top: 36, width: 420, height: 280 }));
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let actionError = $state('');
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
@@ -83,6 +99,17 @@ $effect(() => {
   const surface = startDisplaySurface(displayCanvas, runtime);
   return () => surface.dispose();
 });
+
+// Follow new log lines while the Logs window is open.
+$effect(() => {
+  const last = logs.at(-1);
+  if (!showLog || !logBody || last === undefined) return;
+  logBody.scrollTop = logBody.scrollHeight;
+});
+
+function stageSize(): { width: number; height: number } {
+  return { width: stage?.clientWidth ?? 0, height: stage?.clientHeight ?? 0 };
+}
 
 function icon(name: Parameters<typeof iconHtml>[0], size = 16): string {
   return iconHtml(name, size);
@@ -204,7 +231,7 @@ function activate(w: WindowEntry): void {
 </script>
 
 <div class="computers-page xp-desktop">
-  <div class="computers-stage">
+  <div class="computers-stage" bind:this={stage}>
     <div class="computers-desktop" bind:this={desktop}></div>
     <!-- wland owns its container's children: keep our own UI next to it -->
     <div class="xp-desktop-icons">
@@ -230,7 +257,11 @@ function activate(w: WindowEntry): void {
       </button>
     </div>
 
-    {#if status.phase !== 'running'}
+    {#if status.phase !== 'running' && status.phase !== 'error' && status.phase !== 'unsupported' && status.phase !== 'stopped'}
+      <ComputersBootScreen {status} />
+    {/if}
+
+    {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
       <section class="window xp-boot" role="status">
         <div class="title-bar">
           <div class="title-bar-text">{t('computers.title')}</div>
@@ -248,9 +279,7 @@ function activate(w: WindowEntry): void {
             {#if status.phase === 'unsupported'}
               <p class="xp-note">{t('computers.unsupported_body')}</p>
             {/if}
-            {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
-              <button type="button" onclick={retry} disabled={busy}>{t('computers.retry')}</button>
-            {/if}
+            <button type="button" onclick={retry} disabled={busy}>{t('computers.retry')}</button>
           </div>
         </div>
         <div class="status-bar xp-status-bar">
@@ -260,12 +289,20 @@ function activate(w: WindowEntry): void {
     {/if}
 
     {#if showTerminal}
-      <section class="window xp-window xp-terminal-window" aria-label={t('computers.terminal')}>
+      <section
+        class="window xp-window xp-terminal-window"
+        aria-label={t('computers.terminal')}
+        use:xpWindow={{
+          rect: terminalWindow.rect,
+          min: { width: 320, height: 200 },
+          onRectChange: (rect) => (terminalWindow = withWindowRect(terminalWindow, rect)),
+        }}
+      >
         <div class="title-bar">
           <div class="title-bar-text">{t('computers.terminal')}</div>
           <div class="title-bar-controls">
             <button aria-label="Minimize" onclick={() => (showTerminal = false)}></button>
-            <button aria-label="Maximize" onclick={() => (showTerminal = false)}></button>
+            <button aria-label="Maximize" onclick={() => (terminalWindow = toggleMaximized(terminalWindow, stageSize()))}></button>
             <button aria-label="Close" onclick={() => (showTerminal = false)}></button>
           </div>
         </div>
@@ -273,16 +310,25 @@ function activate(w: WindowEntry): void {
           <div class="computers-terminal" bind:this={terminalHost}></div>
         </div>
         <div class="status-bar xp-status-bar"><p>Debian 13 · kwtty</p></div>
+        <span class="xp-resize-handle" aria-hidden="true"></span>
       </section>
     {/if}
 
     {#if showDisplay}
-      <section class="window xp-window xp-display-window" aria-label={t('computers.display')}>
+      <section
+        class="window xp-window xp-display-window"
+        aria-label={t('computers.display')}
+        use:xpWindow={{
+          rect: displayWindow.rect,
+          min: { width: 320, height: 240 },
+          onRectChange: (rect) => (displayWindow = withWindowRect(displayWindow, rect)),
+        }}
+      >
         <div class="title-bar">
           <div class="title-bar-text">{t('computers.display')} · Debian 13</div>
           <div class="title-bar-controls">
             <button aria-label="Minimize" onclick={() => (showDisplay = false)}></button>
-            <button aria-label="Maximize" onclick={() => (showDisplay = false)}></button>
+            <button aria-label="Maximize" onclick={() => (displayWindow = toggleMaximized(displayWindow, stageSize()))}></button>
             <button aria-label="Close" onclick={() => (showDisplay = false)}></button>
           </div>
         </div>
@@ -294,18 +340,29 @@ function activate(w: WindowEntry): void {
           {/if}
         </div>
         <div class="status-bar xp-status-bar"><p>Minecraft {t('computers.minecraft_version')} · X11</p></div>
+        <span class="xp-resize-handle" aria-hidden="true"></span>
       </section>
     {/if}
 
     {#if showLog}
-      <section class="window xp-window xp-log-window" aria-label={t('computers.logs')}>
+      <section
+        class="window xp-window xp-log-window"
+        aria-label={t('computers.logs')}
+        use:xpWindow={{
+          rect: logWindow.rect,
+          min: { width: 260, height: 160 },
+          onRectChange: (rect) => (logWindow = withWindowRect(logWindow, rect)),
+        }}
+      >
         <div class="title-bar">
           <div class="title-bar-text">{t('computers.logs')}</div>
           <div class="title-bar-controls">
+            <button aria-label="Minimize" onclick={() => (showLog = false)}></button>
+            <button aria-label="Maximize" onclick={() => (logWindow = toggleMaximized(logWindow, stageSize()))}></button>
             <button aria-label="Close" onclick={() => (showLog = false)}></button>
           </div>
         </div>
-        <div class="window-body xp-log-body">
+        <div class="window-body xp-log-body" bind:this={logBody}>
           {#if logs.length === 0}
             <p>{t('computers.no_logs')}</p>
           {:else}
@@ -317,6 +374,7 @@ function activate(w: WindowEntry): void {
           {/if}
         </div>
         <div class="status-bar xp-status-bar"><p>{logs.length} lines</p></div>
+        <span class="xp-resize-handle" aria-hidden="true"></span>
       </section>
     {/if}
 
@@ -450,6 +508,8 @@ function activate(w: WindowEntry): void {
     min-height: 0;
     min-width: 0;
     overflow: hidden;
+    /* Keep window z-indexes below the taskbar/start menu. */
+    isolation: isolate;
   }
 
   .computers-desktop {
@@ -470,6 +530,8 @@ function activate(w: WindowEntry): void {
     display: flex;
     flex-direction: column;
     gap: 12px;
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
   }
 
   .xp-icon {
@@ -506,9 +568,40 @@ function activate(w: WindowEntry): void {
   .xp-boot {
     position: absolute;
     z-index: 5;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-width: 100%;
+    max-height: 100%;
     background: #ece9d8;
     padding: 3px;
     box-shadow: 2px 3px 12px rgba(0, 0, 0, 0.35);
+  }
+
+  .xp-window > .title-bar {
+    flex: 0 0 auto;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .xp-resize-handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    touch-action: none;
+    background: linear-gradient(
+      135deg,
+      transparent 0 55%,
+      #8b8b8b 55% 62%,
+      transparent 62% 70%,
+      #8b8b8b 70% 77%,
+      transparent 77%
+    );
   }
 
   .xp-boot {
@@ -539,26 +632,18 @@ function activate(w: WindowEntry): void {
     color: #555;
   }
 
-  .xp-terminal-window {
-    top: 36px;
-    left: 28px;
-    width: min(620px, 60%);
-    height: 320px;
-  }
-
-  .xp-log-window {
-    top: 36px;
-    right: 28px;
-    width: min(420px, 42%);
-    max-height: 280px;
-  }
-
   .xp-terminal-body,
   .xp-log-body {
     flex: 1;
     min-height: 0;
     overflow: auto;
     padding: 6px;
+  }
+
+  /* xp.css hides the display overflow; the window may be smaller than the
+     framebuffer, so let the body scroll instead. */
+  .xp-window .xp-display-body {
+    overflow: auto;
   }
 
   .xp-terminal-body .computers-terminal {
@@ -577,6 +662,7 @@ function activate(w: WindowEntry): void {
 
   .xp-status-bar {
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
     gap: 6px;
     padding: 2px 4px;
@@ -709,7 +795,10 @@ function activate(w: WindowEntry): void {
     left: 2px;
     bottom: calc(100% + 2px);
     z-index: 30;
-    width: 380px;
+    display: flex;
+    flex-direction: column;
+    width: min(380px, calc(100vw - 8px));
+    max-height: calc(100vh - 48px);
     padding: 3px;
     background: #fff;
     box-shadow: 2px 3px 12px rgba(0, 0, 0, 0.4);
@@ -731,6 +820,7 @@ function activate(w: WindowEntry): void {
   .xp-start-columns {
     display: flex;
     min-height: 180px;
+    overflow: auto;
   }
 
   .xp-start-left {
