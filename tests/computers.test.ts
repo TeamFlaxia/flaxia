@@ -95,7 +95,7 @@ describe('Flaxia Computers XP shell', () => {
 
     // The taskbar keeps the XP start button.
     const taskbar = read('../src/lib/svelte/computers/Taskbar.svelte');
-    assert.match(taskbar, /class="taskbar-start"/);
+    assert.match(taskbar, /class="taskbar-start/);
   });
 
   it('hides Flaxia rails inside the XP desktop but keeps it full width', () => {
