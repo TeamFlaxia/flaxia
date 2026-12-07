@@ -34,7 +34,7 @@ describe('isPublicRoute', () => {
   });
 
   it('protects app routes', () => {
-    for (const p of ['/notifications', '/bookmarks', '/settings', '/admin', '/admin/users']) {
+    for (const p of ['/notifications', '/bookmarks', '/settings', '/analytics', '/admin', '/admin/users']) {
       assert.equal(isPublicRoute(p), false, p);
     }
   });

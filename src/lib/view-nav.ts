@@ -17,6 +17,7 @@ export function viewToBottomNavId(view: string): string {
       return 'arcade';
     case 'profile':
     case 'settings':
+    case 'analytics':
     case 'bookmarks':
       return 'account';
     case 'notifications':
