@@ -229,7 +229,7 @@ onDestroy(() => {
         <option value={lang.code}>{isJa ? lang.jaName : lang.enName}</option>
       {/each}
     </select>
-    <button type="button" class="translate-swap" aria-label={t('translate.swap')} onclick={swap}>{@html iconHtml('translate', 18)}</button>
+    <button type="button" class="translate-swap" aria-label={t('translate.swap')} onclick={swap}>{@html iconHtml('swap', 18)}</button>
     <select class="translate-select" aria-label={t('translate.target_lang')} bind:value={targetLang} onchange={() => void translate()}>
       {#each TRANSLATE_LANGUAGES as lang (lang.code)}
         <option value={lang.code}>{isJa ? lang.jaName : lang.enName}</option>

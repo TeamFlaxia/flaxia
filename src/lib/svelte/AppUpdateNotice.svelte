@@ -13,7 +13,7 @@ const href = $derived(appUpdateNoticeHref(update, detectAppUpdatePlatform()));
 </script>
 
 <aside id="app-update-notice" class="app-update-notice" role="status" aria-live="polite">
-  <span class="app-update-notice-icon">{@html iconHtml('reload', 20)}</span>
+  <span class="app-update-notice-icon">{@html iconHtml('refresh', 20)}</span>
   <div class="app-update-notice-body">
     <strong class="app-update-notice-title">{t('app_update.title')}</strong>
     <span class="app-update-notice-message">
