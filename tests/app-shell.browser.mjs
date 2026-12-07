@@ -611,7 +611,8 @@ test('/settings mounts the engine-rendered sections for a signed-in user', { tim
   await withServer(async ({ browser, origin }) => {
     const { page, pageErrors } = await openApp(browser, `${origin}/settings`, SIGNED_IN_STUBS);
 
-    await page.waitForSelector('.settings-section', { timeout: 30_000 });
+    // The sections mount inside hidden category panels until a row is opened.
+    await page.waitForSelector('.settings-section', { state: 'attached', timeout: 30_000 });
     // Wait for the async sections (locales, titles, billing) to settle.
     await page.waitForFunction(
       () => {
@@ -1615,7 +1616,8 @@ test('layout stays put while async panels and media settle (CLS / LCP budget)', 
       if (testCase.path === '/') {
         await page.waitForSelector('.post-card .image-preview', { timeout: 30_000 });
       } else {
-        await page.waitForSelector('.settings-section', { timeout: 30_000 });
+        await page.waitForSelector('.settings-category', { timeout: 30_000 });
+        await page.waitForSelector('.settings-section', { state: 'attached', timeout: 30_000 });
       }
       // Wait past the delayed media response plus a settle window so async
       // panels (right rail, settings sections) finish before we read the budget.
