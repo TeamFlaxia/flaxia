@@ -165,7 +165,7 @@ const SELECTORS = [
   '.right-card',
   '.search-input',
   '.settings-page',
-  '.settings-nav',
+  '.settings-category',
   '.settings-section',
 ];
 const PROPS = [
