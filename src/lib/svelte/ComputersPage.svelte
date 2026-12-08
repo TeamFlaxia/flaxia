@@ -399,7 +399,7 @@ async function openTerminalWindow(command?: string): Promise<void> {
     if (!terminalHost || !runtime) return;
     // One wterm per window: the previous session's DOM goes with its pty.
     terminalHost.replaceChildren();
-    await runtime.openTerminal(terminalHost, command);
+    await runtime.openTerminal('t1', terminalHost, command);
   } catch (error) {
     // No empty black window left behind: the error explains itself.
     windows.close('terminal');

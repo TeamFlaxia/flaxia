@@ -12,6 +12,8 @@ const TERM_OPTIONS = { scrollbackLines: 5_000, cursorBlink: true } as const;
 
 export interface ComputersTerminal {
   focus(): void;
+  /** Fit the terminal to its host again (after it was hidden or its window restored). */
+  fit(): void;
   close(): Promise<void>;
 }
 
@@ -58,8 +60,13 @@ export async function openTerminal(vm: KernelHandle, host: HTMLElement, command?
   })();
   return {
     focus: () => term.focus(),
+    fit: () => {
+      term.fit();
+      s.resize(term.cols, term.rows);
+    },
     close: async () => {
       closed = true;
+      term.destroy();
       await s.close().catch(() => {});
     },
   };

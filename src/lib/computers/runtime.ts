@@ -33,7 +33,7 @@ import {
 } from './config.ts';
 import { bootDisk } from './desktop-disk.ts';
 import { DiskLock } from './shell/disk-lock.ts';
-import { type ComputersTerminal, openTerminal } from './terminal.ts';
+import { type ComputersTerminal, openTerminal as spawnTerminal } from './terminal.ts';
 
 type UnkernelModule = typeof import('unkernel/web');
 
@@ -87,7 +87,8 @@ export class ComputersRuntime {
   #support: SupportReport | null = null;
   #wland: Wland | null = null;
   #listener: VsockListener | null = null;
-  #terminal: ComputersTerminal | null = null;
+  /** The Terminal window's sessions by tab id (terminal-tabs.ts). */
+  #terminals = new Map<string, ComputersTerminal>();
   #audio: AudioOut | null = null;
   #displayMode: DisplayMode | null = null;
   #diskLock = new DiskLock();
@@ -268,12 +269,30 @@ export class ComputersRuntime {
     }
   }
 
-  /** A terminal on a fresh guest login shell, shown in `host`. */
-  async openTerminal(host: HTMLElement, command?: string): Promise<void> {
+  /** A terminal on a fresh guest login shell (or running `command`), shown in `host`, as tab `id`. */
+  async openTerminal(id: string, host: HTMLElement, command?: string): Promise<void> {
     if (!this.#vm) throw new Error('Flaxia Computers is not running');
-    await this.#terminal?.close();
-    this.#terminal = await openTerminal(this.#vm, host, command);
-    this.#terminal.focus();
+    await this.closeTerminal(id);
+    const terminal = await spawnTerminal(this.#vm, host, command);
+    this.#terminals.set(id, terminal);
+    terminal.focus();
+  }
+
+  /** Close tab `id`'s session (hangs up its shell). */
+  async closeTerminal(id: string): Promise<void> {
+    const terminal = this.#terminals.get(id);
+    this.#terminals.delete(id);
+    await terminal?.close();
+  }
+
+  /** Give tab `id`'s terminal the keyboard focus. */
+  focusTerminal(id: string): void {
+    this.#terminals.get(id)?.focus();
+  }
+
+  /** Fit tab `id`'s terminal to its host again. */
+  fitTerminal(id: string): void {
+    this.#terminals.get(id)?.fit();
   }
 
   /** Install (once per disk) and start Minecraft 1.16.5 on the X display. */
@@ -295,7 +314,7 @@ export class ComputersRuntime {
   /** Open an OpenCode terminal in `host`. */
   async openOpenCode(host: HTMLElement): Promise<void> {
     if (!this.#vm) throw new Error('Flaxia Computers is not running');
-    await this.openTerminal(host, 'opencode');
+    await this.openTerminal('opencode', host, 'opencode');
   }
 
   /** Install (once per disk) and start Firefox as a Wayland window. */
@@ -479,8 +498,8 @@ export class ComputersRuntime {
       // Best effort during teardown.
     }
     this.#listener = null;
-    void this.#terminal?.close().catch(() => {});
-    this.#terminal = null;
+    for (const terminal of this.#terminals.values()) void terminal.close().catch(() => {});
+    this.#terminals.clear();
   }
 }
 
