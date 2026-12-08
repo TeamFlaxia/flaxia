@@ -9,6 +9,7 @@ import fx from './fx.ts';
 import fxLocal from './fx-local.ts';
 import llama from './llama.ts';
 import ollama from './ollama.ts';
+import opencode from './opencode.ts';
 
 export default defineGroup(
   {
@@ -21,5 +22,5 @@ export default defineGroup(
     },
     colors: ['#f97316', '#431407'],
   },
-  [fx, fxLocal, claude, llama, ollama],
+  [fx, fxLocal, claude, opencode, llama, ollama],
 );
