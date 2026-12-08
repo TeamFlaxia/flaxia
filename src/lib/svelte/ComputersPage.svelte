@@ -218,7 +218,7 @@ const settingsActions: SettingsActions = {
   powerOff: () => void powerOff(),
   retry: () => void retry(),
   reset: () => reset(),
-  openTerminal: (command) => void openTerminalWindow(command),
+  openTerminal: (command) => void openTerminalWindow(command).catch(showGuestError),
   refreshStorage: () => refreshStorage(),
   setPref: (key, value) => setPref(key, value),
   onclose: () => {
@@ -240,7 +240,7 @@ onMount(() => {
   void runtime.boot();
 
   setPageHost({
-    openTerminal: () => void openTerminalWindow(),
+    openTerminal: () => void openTerminalWindow().catch(showGuestError),
     openSettings: (section) => openSettings(section as SettingsSectionId | undefined),
     openSystem: (section) => openSystem((section as SystemTab) ?? 'status'),
     openDocs: () => windows.open('about', area()),
@@ -352,14 +352,36 @@ $effect(() => {
 });
 
 // ---- page windows ------------------------------------------------------
-function openTerminalWindow(command?: string): Promise<void> {
+/** The guest can take commands: the desktop is running and the kernel is up. */
+function guestRunning(): boolean {
+  return status.phase === 'running' && !!runtime?.kernel;
+}
+
+/** Show why a guest action failed (the Errors tab keeps it). */
+function showGuestError(error: unknown): void {
+  actionError = error instanceof Error ? error.message : String(error);
+  openSystem('errors');
+}
+
+async function openTerminalWindow(command?: string): Promise<void> {
+  if (!guestRunning()) {
+    setNotice('The PC is still starting. Try again in a moment.');
+    return;
+  }
   windows.open('terminal', area());
-  return tick().then(async () => {
+  try {
+    await tick();
     if (!terminalHost || !runtime) return;
     // One wterm per window: the previous session's DOM goes with its pty.
     terminalHost.replaceChildren();
     await runtime.openTerminal(terminalHost, command);
-  });
+  } catch (error) {
+    // No empty black window left behind: the error explains itself.
+    windows.close('terminal');
+    throw new Error(
+      `The terminal could not start: ${error instanceof Error ? error.message : String(error)}. Reboot the PC from the Start menu if it persists.`,
+    );
+  }
 }
 
 function openDisplay(): void {
@@ -471,8 +493,8 @@ async function launch(app: App): Promise<void> {
     app.open();
     return;
   }
-  if (!runtime?.kernel) {
-    setNotice('The PC is still starting.');
+  if (!guestRunning()) {
+    setNotice('The PC is still starting. Try again in a moment.');
     return;
   }
   busy = true;
