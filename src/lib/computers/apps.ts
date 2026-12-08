@@ -17,6 +17,9 @@ export interface InstallResult {
 
 /** Install Firefox in the guest. Long: Debian's package plus its dependencies. */
 export async function installFirefox(vm: KernelHandle, log: (line: string) => void): Promise<InstallResult> {
+  // Already there (the desktop data disk carries it): no apt run at all.
+  const have = await vm.exec('sh', ['-lc', 'command -v firefox-esr'], { user: 'user', timeout: 10_000 });
+  if (have.exitCode === 0 && have.stdout.trim()) return { ok: true, message: 'Firefox is already installed.' };
   // The image is pinned, so its package lists age: refresh them first (the
   // guest's network goes through the Wisp proxy) or Debian's pool answers
   // 404 for a version that has since moved.
