@@ -150,6 +150,21 @@ describe('Flaxia Computers app runtime', () => {
     assert.deepEqual(opened, [`wland sh '/home/user/.flaxia-computers/apps/demo/run.sh'`]);
   });
 
+  it('runs a GUI app detached, without a terminal', async () => {
+    const { vm } = fakeVm();
+    const opened: string[] = [],
+      detached: string[] = [];
+    const ctx: LaunchContext = {
+      ...context(vm, opened),
+      runDetached: async (command) => {
+        detached.push(command);
+      },
+    };
+    await launchApp(terminalApp({ packages: { debian: [] }, terminal: 'none' }), ctx);
+    assert.deepEqual(opened, []);
+    assert.deepEqual(detached, [`sh '/home/user/.flaxia-computers/apps/demo/run.sh'`]);
+  });
+
   it('opens a page app through its own open()', async () => {
     let opened = 0;
     const app = { id: 'settings', title: 'Settings', desc: 'x', kind: 'page', open: () => opened++ } as unknown as App;
