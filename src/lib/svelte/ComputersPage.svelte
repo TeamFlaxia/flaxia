@@ -14,9 +14,10 @@ import '../computers/xp.css';
 import '../computers/shell.css';
 import type { SupportReport } from 'unkernel/web';
 import type { WindowEntry } from 'wland/client';
+import { groupsFromApps, readGuestApps } from '../../lib/computers/apps/guest-apps.ts';
 import { appById, GROUPS } from '../../lib/computers/apps/index.ts';
 import { setPageHost } from '../../lib/computers/apps/page-host.ts';
-import type { App } from '../../lib/computers/apps/types.ts';
+import type { App, TerminalApp } from '../../lib/computers/apps/types.ts';
 import {
   COMPUTERS_CPUS,
   COMPUTERS_DISK_BYTES,
@@ -94,6 +95,8 @@ let prefs = $state<ShellPrefs>(loadPrefs());
 /** The Start menu's page: the main menu or the All Programs app list. */
 let startView = $state<'main' | 'programs'>('main');
 let startOpen = $state(false);
+/** The apps installed in the guest, from its desktop entries (re-read when the menu opens). */
+let guestApps = $state<TerminalApp[]>([]);
 let desktopMenu = $state<{ x: number; y: number } | null>(null);
 let settingsSection = $state<SettingsSectionId>('machine');
 type SystemTab = 'status' | 'env' | 'log' | 'errors';
@@ -127,7 +130,28 @@ const capabilities = $derived<LaunchCapabilities>({
   cpus: COMPUTERS_CPUS,
   distro: 'debian',
 });
-const pinnedApps = $derived(prefs.pins.map((id) => appById(id)).filter((a): a is App => !!a));
+/** The guest's installed apps as launcher folders. */
+const guestGroups = $derived(groupsFromApps(guestApps));
+/** Every app the page knows now: the static catalog and the installed ones. */
+const allApps = $derived([...GROUPS.flatMap((g) => g.apps), ...guestGroups.flatMap((g) => g.apps)]);
+/** The app with this id, from either. */
+const findApp = (id: string): App | undefined => allApps.find((a) => a.id === id);
+/** What the Start menu lists: the page's own apps, then what the guest has installed. */
+const launcherGroups = $derived([...GROUPS.filter((g) => g.inline), ...guestGroups]);
+/** The installed apps, read from the guest (cheap); a failure keeps the last list. */
+async function refreshGuestApps(): Promise<void> {
+  const vm = runtime?.kernel;
+  if (!vm) return;
+  try {
+    guestApps = await readGuestApps(vm);
+  } catch {
+    // The guest may still be booting or held: the next open tries again.
+  }
+}
+$effect(() => {
+  if (startOpen) void refreshGuestApps();
+});
+const pinnedApps = $derived(prefs.pins.map((id) => findApp(id)).filter((a): a is App => !!a));
 const pinnedTiles = $derived(
   pinnedApps.map((app) => ({
     id: app.id,
@@ -536,7 +560,7 @@ function launchById(id: string): void {
     guest.raise();
     return;
   }
-  const app = appById(id);
+  const app = findApp(id);
   if (app) void launch(app);
   else void openTerminalWindow(id);
 }
@@ -945,7 +969,7 @@ let selectedIcon = $state<string | null>(null);
       view={startView}
       username={currentUser.username}
       pinned={pinnedApps}
-      groups={GROUPS}
+      groups={launcherGroups}
       running={appRunning}
       started={started}
       onlaunch={(app) => void launch(app)}
