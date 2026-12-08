@@ -7,7 +7,7 @@
 // own windows (with their open/close/minimize effects), the Settings app,
 // the shortcuts and the app runtime. Keep the shell's own DOM outside
 // wland's container: wland owns its children and removes them on dispose.
-import { onMount, tick } from 'svelte';
+import { onMount } from 'svelte';
 import { t } from '../../lib/i18n.ts';
 import { navigate } from '../../lib/navigation.ts';
 import '../computers/xp.css';
@@ -45,6 +45,7 @@ import { loadPrefs, PREFS_KEY, type ShellPrefs, savePrefs } from '../../lib/comp
 import type { SettingsActions, SettingsFacts, SettingsSectionId } from '../../lib/computers/shell/settings-model.ts';
 import { shellActions } from '../../lib/computers/shell/shell-actions.ts';
 import type { Size } from '../../lib/computers/shell/snap.ts';
+import { closeTab, noTabs, openTab, selectTab, type TerminalTabs } from '../../lib/computers/shell/terminal-tabs.ts';
 import { type TaskbarEntry, taskbarEntries } from '../../lib/computers/shell/window-model.ts';
 import { snapshotWindows } from '../../lib/computers/taskbar.ts';
 import AppGlyph from '../../lib/svelte/computers/AppGlyph.svelte';
@@ -54,6 +55,7 @@ import SettingsApp from '../../lib/svelte/computers/SettingsApp.svelte';
 import StartMenu from '../../lib/svelte/computers/StartMenu.svelte';
 import Taskbar from '../../lib/svelte/computers/Taskbar.svelte';
 import TaskManager from '../../lib/svelte/computers/TaskManager.svelte';
+import TerminalView from '../../lib/svelte/computers/TerminalView.svelte';
 import WindowFrame from '../../lib/svelte/computers/WindowFrame.svelte';
 
 interface ComputersUser {
@@ -65,7 +67,6 @@ let { currentUser }: { currentUser: ComputersUser } = $props();
 // ---- the machine -------------------------------------------------------
 let stage = $state<HTMLElement>();
 let desktop = $state<HTMLElement>();
-let terminalHost = $state<HTMLElement>();
 let displayCanvas = $state<HTMLCanvasElement>();
 let runtime = $state<ComputersRuntime | null>(null);
 let status = $state<ComputersStatus>({ phase: 'idle', message: '' });
@@ -95,6 +96,8 @@ let prefs = $state<ShellPrefs>(loadPrefs());
 /** The Start menu's page: the main menu or the All Programs app list. */
 let startView = $state<'main' | 'programs'>('main');
 let startOpen = $state(false);
+/** The Terminal window's tabs, one session each (terminal-tabs.ts). */
+let tabs = $state<TerminalTabs>(noTabs);
 /** The apps installed in the guest, from its desktop entries (re-read when the menu opens). */
 let guestApps = $state<TerminalApp[]>([]);
 let desktopMenu = $state<{ x: number; y: number } | null>(null);
@@ -394,20 +397,29 @@ async function openTerminalWindow(command?: string): Promise<void> {
     return;
   }
   windows.open('terminal', area());
-  try {
-    await tick();
-    if (!terminalHost || !runtime) return;
-    // One wterm per window: the previous session's DOM goes with its pty.
-    terminalHost.replaceChildren();
-    await runtime.openTerminal('t1', terminalHost, command);
-  } catch (error) {
-    // No empty black window left behind: the error explains itself.
-    windows.close('terminal');
-    throw new Error(
-      `The terminal could not start: ${error instanceof Error ? error.message : String(error)}. Reboot the PC from the Start menu if it persists.`,
-    );
-  }
+  tabs = openTab(tabs, command);
 }
+
+/** Close a tab and hang up its shell; the window closes with its last tab. */
+async function closeTerminalTab(id: string): Promise<void> {
+  tabs = closeTab(tabs, id);
+  await runtime?.closeTerminal(id);
+  if (!tabs.tabs.length) windows.close('terminal');
+}
+
+/** A tab's terminal failed to start: say why, and drop the tab. */
+function terminalFailed(id: string, message: string): void {
+  actionError = `The terminal could not start: ${message}`;
+  void closeTerminalTab(id);
+}
+
+// The Terminal window closed (its ×, or a tab closing the last one): hang up
+// every shell it held.
+$effect(() => {
+  if (windows.windows.terminal.open || !tabs.tabs.length) return;
+  for (const tab of tabs.tabs) void runtime?.closeTerminal(tab.id);
+  tabs = noTabs;
+});
 
 function openDisplay(): void {
   windows.open('display', area());
@@ -613,7 +625,7 @@ const shortcuts = shellActions({
   openConsole: () => void openTerminalWindow(),
   newTab: () => void openTerminalWindow(),
   newWindow: () => void openTerminalWindow(),
-  closeTab: () => windows.close('terminal'),
+  closeTab: () => void (tabs.active ? closeTerminalTab(tabs.active) : Promise.resolve(windows.close('terminal'))),
   openSystem: (section) => openSystem((section as SystemTab) ?? 'status'),
   openSettings: (section) => openSettings(section as SettingsSectionId | undefined),
   openStorage: () => openSettings('storage'),
@@ -649,7 +661,8 @@ const shortcuts = shellActions({
     const id = windows.focusedId;
     if (id) windows.snapArrow(id, arrow, area());
   },
-  selectTerminal: () => {
+  selectTerminal: (n) => {
+    tabs = selectTab(tabs, n);
     windows.restore('terminal');
   },
 });
@@ -819,7 +832,43 @@ let selectedIcon = $state<string | null>(null);
         <WindowFrame id={w.id} {windows} area={area} getTileRect={taskTileRect} motion={prefs.animations}>
           {#snippet children()}
             {#if w.id === 'terminal'}
-              <div class="computers-terminal" bind:this={terminalHost}></div>
+              <div class="computers-terminal-window">
+                <div class="computers-terminal-tabs" role="tablist" aria-label="Terminal tabs">
+                  {#each tabs.tabs as tab, i (tab.id)}
+                    <span class="computers-terminal-tab" class:active={tab.id === tabs.active}>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab.id === tabs.active}
+                        class="computers-terminal-tab-name"
+                        onclick={() => {
+                          tabs = selectTab(tabs, i + 1);
+                          windows.restore('terminal');
+                        }}>{tab.title}</button>
+                      <button
+                        type="button"
+                        class="computers-terminal-tab-close"
+                        aria-label={`Close ${tab.title}`}
+                        onclick={() => void closeTerminalTab(tab.id)}>×</button>
+                    </span>
+                  {/each}
+                  <button
+                    type="button"
+                    class="computers-terminal-tab-new"
+                    aria-label="New terminal tab"
+                    onclick={() => void openTerminalWindow()}>+</button>
+                </div>
+                <div class="computers-terminals">
+                  {#each tabs.tabs as tab (tab.id)}
+                    <TerminalView
+                      {tab}
+                      active={tab.id === tabs.active}
+                      {runtime}
+                      onerror={(message) => terminalFailed(tab.id, message)}
+                    />
+                  {/each}
+                </div>
+              </div>
             {:else if w.id === 'display'}
               <div class="xp-display-body-inner">
                 {#if displayMode}
@@ -1160,11 +1209,58 @@ let selectedIcon = $state<string | null>(null);
     white-space: nowrap;
   }
 
-  .computers-terminal {
+  .computers-terminal-window {
     flex: 1;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .computers-terminal-tabs {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    padding: 2px 4px 0;
+    background: #d4d0c8;
+    border-bottom: 1px solid #808080;
+    overflow-x: auto;
+  }
+
+  .computers-terminal-tab {
+    display: flex;
+    align-items: center;
+    border: 1px solid #808080;
+    border-bottom: none;
+    border-radius: 3px 3px 0 0;
+    background: #ece9d8;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .computers-terminal-tab.active {
+    background: #fff;
+  }
+
+  .computers-terminal-tab-name,
+  .computers-terminal-tab-close,
+  .computers-terminal-tab-new {
+    border: 0;
+    background: none;
+    padding: 2px 6px;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .computers-terminal-tab-close,
+  .computers-terminal-tab-new {
+    padding: 2px 4px;
+  }
+
+  .computers-terminals {
+    flex: 1;
+    min-height: 0;
+    display: grid;
     background: #000;
-    overflow: hidden;
   }
 
   .xp-display-body-inner {
