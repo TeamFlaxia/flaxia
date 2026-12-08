@@ -7,6 +7,8 @@
 // disk stays untouched).
 
 export const COMPUTERS_IMAGE_PATH = '/computers/debian.erofs';
+/** The desktop data disk (Firefox, OpenCode), imported on request (Settings). */
+export const COMPUTERS_DESKTOP_DISK_PATH = '/computers/debian-desktop.kwsparse.gz';
 export const COMPUTERS_DISK_PREFIX = 'flaxia-computers';
 export const COMPUTERS_DISK_VERSION = 'v1';
 export const COMPUTERS_DISPLAY_WIDTH = 1280;
