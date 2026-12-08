@@ -58,7 +58,6 @@ const groups = {
     'computers-settings-model',
     'computers-shell-effects',
     'computers-shell-keys',
-    'computers-shell-magnify',
     'computers-task-manager',
     'computers-taskbar',
     'computers-window-model',
