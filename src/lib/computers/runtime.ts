@@ -14,11 +14,12 @@ import type {
   DisplayMode,
   Evdev,
   KernelHandle,
+  Pty,
   SupportReport,
   VsockListener,
 } from 'unkernel/web';
 import type { Wland } from 'wland/client';
-import { installFirefox, installMinecraft, launchFirefox, launchMinecraft } from './apps.ts';
+import { installFirefox, installMinecraft, launchFirefox, launchMinecraft, streamSession } from './apps.ts';
 import { handleSource } from './buffers.ts';
 import {
   COMPUTERS_CPUS,
@@ -89,6 +90,8 @@ export class ComputersRuntime {
   #listener: VsockListener | null = null;
   /** The Terminal window's sessions by tab id (terminal-tabs.ts). */
   #terminals = new Map<string, ComputersTerminal>();
+  /** Sessions without a terminal (GUI apps, runDetached()): closed on dispose. */
+  #detached = new Set<Pty>();
   #audio: AudioOut | null = null;
   #displayMode: DisplayMode | null = null;
   #diskLock = new DiskLock();
@@ -293,6 +296,19 @@ export class ComputersRuntime {
   /** Fit tab `id`'s terminal to its host again. */
   fitTerminal(id: string): void {
     this.#terminals.get(id)?.fit();
+  }
+
+  /**
+   * Run `command` in the background, without a terminal (a GUI app shows its
+   * own window): its output goes to the log, and it is closed on dispose.
+   */
+  async runDetached(command: string): Promise<void> {
+    const vm = this.#vm;
+    if (!vm) throw new Error('Flaxia Computers is not running');
+    const session = await vm.spawn('sh', ['-lc', `exec ${command}`], { user: 'user', pty: true });
+    this.#detached.add(session);
+    void session.ended?.finally(() => this.#detached.delete(session));
+    streamSession(session, (line) => this.log(line), '[app]');
   }
 
   /** Install (once per disk) and start Minecraft 1.16.5 on the X display. */
@@ -500,6 +516,8 @@ export class ComputersRuntime {
     this.#listener = null;
     for (const terminal of this.#terminals.values()) void terminal.close().catch(() => {});
     this.#terminals.clear();
+    for (const session of this.#detached) void session.close().catch(() => {});
+    this.#detached.clear();
   }
 }
 

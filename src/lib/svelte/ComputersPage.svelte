@@ -543,6 +543,8 @@ async function launch(app: App): Promise<void> {
       capabilities,
       apt,
       openTerminal: (command) => openTerminalWindow(command),
+      runDetached: (command) =>
+        runtime ? runtime.runDetached(command) : Promise.reject(new Error('Flaxia Computers is not running')),
       log: (line) => {
         logs = [...logs.slice(-199), line];
       },
