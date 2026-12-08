@@ -152,6 +152,11 @@ describe('Flaxia Computers route', () => {
     assert.equal(resolveAuthRedirect('/computers', true), null);
   });
 
+  it('returns to /home when the PC is powered off', () => {
+    const page = read('../src/lib/svelte/ComputersPage.svelte');
+    assert.match(page, /await runtime\?\.shutdown\(\)[\s\S]{0,240}navigate\('\/home'\)/);
+  });
+
   it('lives in the toolbox, not the primary rail, behind experimental features', () => {
     assert.ok(navToolItemsFor(true, { experimentalFeatures: true }).some((item) => item.id === 'computers'));
     assert.ok(!navToolItemsFor(true).some((item) => item.id === 'computers'));

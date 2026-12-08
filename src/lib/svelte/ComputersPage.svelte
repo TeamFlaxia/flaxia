@@ -9,6 +9,7 @@
 // wland's container: wland owns its children and removes them on dispose.
 import { onMount, tick } from 'svelte';
 import { t } from '../../lib/i18n.ts';
+import { navigate } from '../../lib/navigation.ts';
 import '../computers/xp.css';
 import '../computers/shell.css';
 import type { SupportReport } from 'unkernel/web';
@@ -654,6 +655,8 @@ async function powerOff(): Promise<void> {
   await run(async () => {
     await runtime?.shutdown();
   });
+  // The PC is off: back to Flaxia's home, not a dead desktop.
+  await navigate('/home').catch(() => {});
 }
 
 function reset(): void {

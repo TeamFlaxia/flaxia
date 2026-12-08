@@ -268,6 +268,10 @@ test('Flaxia Computers shell screenshots', { skip: !hasImage, timeout: 900_000 }
     await footTile.click({ button: 'right' });
     await page.locator('[role="menuitem"]', { hasText: 'Close Window' }).click();
 
+    // Power off is a policy: the desktop goes and Flaxia's home comes back.
+    await page.locator('.tray-btn[title="Power"]').click();
+    await page.waitForURL('**/home', { timeout: 60_000 });
+
     assert.deepEqual(pageErrors, [], 'no uncaught page errors');
   } finally {
     await browser.close();
