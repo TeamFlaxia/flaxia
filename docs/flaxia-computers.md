@@ -150,6 +150,19 @@ and a pinned wlandr release. Firefox is not baked in: the app installs it
 in-guest on first use. Minecraft, Xorg and OpenJDK are installed on the
 first launch too.
 
+### The desktop data disk
+
+Settings, Storage, **Install desktop apps** replaces the account's data disk
+with a prebuilt one that has Firefox, its GL stack and OpenCode installed
+(unkernel's `guest/distro/debian/desktop-disk.sh`, built against the same
+Debian image). It is 334 MiB as a gzipped kwsparse image, over wrangler's
+300 MiB upload limit, so it lives in R2 as two parts
+(`computers/debian-desktop.kwsparse.gz.part0/.part1`) and
+`src/routes/computers/debian-desktop.kwsparse.gz/+server.ts` streams them in
+order. The import replaces everything on the disk; the PC is powered off
+first and starts again from the new disk. Rebuild it when `debian.erofs`
+changes: the overlay upper is tied to the image id.
+
 ## Network
 
 v1 uses unkernel.dev's public Wisp proxy (`wss://wisp.unkernel.dev:6680/`,
