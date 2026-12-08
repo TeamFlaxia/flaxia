@@ -197,6 +197,7 @@ const SIGNED_IN_STUBS = {
     body: { user: { id: 'u1', username: 'mikan', display_name: 'Mikan', language: 'en' } },
   },
   '/api/auth/recovery/status': { status: 404, body: {} },
+  '/api/posts/p1/reload': { body: { reloaded: true, is_reloaded: true, reload_count: 1 } },
   '/api/titles/me': { body: { titles: [{ id: 't1', icon: 'star', name: 'Pioneer', description: 'Joined early' }] } },
   '/api/stamps': { body: { stamps: [] } },
   '/api/billing/plan': {
@@ -1371,6 +1372,59 @@ test('the post modal keeps the composer open while a confirm dialog is on top', 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
     assert.equal(await page.$('.post-modal-overlay'), null, 'Escape closes the composer once it is the top layer');
+    assert.deepEqual(pageErrors, []);
+    await page.close();
+  });
+});
+
+test('the reload dropdown anchors to its trigger and fires the reload request', {
+  timeout: 90_000,
+}, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const { page, pageErrors } = await openApp(browser, `${origin}/`, SIGNED_IN_STUBS);
+    await page.waitForSelector('.post-card', { timeout: 30_000 });
+
+    const reloadCalls = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/posts/p1/reload') {
+        reloadCalls.push(request.url());
+      }
+    });
+
+    await page.click('.post-card .action-button--reload');
+    await page.waitForSelector('.post-action-dropdown-item');
+
+    // The menu must be portaled out of the card: .post-card is transformed and
+    // paint-contained, so a menu rendered inside it would be positioned against
+    // the card (not the trigger) and clipped by it.
+    const geometry = await page.evaluate(() => {
+      const menu = document.querySelector('.post-action-dropdown-menu');
+      const trigger = document.querySelector('.post-card .action-button--reload');
+      if (!menu || !trigger) return null;
+      const m = menu.getBoundingClientRect();
+      const t = trigger.getBoundingClientRect();
+      const hit = document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2);
+      return {
+        parentIsBody: menu.parentElement === document.body,
+        trigger: { left: t.left, top: t.top, bottom: t.bottom },
+        menu: { left: m.left, top: m.top, bottom: m.bottom },
+        hitInsideMenu: Boolean(hit?.closest('.post-action-dropdown-menu')),
+      };
+    });
+    assert.ok(geometry, 'the menu and its trigger render');
+    assert.equal(geometry.parentIsBody, true, 'the menu is portaled to <body>');
+    assert.ok(Math.abs(geometry.menu.left - geometry.trigger.left) <= 1, 'the menu aligns with the trigger');
+    assert.ok(
+      Math.abs(geometry.menu.top - geometry.trigger.bottom) <= 4 ||
+        Math.abs(geometry.menu.bottom - geometry.trigger.top) <= 4,
+      `the menu opens directly above or below the trigger (${JSON.stringify(geometry)})`,
+    );
+    assert.equal(geometry.hitInsideMenu, true, 'the menu is not clipped by the post card');
+
+    await page.locator('.post-action-dropdown-item').nth(0).click();
+    await page.waitForTimeout(300);
+    assert.equal(reloadCalls.length, 1, 'the reload item posts to /api/posts/:id/reload');
+    assert.match(await page.locator('.post-card .action-button--reload .action-count').textContent(), /1/);
     assert.deepEqual(pageErrors, []);
     await page.close();
   });

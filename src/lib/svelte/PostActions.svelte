@@ -105,17 +105,34 @@ function toggleReaction(emoji: string): void {
   props.onReactionToggle(emoji);
 }
 
+/**
+ * Move the menu to <body>. `.post-card` is transformed and paint-contained, so
+ * a `position: fixed` menu inside it is positioned against the card and clipped
+ * to it instead of appearing next to its trigger.
+ */
+function portalToBody(node: HTMLElement): { destroy(): void } {
+  document.body.appendChild(node);
+  return {
+    destroy() {
+      node.remove();
+    },
+  };
+}
+
 function positionDropdown(): void {
   if (!triggerEl || !menuEl) return;
 
   const triggerRect = triggerEl.getBoundingClientRect();
-  const menuRect = menuEl.getBoundingClientRect();
+  // offsetWidth/offsetHeight ignore the entrance animation's scale transform,
+  // which would otherwise make the measured menu smaller than it ends up.
+  const menuWidth = menuEl.offsetWidth;
+  const menuHeight = menuEl.offsetHeight;
   const margin = 8;
-  const maxLeft = Math.max(margin, window.innerWidth - menuRect.width - margin);
-  const maxTop = Math.max(margin, window.innerHeight - menuRect.height - margin);
+  const maxLeft = Math.max(margin, window.innerWidth - menuWidth - margin);
+  const maxTop = Math.max(margin, window.innerHeight - menuHeight - margin);
   menuLeft = Math.min(Math.max(margin, triggerRect.left), maxLeft);
-  const openAbove = triggerRect.top >= menuRect.height + margin * 2;
-  const desiredTop = openAbove ? triggerRect.top - menuRect.height - 2 : triggerRect.bottom + 2;
+  const openAbove = triggerRect.top >= menuHeight + margin * 2;
+  const desiredTop = openAbove ? triggerRect.top - menuHeight - 2 : triggerRect.bottom + 2;
   menuTop = Math.min(Math.max(margin, desiredTop), maxTop);
 }
 
@@ -215,6 +232,7 @@ $effect(() => {
       {#if dropdownOpen}
         <div
           bind:this={menuEl}
+          use:portalToBody
           id={dropdownId}
           class="post-action-dropdown-menu"
           role="group"

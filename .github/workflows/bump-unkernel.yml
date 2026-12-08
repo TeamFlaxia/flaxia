@@ -2,7 +2,7 @@ name: Bump unkernel
 
 on:
   schedule:
-    - cron: "0 20 * * 0" # Monday 05:00 JST
+    - cron: '0 20 * * 0' # Monday 05:00 JST
   workflow_dispatch:
 
 permissions:
