@@ -8,9 +8,9 @@ normal Flaxia page (`/computers`), not an iframe:
   page — no Xfce; the only X11 path is Minecraft's Display (guest Xorg)
 - UI: the Flaxia Svelte page (Svelte 5 + scoped XP.css), no React. Its
   desktop shell is ported from unkernel's PC UI: the taskbar/dock with
-  magnification and auto-hide, the launcher and app catalog, the Settings app,
+  magnification and auto-hide, the app catalog under All Programs, the Settings app,
   window open/close/minimize effects and the keyboard shortcuts
-- Apps: unkernel's launcher catalog (81 apps) run in the guest; Firefox,
+- Apps: unkernel's app catalog (81 apps) run in the guest; Firefox,
   Minecraft Java 1.16.5 (X11 Display) and the terminal are among them
 - Sound: the guest's ALSA through `createAudioOut` (user-gesture enable)
 - Network: the guest's TCP through a Wisp proxy (v1: `wss://wisp.unkernel.dev`),
@@ -21,7 +21,7 @@ normal Flaxia page (`/computers`), not an iframe:
 
 ## v2
 
-A PC-like desktop where the taskbar and launcher behave like unkernel.dev's
+A PC-like desktop where the taskbar and All Programs behave like unkernel.dev's
 (ported to Svelte, skinned XP), a terminal runs `uname -a` / `cat /etc/os-release`,
 Firefox opens a Google search, and Minecraft 1.16.5 reaches its title screen in
 the Display window. Changes stay on the account's data disk: the image is

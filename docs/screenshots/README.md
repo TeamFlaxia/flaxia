@@ -17,7 +17,7 @@ the wallpaper is an original CSS sky/hill gradient.
 
 - `computers-shell-desktop.png` — the booted desktop with the dock-like
   taskbar and a terminal window.
-- `computers-shell-launcher.png` — the launcher: unkernel's app catalog in
+- `computers-shell-programs.png` — All Programs: unkernel's app catalog in
   folders, with search.
 - `computers-shell-settings.png` — Settings: unkernel's sections in an XP
   two-pane window.

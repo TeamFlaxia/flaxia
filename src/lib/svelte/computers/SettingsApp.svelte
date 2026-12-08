@@ -429,6 +429,7 @@ function resetPc(): void {
     min-height: 0;
     background: #ece9d8;
     color: #000;
+    color-scheme: light;
     font-family: "Pixelated MS Sans Serif", Tahoma, "Segoe UI", sans-serif;
     font-size: 12px;
     line-height: 1.35;
@@ -441,13 +442,14 @@ function resetPc(): void {
     min-height: 0;
   }
 
+  /* XP's task pane: the blue rail, with the selected section in white. */
   .settings-rail {
     flex: 0 0 172px;
     min-height: 0;
     overflow: auto;
     padding: 6px 4px;
-    border-right: 1px solid #aca899;
-    background: #ece9d8;
+    border-right: 1px solid #1c4a9c;
+    background: linear-gradient(180deg, #2c6fcb 0%, #0a246a 100%);
   }
 
   .settings-tab {
@@ -457,30 +459,32 @@ function resetPc(): void {
     width: 100%;
     padding: 4px 6px;
     border: 1px solid transparent;
+    border-radius: 3px;
     background: transparent;
-    color: #000;
+    color: #fff;
     font: inherit;
     text-align: left;
     cursor: pointer;
   }
 
   .settings-tab:hover {
-    background: #d6d2c2;
+    background: rgba(255, 255, 255, 0.18);
   }
 
   .settings-tab[aria-selected="true"] {
-    border-color: #0a246a;
-    background: #0a246a;
-    color: #fff;
+    border-color: #fff;
+    background: #fff;
+    color: #0a246a;
+    font-weight: 700;
   }
 
   .settings-tab:focus-visible {
-    outline: 1px dotted #000;
+    outline: 1px dotted #fff;
     outline-offset: -3px;
   }
 
   .settings-tab[aria-selected="true"]:focus-visible {
-    outline-color: #fff;
+    outline-color: #0a246a;
   }
 
   .settings-panel {
@@ -489,7 +493,7 @@ function resetPc(): void {
     min-height: 0;
     overflow: auto;
     padding: 8px 12px 16px;
-    background: #ece9d8;
+    background: #fff;
   }
 
   .settings-head {
@@ -532,7 +536,7 @@ function resetPc(): void {
   }
 
   .facts dt {
-    color: #555;
+    color: #333;
   }
 
   .facts dd {
