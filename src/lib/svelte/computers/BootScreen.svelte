@@ -1,7 +1,7 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedVariables: used in the Svelte markup
 // Flaxia Computers: the PC power-on show while Linux boots, restored from
-// the v1 shell: a BIOS POST screen, then a Windows XP-style splash with an
+// the v1 shell: a BIOS POST screen, then a classic boot splash with an
 // indeterminate progress bar. Purely decorative: the real status text
 // stays in the live region.
 import { onMount } from 'svelte';

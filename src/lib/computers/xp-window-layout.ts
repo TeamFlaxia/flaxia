@@ -1,4 +1,4 @@
-// Pure geometry for the Windows XP-style windows inside Flaxia Computers.
+// Pure geometry for the classic-style windows inside Flaxia Computers.
 //
 // The in-page windows (Terminal, Display, Logs) are ours, not wland's: these
 // helpers keep them inside the desktop stage while they are moved, resized or
