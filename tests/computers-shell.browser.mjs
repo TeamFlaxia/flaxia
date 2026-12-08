@@ -118,6 +118,18 @@ test('Flaxia Computers shell screenshots', { skip: !hasImage, timeout: 900_000 }
 
     await page.goto(`${origin}/computers`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.computers-page', { timeout: 60_000 });
+
+    // At a phone's width Flaxia's own bottom nav would show: the XP taskbar
+    // replaces it on /computers.
+    await page.waitForSelector('.bottom-nav', { state: 'attached', timeout: 30_000 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const bottomNav = await page.evaluate(() => {
+      const nav = document.querySelector('.bottom-nav');
+      return nav ? getComputedStyle(nav).display : null;
+    });
+    assert.equal(bottomNav, 'none', 'no mobile bottom nav over the XP desktop');
+    await page.setViewportSize({ width: 1440, height: 960 });
+
     // The guest is up (the Start button enables when the desktop attached).
     await page.waitForFunction(
       () => {

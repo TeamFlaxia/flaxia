@@ -105,6 +105,9 @@ describe('Flaxia Computers XP shell', () => {
       css,
       /\.main-container:has\(\.computers-page\) > \.left-nav,[\s\S]{0,120}\.right-panel \{\s*display: none;/,
     );
+    // The mobile bottom nav goes too, and takes its reserved height with it.
+    assert.match(css, /body:has\(\.computers-page\) \.bottom-nav \{\s*display: none;/);
+    assert.match(css, /body:has\(\.computers-page\) \{\s*--bottom-nav-h: 0px;/);
   });
 
   it('ships xp.css as a pinned dependency', () => {

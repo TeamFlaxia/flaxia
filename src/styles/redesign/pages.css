@@ -2804,6 +2804,16 @@
   display: none;
 }
 
+/* The mobile bottom nav is Flaxia's own chrome too: the XP taskbar replaces
+   it, and it must not reserve its height on the full-screen desktop. */
+body:has(.computers-page) .bottom-nav {
+  display: none;
+}
+
+body:has(.computers-page) {
+  --bottom-nav-h: 0px;
+}
+
 /* Arcade is an immersive game view: hide the right rail and let the game
    viewport fill every available pixel. */
 .main-container:has(.arcade-page) {
