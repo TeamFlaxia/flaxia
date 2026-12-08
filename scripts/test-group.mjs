@@ -50,6 +50,8 @@ const groups = {
     'computers',
     'computers-app-runtime',
     'computers-apps',
+    'desktop-file',
+    'guest-apps',
     'computers-guest-wm',
     'computers-icons',
     'computers-prefs',
