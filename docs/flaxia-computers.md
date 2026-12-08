@@ -146,22 +146,23 @@ It
 needs Node.js >= 24 and Zig 0.16 (unkernel's prerequisites) plus network on
 the first run. That
 image already carries the kw layer (kwtty, the wlandr relay, the kwvk ICD)
-and a pinned wlandr release. Firefox is not baked in: the app installs it
-in-guest on first use. Minecraft, Xorg and OpenJDK are installed on the
-first launch too.
+and a pinned wlandr release. Firefox is not baked into the image: it is on
+the desktop data disk below (and the app installs it in-guest if it is
+missing). Minecraft, Xorg and OpenJDK are installed on the first launch
+too.
 
 ### The desktop data disk
 
-Settings, Storage, **Install desktop apps** replaces the account's data disk
-with a prebuilt one that has Firefox, its GL stack and OpenCode installed
-(unkernel's `guest/distro/debian/desktop-disk.sh`, built against the same
-Debian image). It is 334 MiB as a gzipped kwsparse image, over wrangler's
-300 MiB upload limit, so it lives in R2 as two parts
-(`computers/debian-desktop.kwsparse.gz.part0/.part1`) and
+An account's data disk starts from the desktop disk: a prebuilt kwdata image
+with Firefox, its GL stack and OpenCode installed (unkernel's
+`guest/distro/debian/desktop-disk.sh`, built against the same Debian image).
+The runtime downloads it on the first boot of a new disk, and the v1 disks
+before it are cleared (nobody keeps them). It is 334 MiB as a gzipped
+kwsparse image, over wrangler's 300 MiB upload limit, so it lives in R2 as
+two parts (`computers/debian-desktop.kwsparse.gz.part0/.part1`) and
 `src/routes/computers/debian-desktop.kwsparse.gz/+server.ts` streams them in
-order. The import replaces everything on the disk; the PC is powered off
-first and starts again from the new disk. Rebuild it when `debian.erofs`
-changes: the overlay upper is tied to the image id.
+order. Rebuild it when `debian.erofs` changes: the overlay upper is tied to
+the image id.
 
 ## Network
 

@@ -10,7 +10,10 @@ export const COMPUTERS_IMAGE_PATH = '/computers/debian.erofs';
 /** The desktop data disk (Firefox, OpenCode), imported on request (Settings). */
 export const COMPUTERS_DESKTOP_DISK_PATH = '/computers/debian-desktop.kwsparse.gz';
 export const COMPUTERS_DISK_PREFIX = 'flaxia-computers';
-export const COMPUTERS_DISK_VERSION = 'v1';
+/** v2: the desktop data disk (Firefox, OpenCode); v1 disks are cleared at boot. */
+export const COMPUTERS_DISK_VERSION = 'v2';
+/** Replaced data disk versions, cleared when a PC boots (their owners keep nothing). */
+export const COMPUTERS_RETIRED_DISK_VERSIONS = ['v1'] as const;
 export const COMPUTERS_DISPLAY_WIDTH = 1280;
 export const COMPUTERS_DISPLAY_HEIGHT = 800;
 export const COMPUTERS_MEMORY_MIB = 2048;

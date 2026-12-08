@@ -29,6 +29,7 @@ import {
   COMPUTERS_DISPLAY_WIDTH,
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_NET_ROUTES,
+  COMPUTERS_RETIRED_DISK_VERSIONS,
   COMPUTERS_WAYLAND_PORT,
   computersDiskName,
 } from './config.ts';
@@ -183,6 +184,25 @@ export class ComputersRuntime {
         this.releaseDiskLock();
         return;
       }
+      // The data disk is the desktop one: a new account boots from it, and
+      // the disks of versions before it are cleared (nobody keeps them).
+      const diskName = computersDiskName(this.#accountId);
+      let template: Uint8Array | 'bundled' = 'bundled';
+      try {
+        for (const version of COMPUTERS_RETIRED_DISK_VERSIONS) {
+          const old = await mod.dataDiskInfo({ name: diskName, version, backend: 'idb' });
+          if (old.exists) await mod.resetDataDisk({ name: diskName, version, backend: 'idb' });
+        }
+        const disk = await mod.dataDiskInfo({ name: diskName, version: COMPUTERS_DISK_VERSION, backend: 'idb' });
+        if (!disk.exists) {
+          this.setStatus('booting', 'Downloading the desktop apps disk…');
+          const response = await fetch(COMPUTERS_DESKTOP_DISK_PATH);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          template = new Uint8Array(await response.arrayBuffer());
+        }
+      } catch (error) {
+        this.log(`Desktop apps disk: ${errorMessage(error)}; starting from the bundled disk.`);
+      }
       this.setStatus('booting', 'Booting Flaxia Computers…');
       // One audio sink per runtime: it survives kernel resets, so a newly
       // booted guest keeps playing through the same AudioContext.
@@ -217,8 +237,8 @@ export class ComputersRuntime {
         disks: [
           {
             kind: 'data',
-            template: 'bundled',
-            name: computersDiskName(this.#accountId),
+            template,
+            name: diskName,
             version: COMPUTERS_DISK_VERSION,
             backend: 'idb',
             size: COMPUTERS_DISK_BYTES,
@@ -335,26 +355,6 @@ export class ComputersRuntime {
       backend: 'idb',
     });
     this.setStatus('stopped', 'Flaxia Computers was reset. Start it again.');
-  }
-
-  /**
-   * Replace the data disk with the desktop one (Firefox, OpenCode and the GL
-   * stack preinstalled): the running PC is shut down first, and the import
-   * needs the disk lock released, which shutdown() does.
-   */
-  async installDesktop(): Promise<void> {
-    await this.shutdown();
-    if (!this.#mod) return;
-    const response = await fetch(COMPUTERS_DESKTOP_DISK_PATH);
-    if (!response.ok) throw new Error(`The desktop disk could not be fetched (HTTP ${response.status}).`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    await this.#mod.importDataDisk(bytes, {
-      name: computersDiskName(this.#accountId),
-      version: COMPUTERS_DISK_VERSION,
-      backend: 'idb',
-      size: COMPUTERS_DISK_BYTES,
-    });
-    this.setStatus('stopped', 'The desktop apps are installed. Start Flaxia Computers again.');
   }
 
   async dispose(): Promise<void> {

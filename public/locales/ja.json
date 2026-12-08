@@ -1306,8 +1306,6 @@
   "computers.power_off": "電源を切る",
   "computers.reset": "PCをリセット",
   "computers.reset_confirm": "このPCをリセットしますか？ゲスト内の変更はすべて削除され、次回はFlaxia Computersイメージから起動します。",
-  "computers.desktop_install": "デスクトップアプリをインストール",
-  "computers.desktop_confirm": "デスクトップアプリ（Firefox と OpenCode）をインストールしますか？データディスクは置き換えられ、ゲスト内のデータはすべて削除されます。",
   "computers.account_pc": "@{username} のPC",
   "computers.portable": "ポータブルモード",
   "computers.unsupported_title": "このブラウザではFlaxia Computersを実行できません",

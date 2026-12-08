@@ -112,7 +112,6 @@ export interface SettingsActions {
   powerOff(): void;
   retry(): void;
   reset(): void | Promise<void>;
-  installDesktop(): void | Promise<void>;
   openTerminal(command?: string): void;
   refreshStorage(): Promise<void>;
   setPref<K extends keyof ShellPrefs>(key: K, value: ShellPrefs[K]): void;
