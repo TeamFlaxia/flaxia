@@ -42,6 +42,8 @@ export function appOf(entry: DesktopEntry): GuestApp {
     desc: entry.comment ?? '',
     commands: [entry.exec],
     packages: { debian: [] },
+    // A GUI app (not a terminal one) opens a Wayland window: the runtime starts the relay and gives it the session.
+    needs: entry.terminal ? undefined : { wayland: true },
     terminal: entry.terminal ? 'window' : undefined,
     waylandIds: entry.startupWMClass ? [entry.startupWMClass] : undefined,
     categories: entry.categories,
