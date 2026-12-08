@@ -25,6 +25,8 @@ export default {
   colors: ['#ff7139', '#592acb'],
   needs: { net: true, wayland: true },
   packages: { debian: ['firefox-esr', 'libegl1', 'libegl-mesa0', 'libgles2'] },
+  // A GUI app: its window is the app, so no terminal (runtime.runDetached()).
+  terminal: 'none',
   waylandIds: ['firefox-esr'],
   commands: ['firefox-esr'],
 } satisfies TerminalApp;
