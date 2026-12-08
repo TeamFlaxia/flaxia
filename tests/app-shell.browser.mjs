@@ -1032,24 +1032,24 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       'signed-in nav items',
     );
 
-    // Computers is experimental: the nav entry appears only while the switch
-    // is on, and disappears again when it is turned off.
+    // Computers is experimental and lives only in the toolbox: it appears
+    // while the switch is on, and disappears again when it is turned off.
     const setExperimental = (enabled) =>
       signed.page.evaluate((value) => {
         localStorage.setItem('flaxia_experimental_features', String(value));
         window.dispatchEvent(new CustomEvent('flaxia:experimental-features-change', { detail: value }));
       }, enabled);
     await setExperimental(true);
-    await signed.page.waitForSelector('.left-nav .nav-item[data-nav-id="computers"]', { timeout: 10_000 });
     await signed.page.waitForSelector('.nav-tools-popup-item[data-nav-id="computers"]', {
       state: 'attached',
       timeout: 10_000,
     });
+    assert.equal(
+      await signed.page.locator('.left-nav .nav-item[data-nav-id="computers"]').count(),
+      0,
+      'computers stays out of the primary rail',
+    );
     await setExperimental(false);
-    await signed.page.waitForSelector('.left-nav .nav-item[data-nav-id="computers"]', {
-      state: 'detached',
-      timeout: 10_000,
-    });
     await signed.page.waitForSelector('.nav-tools-popup-item[data-nav-id="computers"]', {
       state: 'detached',
       timeout: 10_000,

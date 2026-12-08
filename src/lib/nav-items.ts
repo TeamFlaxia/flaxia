@@ -13,11 +13,11 @@ export interface NavItemDef {
 }
 
 export interface NavItemsOptions {
-  /** Opt-in experimental features; Computers is hidden until enabled. */
+  /** Opt-in experimental features; Computers is hidden from the toolbox until enabled. */
   experimentalFeatures?: boolean;
 }
 
-export function navItemsFor(signedIn: boolean, { experimentalFeatures = false }: NavItemsOptions = {}): NavItemDef[] {
+export function navItemsFor(signedIn: boolean): NavItemDef[] {
   const items: NavItemDef[] = [
     { id: 'home', labelKey: 'nav.home', icon: 'home' },
     { id: 'explore', labelKey: 'nav.explore', icon: 'explore' },
@@ -29,9 +29,6 @@ export function navItemsFor(signedIn: boolean, { experimentalFeatures = false }:
       { id: 'notifications', labelKey: 'nav.notifications', icon: 'notifications' },
       { id: 'bookmarks', labelKey: 'nav.bookmarks', icon: 'bookmark' },
     );
-    if (experimentalFeatures) {
-      items.push({ id: 'computers', labelKey: 'nav.computers', icon: 'monitor' });
-    }
   }
 
   return items;

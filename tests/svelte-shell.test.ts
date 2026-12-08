@@ -27,7 +27,8 @@ test('the right panel is owned by Svelte', async () => {
 test('left nav follows auth props without rebuilding the DOM', async () => {
   const source = await read('src/lib/svelte/LeftNav.svelte');
   assert.match(source, /\$derived\(props\.currentUser/);
-  assert.match(source, /navItemsFor\(Boolean\(user\), \{ experimentalFeatures \}\)/);
+  assert.match(source, /navItemsFor\(Boolean\(user\)\)/);
+  assert.match(source, /navToolItemsFor\(Boolean\(user\), \{ experimentalFeatures \}\)/);
   assert.doesNotMatch(source, /replaceChildren/);
 });
 
