@@ -17,7 +17,7 @@ import {
   computersWispServers,
 } from '../src/lib/computers/config.ts';
 import { snapshotWindows } from '../src/lib/computers/taskbar.ts';
-import { navItemsFor } from '../src/lib/nav-items.ts';
+import { navItemsFor, navToolItemsFor } from '../src/lib/nav-items.ts';
 import { parseRoute } from '../src/lib/router.ts';
 import { viewToBottomNavId } from '../src/lib/view-nav.ts';
 
@@ -149,10 +149,11 @@ describe('Flaxia Computers route', () => {
     assert.equal(resolveAuthRedirect('/computers', true), null);
   });
 
-  it('appears only for signed-in users with experimental features enabled', () => {
-    assert.ok(navItemsFor(true, { experimentalFeatures: true }).some((item) => item.id === 'computers'));
+  it('lives in the toolbox, not the primary rail, behind experimental features', () => {
+    assert.ok(navToolItemsFor(true, { experimentalFeatures: true }).some((item) => item.id === 'computers'));
+    assert.ok(!navToolItemsFor(true).some((item) => item.id === 'computers'));
+    assert.ok(!navToolItemsFor(false, { experimentalFeatures: true }).some((item) => item.id === 'computers'));
     assert.ok(!navItemsFor(true).some((item) => item.id === 'computers'));
-    assert.ok(!navItemsFor(false, { experimentalFeatures: true }).some((item) => item.id === 'computers'));
     assert.equal(viewToBottomNavId('computers'), 'computers');
   });
 });
