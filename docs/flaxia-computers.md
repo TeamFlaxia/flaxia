@@ -12,14 +12,14 @@ a normal Flaxia page (`/computers`, SvelteKit + ShellLayout), not an iframe:
 the desktop is unkernel's own Wayland compositor (`wland`) with apps as
 windows inside the page. There is no Xfce and no X11 desktop: the window
 manager, titlebars and app windows are wland's, and the UI is **Svelte 5 +
-scoped XP.css (Windows XP-style, no React)**. The one X11 path is Minecraft:
+scoped XP.css (classic desktop skin, no React)**. The one X11 path is Minecraft:
 LWJGL's GLFW is X11-only, so the game runs on a guest Xorg (modesetting +
 glamor) and paints into the page's Display window.
 
 ## Shell (ported from unkernel's PC UI)
 
 The page's own desktop shell is a port of unkernel.dev's PC interface into
-Svelte, keeping the Windows XP skin:
+Svelte, keeping the classic desktop skin:
 
 - **Taskbar / dock** (`src/lib/svelte/computers/Taskbar.svelte`): the XP start
   button (the one menu entry) and tray, with unkernel's Dock behaviour: a
@@ -43,7 +43,7 @@ Svelte, keeping the Windows XP skin:
 - **Settings** (`SettingsApp.svelte`): unkernel's sections (Machine, Storage,
   Network, Display and sound, Desktop, Keyboard, Session, About) in an XP
   two-pane window, wired to Flaxia's runtime, disk, prefs and shortcut table.
-- **Windows** (`WindowFrame.svelte`, `src/lib/computers/shell/page-windows.svelte.ts`,
+- **Desktop windows** (`WindowFrame.svelte`, `src/lib/computers/shell/page-windows.svelte.ts`,
   `effects.ts`, `snap.ts`): XP frames for the page's windows with unkernel's
   open/close/minimize/restore effects (genie into the taskbar tile), FLIP for
   maximize/restore, edge snapping, dragging and resizing.
@@ -187,7 +187,7 @@ third-party images and frames elsewhere in Flaxia.
 The v3 shell (unkernel's PC UI ported into the XP look; made by
 `tests/computers-shell.browser.mjs`):
 
-![Windows XP-style desktop with the dock-like taskbar and a terminal window](screenshots/computers-shell-desktop.png)
+![Classic-style desktop with the dock-like taskbar and a terminal window](screenshots/computers-shell-desktop.png)
 
 ![All Programs: unkernel's app catalog in folders, with search](screenshots/computers-shell-programs.png)
 
@@ -195,9 +195,9 @@ The v3 shell (unkernel's PC UI ported into the XP look; made by
 
 The v1 shell, for comparison:
 
-![Windows XP-style desktop: full width, Flaxia rails hidden, taskbar](screenshots/computers-xp-desktop.png)
+![Classic-style desktop: full width, Flaxia rails hidden, taskbar](screenshots/computers-xp-desktop.png)
 
-![Windows XP-style Start menu](screenshots/computers-xp-start.png)
+![Classic Start menu](screenshots/computers-xp-start.png)
 
 ![XP command prompt: uname -a and /etc/os-release](screenshots/computers-xp-terminal.png)
 

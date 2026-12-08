@@ -892,7 +892,7 @@ let selectedIcon = $state<string | null>(null);
             {:else if w.id === 'about'}
               <p>Flaxia Computers · v1</p>
             {:else if w.id === 'taskmanager'}
-              <p>Windows Task Manager</p>
+              <p>Task Manager</p>
             {/if}
           {/snippet}
         </WindowFrame>

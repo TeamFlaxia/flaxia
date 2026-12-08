@@ -9,7 +9,7 @@
 // processes (Processes) and the machine's meters (Performance).
 //
 // unkernel's web/src has no Task Manager to port (only htop's launcher entry),
-// so the look and the tab model follow Windows XP's Task Manager. Everything
+// so the look and the tab model follow the classic Task Manager. Everything
 // about the machine comes in through props: this component imports no
 // runtime and no page. The pure process model is shell/task-manager.ts.
 import { onMount, tick } from 'svelte';
@@ -408,7 +408,7 @@ const processWord = (n: number): string => `${n} ${n === 1 ? 'process' : 'proces
   class:always-on-top={alwaysOnTop}
   bind:this={rootEl}
   role="application"
-  aria-label="Windows Task Manager"
+  aria-label="Task Manager"
   tabindex="-1"
   onkeydown={onRootKeydown}
   onpointerdown={onRootPointerDown}

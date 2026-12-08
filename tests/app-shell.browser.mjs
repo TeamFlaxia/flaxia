@@ -1711,7 +1711,7 @@ test('the bottom nav follows the route instead of keeping the Arcade tab', { tim
   });
 });
 
-test('Flaxia Computers: Windows XP-style shell, full width, nav hidden', { timeout: 180000 }, async () => {
+test('Flaxia Computers: classic desktop shell, full width, nav hidden', { timeout: 180000 }, async () => {
   await withServer(async ({ browser, origin }) => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
     const pageErrors = [];
@@ -1753,7 +1753,7 @@ test('Flaxia Computers: Windows XP-style shell, full width, nav hidden', { timeo
     assert.equal(layout.navDisplay, 'none', 'Flaxia left nav hidden inside the XP desktop');
     assert.ok(layout.rightPanelHidden, 'right rail hidden');
 
-    // Windows XP-style oracle: the power-on show (BIOS, then the XP splash),
+    // Classic desktop-style oracle: the power-on show (BIOS, then the XP splash),
     // taskbar + green Start, window list, tray + clock; semantic HTML.
     await page.waitForSelector('.computers-taskbar.xp-taskbar', { timeout: 10_000 });
     assert.ok(await page.locator('.xp-desktop').count(), 'XP desktop');

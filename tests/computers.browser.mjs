@@ -3,7 +3,7 @@
 // Requires a native build (`npm run build:native`) plus the image
 // (`npm run build:computers-image`, which writes public/computers/debian.erofs,
 // copied to dist/computers/) and network for the guest's Wisp proxy + apt.
-// Skipped otherwise. Proves the Windows-style shell + wland window sync:
+// Skipped otherwise. Proves the classic desktop shell + wland window sync:
 // a real Wayland window (Firefox) appears AND is listed in the taskbar.
 import assert from 'node:assert/strict';
 import { createReadStream, existsSync } from 'node:fs';

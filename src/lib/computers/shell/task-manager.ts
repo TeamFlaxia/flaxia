@@ -6,7 +6,7 @@
 // (tests/computers-task-manager.test.ts).
 //
 // unkernel's web/src has no Task Manager (only htop's launcher entry), so the
-// UI follows Windows XP's Task Manager. The process table is what
+// UI follows the classic Task Manager. The process table is what
 // `ps -eo pid=,user=,pcpu=,pmem=,rss=,comm=` prints in the guest (procps),
 // parsed tolerantly: a header, a blank line or a line with a missing field is
 // skipped rather than failing the whole snapshot.

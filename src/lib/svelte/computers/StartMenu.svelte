@@ -1,7 +1,7 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedImports: used in the Svelte markup
 // biome-ignore-all lint/correctness/noUnusedVariables: used in the Svelte markup
-// Flaxia Computers: the Windows XP Start menu, with the whole app catalog
+// Flaxia Computers: the classic Start menu, with the whole app catalog
 // under All Programs (unkernel's app registry, grouped in folders). It closes
 // on outside click, Escape, or a pick.
 import type { App, Group } from '../../computers/apps/types.ts';

@@ -2,7 +2,7 @@
 // biome-ignore-all lint/correctness/noUnusedImports: used in the Svelte markup
 // biome-ignore-all lint/correctness/noUnusedVariables: used in the Svelte markup
 // Flaxia Computers: the XP taskbar, with unkernel's Dock behaviour in its
-// middle. The start button, the tray and the clock keep the Windows XP look;
+// middle. The start button, the tray and the clock keep the classic desktop look;
 // between them sits a centered pill of tiles (the launcher, the pinned apps,
 // a separator, then one tile per open window) that magnifies under a mouse,
 // labels its hovered tile, and opens an XP popup menu on a window tile.
