@@ -59,6 +59,7 @@ const groups = {
     'computers-shell-effects',
     'computers-shell-keys',
     'computers-task-manager',
+    'computers-terminal-tabs',
     'computers-taskbar',
     'computers-window-model',
     'computers-image-range',
