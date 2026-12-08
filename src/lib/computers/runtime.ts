@@ -22,17 +22,16 @@ import { installFirefox, installMinecraft, launchFirefox, launchMinecraft } from
 import { handleSource } from './buffers.ts';
 import {
   COMPUTERS_CPUS,
-  COMPUTERS_DESKTOP_DISK_PATH,
   COMPUTERS_DISK_BYTES,
   COMPUTERS_DISK_VERSION,
   COMPUTERS_DISPLAY_HEIGHT,
   COMPUTERS_DISPLAY_WIDTH,
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_NET_ROUTES,
-  COMPUTERS_RETIRED_DISK_VERSIONS,
   COMPUTERS_WAYLAND_PORT,
   computersDiskName,
 } from './config.ts';
+import { bootDisk } from './desktop-disk.ts';
 import { DiskLock } from './shell/disk-lock.ts';
 import { type ComputersTerminal, openTerminal } from './terminal.ts';
 
@@ -186,23 +185,12 @@ export class ComputersRuntime {
       }
       // The data disk is the desktop one: a new account boots from it, and
       // the disks of versions before it are cleared (nobody keeps them).
-      const diskName = computersDiskName(this.#accountId);
-      let template: Uint8Array | 'bundled' = 'bundled';
-      try {
-        for (const version of COMPUTERS_RETIRED_DISK_VERSIONS) {
-          const old = await mod.dataDiskInfo({ name: diskName, version, backend: 'idb' });
-          if (old.exists) await mod.resetDataDisk({ name: diskName, version, backend: 'idb' });
-        }
-        const disk = await mod.dataDiskInfo({ name: diskName, version: COMPUTERS_DISK_VERSION, backend: 'idb' });
-        if (!disk.exists) {
-          this.setStatus('booting', 'Downloading the desktop apps disk…');
-          const response = await fetch(COMPUTERS_DESKTOP_DISK_PATH);
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          template = new Uint8Array(await response.arrayBuffer());
-        }
-      } catch (error) {
-        this.log(`Desktop apps disk: ${errorMessage(error)}; starting from the bundled disk.`);
-      }
+      const { name: diskName, template } = await bootDisk(
+        mod,
+        this.#accountId,
+        (message) => this.setStatus('booting', message),
+        (line) => this.log(line),
+      );
       this.setStatus('booting', 'Booting Flaxia Computers…');
       // One audio sink per runtime: it survives kernel resets, so a newly
       // booted guest keeps playing through the same AudioContext.
