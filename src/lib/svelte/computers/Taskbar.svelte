@@ -13,7 +13,6 @@
 import { onDestroy, onMount, tick } from 'svelte';
 import Icon from '../../computers/shell/Icon.svelte';
 import { COMPUTERS_ICONS, type ComputersIconName } from '../../computers/shell/icons.ts';
-import { attachMagnify } from '../../computers/shell/magnify.ts';
 import {
   dotFor,
   HIDE_DELAY,
@@ -84,31 +83,6 @@ const tray = $derived(trayState({ booting, bootError, soundState: sound.state, s
 // A window's icon is a free-form name (an app id): draw a known one, else the desktop.
 const iconFor = (name: string): ComputersIconName =>
   name in COMPUTERS_ICONS ? (name as ComputersIconName) : 'desktop';
-
-// ---- magnification (magnify.ts): a fine pointer without reduced motion ----
-let fine = $state(true);
-let reduced = $state(false);
-onMount(() => {
-  const pointer = matchMedia('(hover: hover) and (pointer: fine)');
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const update = () => {
-    fine = pointer.matches;
-    reduced = motion.matches;
-  };
-  update();
-  pointer.addEventListener('change', update);
-  motion.addEventListener('change', update);
-  return () => {
-    pointer.removeEventListener('change', update);
-    motion.removeEventListener('change', update);
-  };
-});
-
-let navEl = $state<HTMLElement | null>(null);
-$effect(() => {
-  if (!navEl) return;
-  return attachMagnify(navEl, { enabled: () => fine && !reduced });
-});
 
 // ---- the tiles' one hover label ----
 let rootEl = $state<HTMLElement | null>(null);
@@ -311,7 +285,7 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
   </button>
 
   <div class="taskbar-dock-slot">
-    <nav class="taskbar-dock" bind:this={navEl} aria-label="Applications">
+    <nav class="taskbar-dock" aria-label="Applications">
       {#each pinned as p (p.id)}
         <button
           type="button"
@@ -335,7 +309,7 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
 
       <span class="taskbar-sep" aria-hidden="true"></span>
 
-      <div class="taskbar-apps" data-magnify-strip data-window-count={items.length}>
+      <div class="taskbar-apps" data-window-count={items.length}>
         {#each items as item (item.id)}
           <button
             type="button"
@@ -520,7 +494,6 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
     font: inherit;
   }
 
-  /* Every tile takes its place in the row (--mx) and grows from its bottom edge (--m). */
   .dock-tile {
     position: relative;
     display: inline-flex;
@@ -538,8 +511,7 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
     font: inherit;
     cursor: pointer;
     transform-origin: bottom center;
-    transform: translateX(var(--mx, 0px)) scale(var(--m, 1));
-    transition: transform 0.14s ease-out, background 0.12s;
+    transition: background 0.12s;
   }
 
   .dock-tile:hover {
@@ -599,7 +571,6 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
     height: 21px;
     margin: 0 2px 3px;
     background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.55), transparent);
-    transform: translateX(var(--mx, 0px));
   }
 
   .taskbar-apps {
