@@ -1306,6 +1306,8 @@
   "computers.power_off": "Power off",
   "computers.reset": "Reset PC",
   "computers.reset_confirm": "Reset this PC? All changes in the guest are deleted and the next boot starts from the Flaxia Computers image.",
+  "computers.desktop_install": "Install desktop apps",
+  "computers.desktop_confirm": "Install the desktop apps (Firefox and OpenCode)? The data disk is replaced: everything in the guest is deleted.",
   "computers.account_pc": "PC for @{username}",
   "computers.portable": "Portable mode",
   "computers.unsupported_title": "This browser cannot run Flaxia Computers",

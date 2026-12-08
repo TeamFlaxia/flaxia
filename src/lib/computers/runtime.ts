@@ -22,6 +22,7 @@ import { installFirefox, installMinecraft, launchFirefox, launchMinecraft } from
 import { handleSource } from './buffers.ts';
 import {
   COMPUTERS_CPUS,
+  COMPUTERS_DESKTOP_DISK_PATH,
   COMPUTERS_DISK_BYTES,
   COMPUTERS_DISK_VERSION,
   COMPUTERS_DISPLAY_HEIGHT,
@@ -334,6 +335,26 @@ export class ComputersRuntime {
       backend: 'idb',
     });
     this.setStatus('stopped', 'Flaxia Computers was reset. Start it again.');
+  }
+
+  /**
+   * Replace the data disk with the desktop one (Firefox, OpenCode and the GL
+   * stack preinstalled): the running PC is shut down first, and the import
+   * needs the disk lock released, which shutdown() does.
+   */
+  async installDesktop(): Promise<void> {
+    await this.shutdown();
+    if (!this.#mod) return;
+    const response = await fetch(COMPUTERS_DESKTOP_DISK_PATH);
+    if (!response.ok) throw new Error(`The desktop disk could not be fetched (HTTP ${response.status}).`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    await this.#mod.importDataDisk(bytes, {
+      name: computersDiskName(this.#accountId),
+      version: COMPUTERS_DISK_VERSION,
+      backend: 'idb',
+      size: COMPUTERS_DISK_BYTES,
+    });
+    this.setStatus('stopped', 'The desktop apps are installed. Start Flaxia Computers again.');
   }
 
   async dispose(): Promise<void> {

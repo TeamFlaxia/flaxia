@@ -219,6 +219,7 @@ const settingsActions: SettingsActions = {
   powerOff: () => void powerOff(),
   retry: () => void retry(),
   reset: () => reset(),
+  installDesktop: () => installDesktop(),
   openTerminal: (command) => void openTerminalWindow(command).catch(showGuestError),
   refreshStorage: () => refreshStorage(),
   setPref: (key, value) => setPref(key, value),
@@ -664,6 +665,14 @@ function reset(): void {
   if (!window.confirm(t('computers.reset_confirm'))) return;
   void run(async () => {
     await runtime?.reset();
+  });
+}
+
+/** Replace the data disk with the desktop one (Firefox, OpenCode): its own confirm is in Settings. */
+function installDesktop(): void {
+  startOpen = false;
+  void run(async () => {
+    await runtime?.installDesktop();
   });
 }
 

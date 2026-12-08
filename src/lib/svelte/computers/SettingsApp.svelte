@@ -91,6 +91,12 @@ function resetPc(): void {
   if (!window.confirm(t('computers.reset_confirm'))) return;
   void actions.reset();
 }
+
+/** Install the desktop disk (Firefox, OpenCode): replaces the data disk, so it confirms first. */
+function installDesktop(): void {
+  if (!window.confirm(t('computers.desktop_confirm'))) return;
+  void actions.installDesktop();
+}
 </script>
 
 <div class="settings-app">
@@ -199,6 +205,7 @@ function resetPc(): void {
           {/if}
           <div class="actions">
             <button type="button" class="xp-button" onclick={() => void actions.refreshStorage()}>Refresh</button>
+            <button type="button" class="xp-button" onclick={installDesktop}>{t('computers.desktop_install')}</button>
             <button type="button" class="xp-button danger" onclick={resetPc}>{t('computers.reset')}</button>
           </div>
         </fieldset>
