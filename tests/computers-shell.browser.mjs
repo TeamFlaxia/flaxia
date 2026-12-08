@@ -133,13 +133,37 @@ test('Flaxia Computers shell screenshots', { skip: !hasImage, timeout: 900_000 }
     await page.locator('.start-menu-item', { hasText: 'Terminal' }).first().click();
     await page.locator('.computers-terminal textarea').waitFor({ timeout: 120_000 });
     await page.waitForTimeout(2500);
+
+    // The taskbar is XP-sized, not XP.css's default 75px buttons: icon-sized
+    // tray buttons and quick-launch tiles, and one wide window button.
+    const sizes = await page.evaluate(() => ({
+      tray: [...document.querySelectorAll('.tray-btn')].map((e) => e.getBoundingClientRect().width),
+      tiles: [...document.querySelectorAll('.taskbar-pin')].map((e) => e.getBoundingClientRect().width),
+      windows: [...document.querySelectorAll('.taskbar-app')].map((e) => e.getBoundingClientRect().width),
+    }));
+    assert.ok(
+      sizes.tray.length > 0 && sizes.tray.every((w) => w > 0 && w <= 30),
+      `tray buttons are icon-sized: ${sizes.tray}`,
+    );
+    assert.ok(
+      sizes.tiles.length > 0 && sizes.tiles.every((w) => w > 0 && w <= 36),
+      `quick-launch tiles are icon-sized: ${sizes.tiles}`,
+    );
+    assert.ok(
+      sizes.windows.length > 0 && sizes.windows.every((w) => w >= 100 && w <= 180),
+      `window buttons are taskbar-sized: ${sizes.windows}`,
+    );
+    // One menu entry point: the Start button (no separate Apps tile).
+    assert.equal(await page.locator('.taskbar-launcher').count(), 0, 'the Start button is the only menu entry');
+
     await page.screenshot({ path: join(outDir, 'computers-shell-desktop.png'), fullPage: true });
 
-    // The launcher (unkernel's app grid in XP clothes).
-    await page.locator('.taskbar-launcher').click();
-    await page.locator('.launcher-overlay').waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: join(outDir, 'computers-shell-launcher.png'), fullPage: true });
+    // All Programs: the whole app catalog from the Start menu.
+    await page.locator('.taskbar-start').click();
+    await page.locator('.start-menu-item', { hasText: 'All Programs' }).click();
+    await page.locator('.xp-programs-list').waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(outDir, 'computers-shell-programs.png'), fullPage: true });
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
 
@@ -147,7 +171,32 @@ test('Flaxia Computers shell screenshots', { skip: !hasImage, timeout: 900_000 }
     await page.locator('.taskbar-pin[title="Settings"]').click();
     await page.locator('[data-page-window="settings"]').waitFor({ timeout: 30_000 });
     await page.waitForTimeout(800);
+    // XP's light palette, never dark text on a dark background.
+    const theme = await page.evaluate(() => {
+      const panel = getComputedStyle(document.querySelector('.settings-panel'));
+      const rail = getComputedStyle(document.querySelector('.settings-rail'));
+      return {
+        scheme: panel.colorScheme,
+        panelBg: panel.backgroundColor,
+        panelColor: panel.color,
+        railBg: rail.backgroundImage,
+      };
+    });
+    assert.match(theme.scheme, /light/, `settings uses the light scheme: ${theme.scheme}`);
+    assert.equal(theme.panelBg, 'rgb(255, 255, 255)', 'the settings panel is XP white');
+    assert.equal(theme.panelColor, 'rgb(0, 0, 0)', 'black text on it');
+    assert.match(theme.railBg, /linear-gradient/, 'the rail is the XP blue task pane');
     await page.screenshot({ path: join(outDir, 'computers-shell-settings.png'), fullPage: true });
+
+    // Task Manager: the XP window, its Applications list and the guest's
+    // process table.
+    await page.locator('.taskbar-start').click();
+    await page.locator('.start-menu-item', { hasText: 'Task Manager' }).click();
+    await page.locator('[data-page-window="taskmanager"]').waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: join(outDir, 'computers-shell-task-manager.png'), fullPage: true });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
 
     // apt end to end: the routed deb.debian.org host, a real install, and the
     // binary on the guest. APT_RESULT appears only once the command has run
@@ -173,11 +222,11 @@ test('Flaxia Computers shell screenshots', { skip: !hasImage, timeout: 900_000 }
       throw new Error(`apt failed in the guest:\n${log.slice(-4000)}`);
     }
 
-    // A ported catalog app, launched from the launcher: htop draws in a
-    // terminal. (Its group is a folder, so the search path is folder → app.)
-    await page.locator('.taskbar-launcher').click();
-    await page.locator('#launcher-folder-linux').click();
-    await page.locator('#launcher-app-htop').click();
+    // A ported catalog app, launched from All Programs: htop draws in a
+    // terminal.
+    await page.locator('.taskbar-start').click();
+    await page.locator('.start-menu-item', { hasText: 'All Programs' }).click();
+    await page.locator('.xp-programs-list .start-menu-item', { hasText: 'htop' }).first().click();
     await page.waitForFunction(
       () => /Tasks:/.test(document.querySelector('.computers-terminal .term-grid')?.textContent ?? ''),
       null,
@@ -188,9 +237,9 @@ test('Flaxia Computers shell screenshots', { skip: !hasImage, timeout: 900_000 }
     // A Wayland app: foot installs (a small apt package) and opens a real
     // guest window, which the taskbar lists. Then its tile menu closes it.
     const beforeFoot = Number(await page.locator('.taskbar-apps').getAttribute('data-window-count'));
-    await page.locator('.taskbar-launcher').click();
-    await page.locator('#launcher-folder-gl').click();
-    await page.locator('#launcher-app-foot').click();
+    await page.locator('.taskbar-start').click();
+    await page.locator('.start-menu-item', { hasText: 'All Programs' }).click();
+    await page.locator('.xp-programs-list .start-menu-item', { hasText: 'foot' }).first().click();
     await page.waitForFunction(
       (n) => Number(document.querySelector('.taskbar-apps')?.getAttribute('data-window-count')) > n,
       beforeFoot,

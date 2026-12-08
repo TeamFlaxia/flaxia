@@ -43,7 +43,6 @@ interface TaskbarProps {
   /** One is. */
   maximized: boolean;
   onstart: () => void;
-  onlauncher: () => void;
   onlaunch: (id: string) => void;
   onactivate: (item: TaskbarEntry) => void;
   onminimize: (item: TaskbarEntry) => void;
@@ -69,7 +68,6 @@ let {
   autoHide,
   maximized,
   onstart,
-  onlauncher,
   onlaunch,
   onactivate,
   onminimize,
@@ -314,20 +312,6 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
 
   <div class="taskbar-dock-slot">
     <nav class="taskbar-dock" bind:this={navEl} aria-label="Applications">
-      <button
-        type="button"
-        class="dock-tile taskbar-launcher"
-        aria-label="Apps"
-        title="Apps"
-        onclick={onlauncher}
-        onpointerenter={(e) => showLabel(e, 'Apps')}
-        onpointermove={(e) => showLabel(e, 'Apps')}
-        onpointerleave={hideLabel}
-        onpointerdown={hideLabel}
-      >
-        <Icon name="grid" size={15} />
-      </button>
-
       {#each pinned as p (p.id)}
         <button
           type="button"
@@ -355,7 +339,7 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
         {#each items as item (item.id)}
           <button
             type="button"
-            class="dock-tile taskbar-app"
+            class="taskbar-app"
             class:active={item.active}
             class:minimized={item.minimized}
             data-task-id={item.id}
@@ -422,6 +406,7 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
     <div
       class="taskbar-menu"
       role="menu"
+      tabindex="-1"
       aria-label={menu.item.title}
       bind:this={menuEl}
       style:left="{menu.left}px"
@@ -482,6 +467,7 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
     align-items: center;
     gap: 5px;
     flex: none;
+    min-width: 0;
     height: 28px;
     padding: 0 12px 0 7px;
     border: 1px solid #1c4a9c;
@@ -517,33 +503,21 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
   .taskbar-dock-slot {
     display: flex;
     flex: 1 1 auto;
-    justify-content: center;
+    align-items: center;
+    justify-content: flex-start;
     min-width: 0;
+    overflow: hidden;
   }
 
   .taskbar-dock {
     position: relative;
     display: flex;
-    align-items: flex-end;
-    gap: 3px;
-    height: 30px;
-    max-width: 100%;
-    padding: 2px 7px;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    height: 100%;
+    padding: 0 4px;
     font: inherit;
-  }
-
-  /* The glass, widened by the magnification's growth each side (--grow-l/--grow-r). */
-  .taskbar-dock::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(-1 * var(--grow-l, 0px));
-    right: calc(-1 * var(--grow-r, 0px));
-    border-radius: 9px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08));
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
-    pointer-events: none;
   }
 
   /* Every tile takes its place in the row (--mx) and grows from its bottom edge (--m). */
@@ -553,11 +527,12 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
     align-items: center;
     justify-content: center;
     flex: none;
-    width: 28px;
-    height: 27px;
+    min-width: 0;
+    width: 26px;
+    height: 26px;
     padding: 0;
     border: 1px solid rgba(23, 59, 122, 0.8);
-    border-radius: 5px;
+    border-radius: 3px;
     background: linear-gradient(180deg, #4c92f0 0%, #2f6fd6 55%, #2457b5 100%);
     color: #fff;
     font: inherit;
@@ -578,7 +553,40 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
   }
 
   .taskbar-app {
-    width: 30px;
+    position: relative;
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    min-width: 110px;
+    max-width: 170px;
+    height: 24px;
+    padding: 0 7px;
+    overflow: hidden;
+    border: 1px solid #173b7a;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #4c92f0 0%, #2f6fd6 55%, #2457b5 100%);
+    color: #fff;
+    font: inherit;
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .taskbar-app:hover {
+    background: linear-gradient(180deg, #63a6ff 0%, #3a7de6 55%, #2b63c8 100%);
+  }
+
+  .taskbar-app.active {
+    border-style: inset;
+    background: linear-gradient(180deg, #1d4fa8 0%, #245fbe 55%, #173e8a 100%);
+  }
+
+  .taskbar-app-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .taskbar-app.minimized {
@@ -596,9 +604,12 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
 
   .taskbar-apps {
     display: flex;
-    align-items: flex-end;
+    flex: 1 1 auto;
+    align-items: center;
     gap: 3px;
     min-width: 0;
+    height: 100%;
+    overflow: hidden;
   }
 
   .taskbar-dot {
@@ -655,10 +666,10 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
   .taskbar-tray {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 3px;
     flex: none;
     height: 28px;
-    padding: 0 8px;
+    padding: 0 6px;
     border-left: 1px solid rgba(255, 255, 255, 0.35);
     background: linear-gradient(180deg, #25a3e8 0%, #1595dc 100%);
   }
@@ -674,11 +685,15 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 2px;
+    min-width: 0;
+    width: 22px;
+    height: 22px;
+    padding: 0;
     border: 0;
     border-radius: 2px;
     background: transparent;
     color: #fff;
+    font: inherit;
     cursor: pointer;
   }
 
@@ -750,18 +765,7 @@ const hidden = $derived(autoHide && maximized && !shown && !menu && !ring);
     outline-offset: -3px;
   }
 
-  /* Off-screen to a reader, on screen to the browser test that reads a tile's text. */
-  .taskbar-app-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
-  }
+
 
   @media (prefers-reduced-motion: reduce) {
     .computers-taskbar,

@@ -22,13 +22,20 @@ The page's own desktop shell is a port of unkernel.dev's PC interface into
 Svelte, keeping the Windows XP skin:
 
 - **Taskbar / dock** (`src/lib/svelte/computers/Taskbar.svelte`): the XP start
-  button and tray, with unkernel's Dock in the middle: a magnifying strip of
-  launcher, pinned and open-window tiles with running dots, one hover label,
-  a tile menu, and auto-hide with the same reveal delays (120 ms mouse reveal,
-  350 ms hide, 2500 ms after touch).
-- **Launcher** (`Launcher.svelte`, `src/lib/computers/shell/launcher-model.ts`):
-  unkernel's app grid, folders and search over the same app catalog.
-- **App catalog** (`src/lib/computers/apps/`): unkernel's 81 launcher apps in
+  button (the one menu entry) and tray, with unkernel's Dock behaviour: a
+  magnifying strip of pinned and open-window tiles with running dots, one
+  hover label, a tile menu, and auto-hide with the same reveal delays (120 ms
+  mouse reveal, 350 ms hide, 2500 ms after touch). Apps open from the Start
+  menu (All Programs lists every app), or Ctrl-A o.
+- **Boot screen** (`BootScreen.svelte`): the power-on show, a BIOS text screen
+  then the XP splash with the kernel's progress; Esc skips it.
+- **Task Manager** (`TaskManager.svelte`, Ctrl+Shift+Esc or the Start menu):
+  XP's Applications / Processes / Performance tabs, listing the page's
+  windows, the guest's Wayland windows, and the guest's `ps` processes (End
+  Process sends them a signal).
+- **All Programs** (`StartMenu.svelte`): the whole app catalog from the Start
+  menu, grouped in unkernel's folders, with a search field and a Back button.
+- **App catalog** (`src/lib/computers/apps/`): unkernel's 81 apps in
   their 11 groups, ported as data (MIT). Terminal apps run in the guest
   through `src/lib/computers/shell/app-runtime.ts` (apt packages, guest files,
   downloads and the app's commands in a terminal); page apps open the shell's
@@ -60,7 +67,7 @@ Svelte, keeping the Windows XP skin:
 | X11 / Xfce | X11 only for Minecraft's Display window (guest Xorg modesetting/glamor); no Xfce |
 | UI | Svelte 5 + scoped XP.css (no React); the desktop shell is unkernel's PC UI ported |
 | Terminal | wterm (`@wterm/dom`) on the guest's pty (kwtty) |
-| Apps | unkernel's launcher catalog (81 apps, 11 groups) running in the guest; Firefox, Minecraft Java 1.16.5 (X11 Display) and the terminal among them |
+| Apps | unkernel's app catalog (81 apps, 11 groups) running in the guest; Firefox, Minecraft Java 1.16.5 (X11 Display) and the terminal among them |
 | Sound | guest ALSA through `createAudioOut` (user-gesture enable) |
 | Data disk | 4 GiB per account, IndexedDB (`kwdata`) |
 | Network | guest TCP through a Wisp proxy (v1: `wss://wisp.unkernel.dev:6680/`), with Debian's apt hosts answered by `fetch()` from unkernel's CORS mirror |
@@ -78,7 +85,7 @@ Inside the page's desktop, the terminal runs `uname -a` and
 Minecraft Java Edition 1.16.5 reaches its title screen in the Display window.
 Minecraft is the newest release that runs on the guest's OpenGL 2.1 (1.17+
 need a 3.2 core profile); guest GL is accelerated through virgl on the page's
-WebGL2. The launcher lists the same apps as unkernel.dev, and a terminal app
+WebGL2. All Programs lists the same apps as unkernel.dev, and a terminal app
 installs what it names with apt on first launch.
 
 ## Runtime
@@ -100,7 +107,7 @@ disk spec; an existing disk grows, never shrinks).
 
 ## Apps
 
-The launcher is unkernel's app catalog (ported, MIT): 81 apps in 11 groups
+The app catalog is unkernel's (ported, MIT): 81 apps in 11 groups
 (system, agents, tools, runtimes, servers, linux, browsers, desktop, games,
 media, gl). Each app's metadata, icon, package list, files and commands are
 the same as on unkernel.dev; `app-runtime.ts` runs them in this guest:
@@ -117,7 +124,7 @@ the same as on unkernel.dev; `app-runtime.ts` runs them in this guest:
 - **Settings** is the page's own, on unkernel's sections.
 
 An app that needs a device this page does not offer (serial, Bluetooth, the
-camera) shows why in the launcher instead of starting.
+camera) shows why in All Programs instead of starting.
 
 ## Image
 
@@ -182,7 +189,7 @@ The v3 shell (unkernel's PC UI ported into the XP look; made by
 
 ![Windows XP-style desktop with the dock-like taskbar and a terminal window](screenshots/computers-shell-desktop.png)
 
-![The launcher: unkernel's app catalog in folders, with search](screenshots/computers-shell-launcher.png)
+![All Programs: unkernel's app catalog in folders, with search](screenshots/computers-shell-programs.png)
 
 ![Settings: unkernel's sections in an XP two-pane window](screenshots/computers-shell-settings.png)
 

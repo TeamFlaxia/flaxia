@@ -8,7 +8,7 @@
 import type { Rect, Size, Zone } from './snap.ts';
 import { type Arrow, nextTile, tileRect } from './snap.ts';
 
-export type PageWindowId = 'terminal' | 'display' | 'logs' | 'settings' | 'about';
+export type PageWindowId = 'terminal' | 'display' | 'logs' | 'settings' | 'about' | 'taskmanager';
 
 export interface PageWindowState {
   id: PageWindowId;
@@ -44,6 +44,7 @@ export function defaultPageWindows(): Record<PageWindowId, PageWindowState> {
     { id: 'logs', title: 'Logs', icon: 'log', rect: { x: 420, y: 60, w: 420, h: 280 } },
     { id: 'settings', title: 'Settings', icon: 'sys', rect: { x: 140, y: 60, w: 760, h: 560 } },
     { id: 'about', title: 'About', icon: 'about', rect: { x: 200, y: 120, w: 480, h: 360 } },
+    { id: 'taskmanager', title: 'Windows Task Manager', icon: 'activity', rect: { x: 180, y: 100, w: 560, h: 430 } },
   ];
   let z = 10;
   return Object.fromEntries(

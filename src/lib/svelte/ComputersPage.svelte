@@ -29,12 +29,7 @@ import {
 } from '../../lib/computers/config.ts';
 import { startDisplaySurface } from '../../lib/computers/display.ts';
 import { ComputersRuntime, type ComputersStatus } from '../../lib/computers/runtime.ts';
-import {
-  aptState,
-  type LaunchCapabilities,
-  launchApp,
-  unavailableReason,
-} from '../../lib/computers/shell/app-runtime.ts';
+import { aptState, type LaunchCapabilities, launchApp } from '../../lib/computers/shell/app-runtime.ts';
 import { wallpaperCss } from '../../lib/computers/shell/desktop.ts';
 import { playEffect, type Rect } from '../../lib/computers/shell/effects.ts';
 import { fmtBytes, fmtUptime } from '../../lib/computers/shell/format.ts';
@@ -43,7 +38,7 @@ import Icon from '../../lib/computers/shell/Icon.svelte';
 import type { ComputersIconName } from '../../lib/computers/shell/icons.ts';
 import { installShortcuts } from '../../lib/computers/shell/keys.ts';
 import { type PageWindowId, PageWindows } from '../../lib/computers/shell/page-windows.svelte.ts';
-import { isPinned, onPinsChange, pinApp, pins as pinList, unpinApp } from '../../lib/computers/shell/pins.ts';
+import { onPinsChange, pins as pinList } from '../../lib/computers/shell/pins.ts';
 import { loadPrefs, PREFS_KEY, type ShellPrefs, savePrefs } from '../../lib/computers/shell/prefs.ts';
 import type { SettingsActions, SettingsFacts, SettingsSectionId } from '../../lib/computers/shell/settings-model.ts';
 import { shellActions } from '../../lib/computers/shell/shell-actions.ts';
@@ -51,11 +46,12 @@ import type { Size } from '../../lib/computers/shell/snap.ts';
 import { type TaskbarEntry, taskbarEntries } from '../../lib/computers/shell/window-model.ts';
 import { snapshotWindows } from '../../lib/computers/taskbar.ts';
 import AppGlyph from '../../lib/svelte/computers/AppGlyph.svelte';
+import BootScreen from '../../lib/svelte/computers/BootScreen.svelte';
 import DesktopMenu from '../../lib/svelte/computers/DesktopMenu.svelte';
-import Launcher from '../../lib/svelte/computers/Launcher.svelte';
 import SettingsApp from '../../lib/svelte/computers/SettingsApp.svelte';
 import StartMenu from '../../lib/svelte/computers/StartMenu.svelte';
 import Taskbar from '../../lib/svelte/computers/Taskbar.svelte';
+import TaskManager from '../../lib/svelte/computers/TaskManager.svelte';
 import WindowFrame from '../../lib/svelte/computers/WindowFrame.svelte';
 
 interface ComputersUser {
@@ -94,7 +90,8 @@ let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 // ---- the shell ---------------------------------------------------------
 const windows = new PageWindows();
 let prefs = $state<ShellPrefs>(loadPrefs());
-let launcherOpen = $state(false);
+/** The Start menu's page: the main menu or the All Programs app list. */
+let startView = $state<'main' | 'programs'>('main');
 let startOpen = $state(false);
 let desktopMenu = $state<{ x: number; y: number } | null>(null);
 let settingsSection = $state<SettingsSectionId>('machine');
@@ -164,6 +161,36 @@ const taskItems = $derived(
     })),
   ),
 );
+// Task Manager's inputs (its pure helpers are shell/task-manager.ts).
+const taskGuest = $derived(
+  status.phase === 'running' && runtime?.kernel
+    ? {
+        run: async (command: string, args?: string[]) => {
+          const vm = runtime?.kernel;
+          if (!vm) return { stdout: '', stderr: 'The PC is not running.', exitCode: 1 };
+          return vm.exec(command, args, { user: 'user', timeout: 30_000 });
+        },
+      }
+    : null,
+);
+const taskApps = $derived(
+  taskItems.map((item) => ({
+    id: item.id,
+    title: item.title,
+    icon: item.icon,
+    active: item.active,
+    minimized: item.minimized,
+    kind: item.kind,
+  })),
+);
+const taskMachine = $derived({
+  cpus: COMPUTERS_CPUS,
+  memoryMiB: COMPUTERS_MEMORY_MIB,
+  diskName: computersDiskName(currentUser.id),
+  diskBytes: COMPUTERS_DISK_BYTES,
+  storage,
+  uptimeMs,
+});
 const settingsFacts = $derived<SettingsFacts>({
   phase: status.phase,
   message: status.message,
@@ -230,6 +257,17 @@ onMount(() => {
   // The same Alt+F9/F10 bindings wland gives the guest's windows, for the
   // page's own (Alt+F11 fullscreen is the browser's).
   const onAltKeys = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && startOpen) {
+      e.preventDefault();
+      startOpen = false;
+      return;
+    }
+    // XP's Task Manager chord works everywhere.
+    if (e.ctrlKey && e.shiftKey && e.key === 'Escape') {
+      e.preventDefault();
+      openTaskManager();
+      return;
+    }
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     const id = windows.focusedId;
     if (!id) return;
@@ -328,6 +366,22 @@ function openDisplay(): void {
   windows.open('display', area());
 }
 
+function openTaskManager(): void {
+  windows.open('taskmanager', area());
+}
+
+/** End a Task Manager row: close a page window or ask a guest window to close. */
+function endTask(id: string): void {
+  if (id.startsWith('page:')) windows.close(id.slice(5) as PageWindowId);
+  else guestWindows.find((w) => w.key === id.slice(6))?.close();
+}
+
+/** Switch to a Task Manager row: restore/raise it. */
+function switchToTask(id: string): void {
+  if (id.startsWith('page:')) windows.restore(id.slice(5) as PageWindowId);
+  else guestWindows.find((w) => w.key === id.slice(6))?.raise();
+}
+
 function openSettings(section?: SettingsSectionId): void {
   if (section) settingsSection = section;
   windows.open('settings', area());
@@ -412,7 +466,6 @@ function syncGuestVisibility(): void {
 
 // ---- launching apps ----------------------------------------------------
 async function launch(app: App): Promise<void> {
-  launcherOpen = false;
   startOpen = false;
   if (app.kind === 'page') {
     app.open();
@@ -463,11 +516,6 @@ function launchById(id: string): void {
   const app = appById(id);
   if (app) void launch(app);
   else void openTerminalWindow(id);
-}
-
-function togglePin(id: string): void {
-  if (isPinned(id)) unpinApp(id);
-  else pinApp(id);
 }
 
 function setPref<K extends keyof ShellPrefs>(key: K, value: ShellPrefs[K]): void {
@@ -537,7 +585,14 @@ const shortcuts = shellActions({
     if (top) top.raise();
     else setNotice('No Wayland app is running yet.');
   },
-  toggleLauncher: () => (launcherOpen = !launcherOpen),
+  // Ctrl-A o: the All Programs list (the Start menu's second page).
+  toggleLauncher: () => {
+    if (startOpen && startView === 'programs') startOpen = false;
+    else {
+      startOpen = true;
+      startView = 'programs';
+    }
+  },
   togglePreview: () => void launchById('firefox'),
   copyDiagnostics: () => void copyDiagnostics(),
   reboot: () => void reboot(),
@@ -678,6 +733,10 @@ let selectedIcon = $state<string | null>(null);
   class:xp-no-motion={!prefs.animations}
   style:--xp-font-size="{prefs.fontSize}px"
 >
+  <!-- The power-on show: BIOS, then the XP splash, while the guest boots. -->
+  {#if status.phase !== 'running' && status.phase !== 'stopped' && status.phase !== 'error' && status.phase !== 'unsupported' && status.phase !== 'idle'}
+    <BootScreen {status} />
+  {/if}
     <div class="computers-stage" bind:this={stage} oncontextmenu={onDesktopContext} role="application" aria-label="Flaxia Computers desktop">
       <!-- wland's windows live here; the wallpaper and the dimmer are ours -->
       <div class="xp-wallpaper" class:xp-wallpaper-blur={prefs.blur} style:background={wallpaperCss(prefs.wallpaper)} aria-hidden="true"></div>
@@ -809,6 +868,16 @@ let selectedIcon = $state<string | null>(null);
                 </p>
                 <p><a href="https://unkernel.dev" target="_blank" rel="noreferrer">unkernel.dev</a> · <a href="https://flaxia.app" target="_blank" rel="noreferrer">flaxia.app</a></p>
               </div>
+            {:else if w.id === 'taskmanager'}
+              <TaskManager
+                guest={taskGuest}
+                apps={taskApps}
+                machine={taskMachine}
+                onendtask={endTask}
+                onswitchto={switchToTask}
+                onkill={(pid) => void runtime?.kernel?.exec('kill', ['-TERM', String(pid)], { user: 'user', timeout: 10_000 })}
+                onclose={() => windows.close('taskmanager')}
+              />
             {/if}
           {/snippet}
           {#snippet footer()}
@@ -822,24 +891,12 @@ let selectedIcon = $state<string | null>(null);
               <p>{status.phase === 'running' ? 'Connected' : status.phase}</p>
             {:else if w.id === 'about'}
               <p>Flaxia Computers · v1</p>
+            {:else if w.id === 'taskmanager'}
+              <p>Windows Task Manager</p>
             {/if}
           {/snippet}
         </WindowFrame>
       {/each}
-
-      {#if launcherOpen}
-        <Launcher
-          open={launcherOpen}
-          groups={GROUPS}
-          pinned={prefs.pins}
-          running={appRunning}
-          unavailable={(app) => unavailableReason(app, capabilities)}
-          onlaunch={(app) => void launch(app)}
-          onpin={togglePin}
-          onunpin={togglePin}
-          onclose={() => (launcherOpen = false)}
-        />
-      {/if}
 
       {#if desktopMenu}
         <DesktopMenu
@@ -860,18 +917,21 @@ let selectedIcon = $state<string | null>(null);
 
     <StartMenu
       open={startOpen}
+      view={startView}
       username={currentUser.username}
       pinned={pinnedApps}
+      groups={GROUPS}
       running={appRunning}
       started={started}
       onlaunch={(app) => void launch(app)}
-      onallapps={() => {
-        startOpen = false;
-        launcherOpen = true;
-      }}
+      onview={(view) => (startView = view)}
       onsettings={() => {
         startOpen = false;
         openSettings();
+      }}
+      ontaskmanager={() => {
+        startOpen = false;
+        openTaskManager();
       }}
       onpoweroff={() => void powerOff()}
       onreset={reset}
@@ -894,11 +954,7 @@ let selectedIcon = $state<string | null>(null);
       {maximized}
       onstart={() => {
         startOpen = !startOpen;
-        if (startOpen) launcherOpen = false;
-      }}
-      onlauncher={() => {
-        launcherOpen = !launcherOpen;
-        if (launcherOpen) startOpen = false;
+        if (startOpen) startView = 'main';
       }}
       onlaunch={launchById}
       onactivate={activateItem}
@@ -915,7 +971,7 @@ let selectedIcon = $state<string | null>(null);
       }}
     />
 
-    {#if !started && status.phase !== 'idle'}
+    {#if status.phase === 'error' || status.phase === 'unsupported' || status.phase === 'stopped'}
       <div class="xp-boot-toast xp-boot window" role="status">
         <div class="title-bar">
           <div class="title-bar-text">{t('computers.title')}</div>
@@ -955,6 +1011,7 @@ let selectedIcon = $state<string | null>(null);
     min-width: 0;
     overflow: hidden;
     color: #000;
+    color-scheme: light;
     font-family: "Pixelated MS Sans Serif", Tahoma, sans-serif;
     font-size: var(--xp-font-size, 13px);
   }
