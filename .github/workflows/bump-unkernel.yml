@@ -1,0 +1,73 @@
+name: Bump unkernel
+
+on:
+  schedule:
+    - cron: "0 20 * * 0" # Monday 05:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bump-unkernel
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Find the newest unkernel release
+        id: find
+        run: |
+          set -euo pipefail
+          current=$(node -p "require('./package.json').dependencies.unkernel.split('#').pop()")
+          # The unkernel repository is public: read it without a token. The
+          # compare keeps the pin from going backwards if the release listed
+          # as latest is older than what package.json pins.
+          latest=$(curl -fsSL https://api.github.com/repos/TeamFlaxia/unkernel/releases/latest | jq -r .tag_name)
+          status=$(curl -fsSL "https://api.github.com/repos/TeamFlaxia/unkernel/compare/$current...$latest" | jq -r .status)
+          echo "current=$current latest=$latest compare=$status"
+          if [ "$latest" = "$current" ] || [ "$status" != ahead ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "tag=$latest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump the pin
+        if: steps.find.outputs.skip == 'false'
+        env:
+          TAG: ${{ steps.find.outputs.tag }}
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund "github:TeamFlaxia/unkernel#$TAG"
+
+      - name: Open the pull request
+        if: steps.find.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.find.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="bump-unkernel-$TAG"
+          git switch -C "$branch"
+          git add package.json package-lock.json
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "chore(deps): bump unkernel to $TAG"
+          git push --force origin "$branch"
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
+            gh pr create --base main --head "$branch" \
+              --title "chore(deps): bump unkernel to $TAG" \
+              --body "Updates the pinned \`unkernel\` git dependency to \`$TAG\`, the newest release of TeamFlaxia/unkernel."
+          fi
