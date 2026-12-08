@@ -89,6 +89,8 @@ const groups = {
     // SSR boot data (hydration gate removal).
     'ssr-boot-client',
     'ssr-boot-injection',
+    // Session cookie security invariants (pure unit test, no dev server).
+    'session-cookie',
     // D1 migration replay safety (no dev server required).
     'migration-idempotency',
     // Arcade/WVFS sandboxed null-origin: CORP/CORS/nosniff + postMessage + CSP.
