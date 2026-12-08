@@ -31,6 +31,7 @@ import {
   COMPUTERS_WAYLAND_PORT,
   computersDiskName,
 } from './config.ts';
+import { bootDisk } from './desktop-disk.ts';
 import { DiskLock } from './shell/disk-lock.ts';
 import { type ComputersTerminal, openTerminal } from './terminal.ts';
 
@@ -182,6 +183,14 @@ export class ComputersRuntime {
         this.releaseDiskLock();
         return;
       }
+      // The data disk is the desktop one: a new account boots from it, and
+      // the disks of versions before it are cleared (nobody keeps them).
+      const { name: diskName, template } = await bootDisk(
+        mod,
+        this.#accountId,
+        (message) => this.setStatus('booting', message),
+        (line) => this.log(line),
+      );
       this.setStatus('booting', 'Booting Flaxia Computers…');
       // One audio sink per runtime: it survives kernel resets, so a newly
       // booted guest keeps playing through the same AudioContext.
@@ -216,8 +225,8 @@ export class ComputersRuntime {
         disks: [
           {
             kind: 'data',
-            template: 'bundled',
-            name: computersDiskName(this.#accountId),
+            template,
+            name: diskName,
             version: COMPUTERS_DISK_VERSION,
             backend: 'idb',
             size: COMPUTERS_DISK_BYTES,

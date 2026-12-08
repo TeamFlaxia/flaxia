@@ -9,6 +9,7 @@ import {
   COMPUTERS_IMAGE_PATH,
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_NET_ROUTES,
+  COMPUTERS_RETIRED_DISK_VERSIONS,
   COMPUTERS_WAYLAND_PORT,
   COMPUTERS_WISP_SERVERS,
   computersAccountKey,
@@ -28,7 +29,8 @@ describe('Flaxia Computers config', () => {
     assert.match(computersDiskName('user-123'), /^flaxia-computers-user-123-[0-9a-f]{16}$/);
     assert.equal(computersDiskName('user-123'), computersDiskName('user-123'));
     assert.notEqual(computersDiskName('user-123'), computersDiskName('user-456'));
-    assert.equal(COMPUTERS_DISK_VERSION, 'v1');
+    assert.equal(COMPUTERS_DISK_VERSION, 'v2');
+    assert.ok(COMPUTERS_RETIRED_DISK_VERSIONS.includes('v1'));
   });
 
   it('makes safe, collision-free IndexedDB/OPFS names', () => {
