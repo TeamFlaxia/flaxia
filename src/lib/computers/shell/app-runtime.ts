@@ -41,6 +41,8 @@ export interface LaunchContext {
   capabilities: LaunchCapabilities;
   /** Open (or reuse) a terminal running `command`. */
   openTerminal(command: string): Promise<void>;
+  /** Run `command` in the background, without a terminal (a GUI app); its output goes to log. */
+  runDetached?(command: string): Promise<void>;
   log(line: string): void;
   status(update: LaunchStatus): void;
   /** The app's run was cancelled (the page went, the PC stopped). */
@@ -285,6 +287,8 @@ async function launchTerminalApp(app: TerminalApp, ctx: LaunchContext): Promise<
   // Wayland apps run under the guest's `wland` wrapper, which starts the relay
   // and gives the whole script the Wayland session (as unkernel's launcher does).
   const command = app.needs?.wayland ? `wland sh ${shQuote(scriptPath)}` : `sh ${shQuote(scriptPath)}`;
-  await ctx.openTerminal(command);
+  // A GUI app (terminal: none) shows its own window: no terminal, its output goes to the log.
+  if (app.terminal === 'none' && ctx.runDetached) await ctx.runDetached(command);
+  else await ctx.openTerminal(command);
   return 'terminal';
 }

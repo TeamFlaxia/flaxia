@@ -140,7 +140,7 @@ export interface TerminalApp extends AppBase {
    * for an app whose terminal is the app itself (a REPL, an agent, a
    * full-screen program).
    */
-  terminal?: 'tab' | 'window';
+  terminal?: 'tab' | 'window' | 'none';
   /** The working directory in the guest. Default ~/.apps/<id>. */
   dir?: string;
   /**
