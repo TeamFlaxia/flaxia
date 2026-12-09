@@ -52,6 +52,15 @@ interface VariantSummary {
   reloads: number;
 }
 
+interface CreatorGame {
+  postId: string;
+  title: string;
+  gamePlayMs: number;
+  gamePlays: number;
+  /** Daily dwell time, aligned with the response's `series` dates. */
+  series: number[];
+}
+
 function emptyBucket(date: string): DayBucket {
   return {
     date,
@@ -129,7 +138,7 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
   startDate.setUTCDate(startDate.getUTCDate() - days + 1);
   const since = startDate.toISOString();
 
-  const [engagementRows, gameRows, variantRows] = await Promise.all([
+  const [engagementRows, gameRows, variantRows, gameRankRows] = await Promise.all([
     c.env.DB.prepare(
       `SELECT substr(created_at, 1, 10) AS day,
               SUM(CASE WHEN kind = 'impression' THEN 1 ELSE 0 END) AS impressions,
@@ -187,6 +196,27 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
         revisits: number | string | null;
         likes: number | string | null;
         reloads: number | string | null;
+      }>(),
+    // Per-game split of the same creator-scoped plays for the colour-coded chart.
+    c.env.DB.prepare(
+      `SELECT p.id AS post_id,
+              COALESCE(NULLIF(p.game_description, ''), NULLIF(TRIM(p.text), ''), '') AS title,
+              substr(g.created_at, 1, 10) AS day,
+              SUM(g.dwell_ms) AS game_play_ms,
+              COUNT(*) AS plays
+       FROM user_game_plays g
+         INNER JOIN posts p ON p.id = g.post_id
+       WHERE p.user_id = ? AND g.user_id != p.user_id AND g.created_at >= ?
+       GROUP BY p.id, day
+       ORDER BY p.id ASC`,
+    )
+      .bind(user.id, since)
+      .all<{
+        post_id: string;
+        title: string | null;
+        day: string;
+        game_play_ms: number | string | null;
+        plays: number | string | null;
       }>(),
   ]);
 
@@ -249,7 +279,37 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
     reloads: Number(row.reloads) || 0,
   }));
 
-  return c.json({ range: `${days}d`, days, summary, series, variants });
+  const dayKeys = series.map((bucket) => bucket.date);
+  const gameBuckets = new Map<
+    string,
+    { title: string; perDay: Map<string, number>; gamePlayMs: number; gamePlays: number }
+  >();
+  for (const row of gameRankRows.results ?? []) {
+    const entry = gameBuckets.get(row.post_id) ?? {
+      title: '',
+      perDay: new Map<string, number>(),
+      gamePlayMs: 0,
+      gamePlays: 0,
+    };
+    const playMs = Number(row.game_play_ms) || 0;
+    entry.perDay.set(row.day, (entry.perDay.get(row.day) ?? 0) + playMs);
+    entry.gamePlayMs += playMs;
+    entry.gamePlays += Number(row.plays) || 0;
+    if (row.title) entry.title = row.title.trim().slice(0, 80);
+    gameBuckets.set(row.post_id, entry);
+  }
+  const games: CreatorGame[] = Array.from(gameBuckets.entries())
+    .map(([postId, entry]) => ({
+      postId,
+      title: entry.title,
+      gamePlayMs: entry.gamePlayMs,
+      gamePlays: entry.gamePlays,
+      series: dayKeys.map((day) => entry.perDay.get(day) ?? 0),
+    }))
+    .sort((a, b) => b.gamePlayMs - a.gamePlayMs || b.gamePlays - a.gamePlays || a.postId.localeCompare(b.postId))
+    .slice(0, 8);
+
+  return c.json({ range: `${days}d`, days, summary, series, variants, games });
 });
 
 export default engagement;

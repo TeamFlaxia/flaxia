@@ -30,12 +30,21 @@ interface VariantSummary {
   reloads: number;
 }
 
+interface CreatorGame {
+  postId: string;
+  title: string;
+  gamePlayMs: number;
+  gamePlays: number;
+  series: number[];
+}
+
 interface Analytics {
   range: Range;
   days: number;
   summary: Omit<Bucket, 'date'>;
   series: Bucket[];
   variants?: VariantSummary[];
+  games?: CreatorGame[];
 }
 
 interface Metric {
@@ -43,6 +52,15 @@ interface Metric {
   labelKey: string;
   duration: boolean;
 }
+
+interface ChartSeries {
+  key: string;
+  label: string;
+  color: string;
+  values: number[];
+}
+
+const SERIES_COLORS = ['#22c55e', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444', '#84cc16'];
 
 const ranges: Array<{ key: Range; labelKey: string }> = [
   { key: '7d', labelKey: 'analytics.range_7d' },
@@ -70,39 +88,63 @@ let range = $state<Range>('7d');
 let activeMetric = $state<MetricKey>('gamePlayMs');
 let activeIndex = $state<number | null>(null);
 let chartWidth = $state(0);
+let hiddenGames = $state<string[]>([]);
 
 let activeMetricDef = $derived(metrics.find((metric) => metric.key === activeMetric) ?? metrics[0]);
 let series = $derived(data?.series ?? []);
 let chartHeight = $derived(chartWidth > 0 && chartWidth < 480 ? CHART_HEIGHT_NARROW : CHART_HEIGHT_WIDE);
 let plotWidth = $derived(Math.max(0, chartWidth - PLOT.left - PLOT.right));
 let plotHeight = $derived(Math.max(0, chartHeight - PLOT.top - PLOT.bottom));
-let chartValues = $derived(series.map((bucket) => toChartValue(activeMetric, bucket[activeMetric])));
-let scale = $derived(niceScale(Math.max(0, ...chartValues)));
+let gameSplits = $derived(data?.games ?? []);
+let showGameSplit = $derived(activeMetric === 'gamePlayMs' && gameSplits.length > 1);
+let chartSeries = $derived.by((): ChartSeries[] => {
+  if (showGameSplit) {
+    return gameSplits
+      .filter((game) => !hiddenGames.includes(game.postId))
+      .map((game) => ({
+        key: game.postId,
+        label: game.title || t('analytics.untitled_game'),
+        color: colorForGame(game.postId),
+        values: game.series,
+      }));
+  }
+  return [
+    {
+      key: activeMetric,
+      label: t(activeMetricDef.labelKey),
+      color: 'var(--primary)',
+      values: series.map((bucket) => bucket[activeMetric]),
+    },
+  ];
+});
+let scaledSeries = $derived(chartSeries.map((entry) => entry.values.map((value) => toChartValue(activeMetric, value))));
+let scale = $derived(niceScale(Math.max(0, ...scaledSeries.flat())));
 let yTicks = $derived(scaleTicks(scale));
-let points = $derived(chartValues.map((value, index) => ({ x: xAt(index), y: yAt(value) })));
-let line = $derived(linePath(points));
-let area = $derived(areaPath(points, PLOT.top + plotHeight));
+let pointsBySeries = $derived(
+  scaledSeries.map((values) => values.map((value, index) => ({ x: xAt(index), y: yAt(value) }))),
+);
+let pathsBySeries = $derived(pointsBySeries.map((points) => linePath(points)));
+let area = $derived(pointsBySeries.length === 1 ? areaPath(pointsBySeries[0], PLOT.top + plotHeight) : '');
 let xTicks = $derived(labelIndices(series.length, Math.max(2, Math.floor(plotWidth / 72))));
 let totalValue = $derived(data ? data.summary[activeMetric] : 0);
-let activePoint = $derived.by(() => {
-  if (activeIndex === null) return null;
-  const bucket = series[activeIndex];
-  const point = points[activeIndex];
-  if (!bucket || !point) return null;
-  return { date: bucket.date, value: bucket[activeMetric], plays: bucket.gamePlays ?? 0, ...point };
+let activeDate = $derived(activeIndex === null ? null : (series[activeIndex]?.date ?? null));
+let activeAnchorY = $derived.by(() => {
+  if (activeIndex === null) return PLOT.top;
+  const ys = pointsBySeries.map((points) => points[activeIndex]?.y).filter((y): y is number => y !== undefined);
+  return ys.length > 0 ? Math.min(...ys) : PLOT.top;
 });
 let tooltipStyle = $derived.by(() => {
-  if (!activePoint) return '';
-  const left = Math.min(Math.max(activePoint.x, 78), Math.max(78, chartWidth - 78));
-  const below = activePoint.y < 72;
-  return `left:${left}px;top:${activePoint.y + (below ? 14 : -12)}px;transform:translate(-50%, ${below ? '0' : '-100%'})`;
+  if (activeIndex === null) return '';
+  const left = Math.min(Math.max(xAt(activeIndex), 78), Math.max(78, chartWidth - 78));
+  const below = activeAnchorY < 72;
+  return `left:${left}px;top:${activeAnchorY + (below ? 14 : -12)}px;transform:translate(-50%, ${below ? '0' : '-100%'})`;
 });
 let announcement = $derived.by(() => {
-  if (!activePoint) return '';
-  const value = formatMetric(activeMetric, activePoint.value);
-  const plays =
-    activeMetric === 'gamePlayMs' ? ` · ${t('analytics.plays', { n: formatCount(activePoint.plays) })}` : '';
-  return `${activePoint.date}: ${value}${plays}`;
+  if (activeIndex === null || !activeDate) return '';
+  const parts = chartSeries.map(
+    (entry) => `${entry.label}: ${formatMetric(activeMetric, entry.values[activeIndex ?? 0] ?? 0)}`,
+  );
+  return `${activeDate}: ${parts.join(', ')}`;
 });
 
 async function load(): Promise<void> {
@@ -134,6 +176,21 @@ function selectMetric(key: MetricKey): void {
   if (key === activeMetric) return;
   activeMetric = key;
   activeIndex = null;
+}
+
+function colorForGame(postId: string): string {
+  const index = gameSplits.findIndex((game) => game.postId === postId);
+  return SERIES_COLORS[Math.max(index, 0) % SERIES_COLORS.length];
+}
+
+function toggleGame(postId: string): void {
+  if (hiddenGames.includes(postId)) {
+    hiddenGames = hiddenGames.filter((id) => id !== postId);
+    return;
+  }
+  // Keep at least one series visible.
+  if (chartSeries.length <= 1) return;
+  hiddenGames = [...hiddenGames, postId];
 }
 
 function onTabKeydown(event: KeyboardEvent, index: number): void {
@@ -217,7 +274,7 @@ function toChartValue(key: MetricKey, raw: number): number {
 }
 
 function xAt(index: number): number {
-  const count = chartValues.length;
+  const count = series.length;
   if (count <= 1) return PLOT.left + plotWidth / 2;
   return PLOT.left + (index / (count - 1)) * plotWidth;
 }
@@ -363,6 +420,26 @@ function minutes(ms: number): string {
           {#if activeMetric === 'gamePlayMs'}
             <p class="analytics-chart-note">{t('analytics.others_plays')}</p>
           {/if}
+          {#if showGameSplit}
+            <ul class="analytics-legend">
+              {#each gameSplits as game (game.postId)}
+                <li>
+                  <button
+                    type="button"
+                    class="analytics-legend-item"
+                    aria-pressed={!hiddenGames.includes(game.postId)}
+                    onclick={() => toggleGame(game.postId)}
+                  >
+                    <span class="analytics-legend-swatch" style:background={colorForGame(game.postId)}></span>
+                    <span class="analytics-legend-label" title={game.title || t('analytics.untitled_game')}
+                      >{game.title || t('analytics.untitled_game')}</span
+                    >
+                    <span class="analytics-legend-value">{formatMetric('gamePlayMs', game.gamePlayMs)}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
           <div
             class="analytics-chart-canvas"
             bind:clientWidth={chartWidth}
@@ -414,27 +491,51 @@ function minutes(ms: number): string {
                     text-anchor={xAnchor(index)}>{series[index]?.date.slice(5) ?? ''}</text
                   >
                 {/each}
-                {#if points.length > 0}
+                {#if area}
                   <path class="analytics-area" d={area} fill="url(#analytics-area-fill)" />
-                  <path class="analytics-line" d={line} />
                 {/if}
-                {#if activePoint}
+                {#each pointsBySeries as points, seriesIndex (chartSeries[seriesIndex].key)}
+                  {#if points.length > 0}
+                    <path class="analytics-line" d={pathsBySeries[seriesIndex]} stroke={chartSeries[seriesIndex].color} />
+                  {/if}
+                {/each}
+                {#if activeIndex !== null}
                   <line
                     class="analytics-crosshair"
-                    x1={activePoint.x}
-                    x2={activePoint.x}
+                    x1={xAt(activeIndex)}
+                    x2={xAt(activeIndex)}
                     y1={PLOT.top}
                     y2={PLOT.top + plotHeight}
                   />
-                  <circle class="analytics-dot" cx={activePoint.x} cy={activePoint.y} r="4.5" />
+                  {#each pointsBySeries as points, seriesIndex (chartSeries[seriesIndex].key)}
+                    {#if points[activeIndex]}
+                      <circle
+                        class="analytics-dot"
+                        cx={points[activeIndex].x}
+                        cy={points[activeIndex].y}
+                        r="4"
+                        fill={chartSeries[seriesIndex].color}
+                      />
+                    {/if}
+                  {/each}
                 {/if}
               </svg>
-              {#if activePoint}
+              {#if activeDate}
                 <div class="analytics-tooltip" style={tooltipStyle} aria-hidden="true">
-                  <time datetime={activePoint.date}>{activePoint.date}</time>
-                  <strong>{formatMetric(activeMetric, activePoint.value)}</strong>
-                  {#if activeMetric === 'gamePlayMs'}
-                    <span>{t('analytics.plays', { n: formatCount(activePoint.plays) })}</span>
+                  <time datetime={activeDate}>{activeDate}</time>
+                  {#if chartSeries.length > 1}
+                    {#each chartSeries as entry (entry.key)}
+                      <span class="analytics-tooltip-row">
+                        <i style:background={entry.color}></i>
+                        <span class="analytics-tooltip-label">{entry.label}</span>
+                        <strong>{formatMetric(activeMetric, entry.values[activeIndex ?? 0] ?? 0)}</strong>
+                      </span>
+                    {/each}
+                  {:else}
+                    <strong>{formatMetric(activeMetric, chartSeries[0]?.values[activeIndex ?? 0] ?? 0)}</strong>
+                    {#if activeMetric === 'gamePlayMs'}
+                      <span>{t('analytics.plays', { n: formatCount(series[activeIndex ?? 0]?.gamePlays ?? 0) })}</span>
+                    {/if}
                   {/if}
                 </div>
               {/if}
@@ -764,7 +865,6 @@ function minutes(ms: number): string {
 
   .analytics-line {
     fill: none;
-    stroke: var(--primary);
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -778,7 +878,6 @@ function minutes(ms: number): string {
   }
 
   .analytics-dot {
-    fill: var(--primary);
     stroke: var(--bg-secondary);
     stroke-width: 2;
   }
@@ -804,6 +903,87 @@ function minutes(ms: number): string {
   .analytics-tooltip strong {
     color: var(--text-primary);
     font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .analytics-tooltip-row {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  .analytics-tooltip-row i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+  }
+
+  .analytics-tooltip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .analytics-tooltip-row strong {
+    margin-left: auto;
+    font-size: 11px;
+  }
+
+  .analytics-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin: 0.4rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .analytics-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    max-width: 100%;
+    padding: 0.15rem 0.45rem;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    color: var(--text-secondary);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+
+  .analytics-legend-item:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .analytics-legend-item[aria-pressed='false'] {
+    opacity: 0.45;
+  }
+
+  .analytics-legend-item[aria-pressed='false'] .analytics-legend-label {
+    text-decoration: line-through;
+  }
+
+  .analytics-legend-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: none;
+  }
+
+  .analytics-legend-label {
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .analytics-legend-value {
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
   }
 
