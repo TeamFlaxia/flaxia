@@ -47,6 +47,8 @@ const groups = {
     'notification-format',
     // Pure unit test for the analytics chart geometry (no dev server required).
     'analytics-chart',
+    // Pure unit test for the Arcade view dwell clock (no dev server required).
+    'arcade-dwell',
     'no-npm-publish',
     'crowd-node-entry',
     'computers',

@@ -1,43 +1,58 @@
 // Batched Arcade interaction events. The pure shaping rules live in
-// `events-core.ts`; this module owns the session, timer and keepalive flush.
+// `events-core.ts`; this module owns the session, dwell clock and keepalive flush.
 import type { Game } from '../../types/game.js';
 import { markRecommendationProfileDirty } from '../vault/recommendation-profile.js';
-import { type ArcadeEvent, createArcadeEvent, shouldRefreshProfile } from './events-core.ts';
+import {
+  type ArcadeEvent,
+  createArcadeEvent,
+  type DwellClock,
+  pauseDwell,
+  readDwell,
+  resumeDwell,
+  shouldRefreshProfile,
+  startDwell,
+} from './events-core.ts';
 
 interface TrackerOptions {
   fetchImpl?: typeof fetch;
   /** Milliseconds between flushes; production uses 5s. */
   flushIntervalMs?: number;
+  /** Monotonic clock, injectable for tests. */
+  now?: () => number;
 }
 
 export class ArcadeEventTracker {
   readonly sessionId: string;
-  entryTime = 0;
   entryFullscreen = false;
 
   private readonly fetchImpl: typeof fetch;
   private readonly flushIntervalMs: number;
+  private readonly now: () => number;
   private readonly pending: ArcadeEvent[] = [];
   private timer: number | null = null;
   private destroyed = false;
+  private dwell: DwellClock = { accumulatedMs: 0, startedAt: null };
+  private viewing: { game: Game; position: number } | null = null;
 
   constructor(options: TrackerOptions = {}) {
     this.sessionId = crypto.randomUUID();
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.flushIntervalMs = options.flushIntervalMs ?? 5000;
+    this.now = options.now ?? (() => performance.now());
     window.addEventListener('beforeunload', this.handleUnload);
+    window.addEventListener('pagehide', this.handleUnload);
+    document.addEventListener('visibilitychange', this.handleVisibility);
   }
 
-  markEntry(fullscreen: boolean): void {
-    this.entryTime = performance.now();
+  markEntry(game: Game, position: number, fullscreen: boolean): void {
+    this.viewing = { game, position };
     this.entryFullscreen = fullscreen;
+    this.dwell = startDwell(this.now());
+    if (this.isHidden()) this.dwell = pauseDwell(this.dwell, this.now());
   }
 
-  recordView(game: Game, position: number, swipeVelocity: number): void {
-    if (!this.entryTime || this.destroyed) return;
-    const dwellMs = performance.now() - this.entryTime;
-    this.push(game, 'view', position, swipeVelocity, dwellMs, this.entryFullscreen);
-    this.entryTime = 0;
+  recordView(swipeVelocity: number): void {
+    this.commitView(swipeVelocity);
   }
 
   push(
@@ -45,7 +60,7 @@ export class ArcadeEventTracker {
     eventType: ArcadeEvent['eventType'],
     position: number,
     swipeVelocity: number,
-    dwellMs = this.entryTime ? performance.now() - this.entryTime : 0,
+    dwellMs = this.viewDwell(),
     fullscreen = this.entryFullscreen,
   ): void {
     if (this.destroyed) return;
@@ -87,8 +102,12 @@ export class ArcadeEventTracker {
   }
 
   destroy(): void {
+    // A view that is still open when the page goes away must still be counted.
+    this.commitView();
     this.destroyed = true;
     window.removeEventListener('beforeunload', this.handleUnload);
+    window.removeEventListener('pagehide', this.handleUnload);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
       this.timer = null;
@@ -96,8 +115,35 @@ export class ArcadeEventTracker {
     void this.flush();
   }
 
+  private commitView(swipeVelocity = 0): void {
+    const viewing = this.viewing;
+    if (!viewing || this.destroyed) return;
+    this.viewing = null;
+    const dwellMs = readDwell(this.dwell, this.now());
+    this.dwell = { accumulatedMs: 0, startedAt: null };
+    this.push(viewing.game, 'view', viewing.position, swipeVelocity, dwellMs, this.entryFullscreen);
+  }
+
+  private viewDwell(): number {
+    return this.viewing ? readDwell(this.dwell, this.now()) : 0;
+  }
+
+  private isHidden(): boolean {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  }
+
   private readonly handleUnload = (): void => {
+    this.commitView();
     void this.flush();
+  };
+
+  private readonly handleVisibility = (): void => {
+    if (this.destroyed) return;
+    if (this.isHidden()) {
+      this.dwell = pauseDwell(this.dwell, this.now());
+      return;
+    }
+    if (this.viewing) this.dwell = resumeDwell(this.dwell, this.now());
   };
 
   private scheduleFlush(): void {
