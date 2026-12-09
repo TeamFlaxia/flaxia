@@ -251,7 +251,9 @@ export class ComputersRuntime {
         vm = await mod.createKernel({ ...options, disks: [disk(template)] });
       } catch (error) {
         if (template === 'bundled') throw error;
-        this.log(`The desktop data disk failed (${errorMessage(error)}); clearing it and starting from the bundled one.`);
+        this.log(
+          `The desktop data disk failed (${errorMessage(error)}); clearing it and starting from the bundled one.`,
+        );
         await mod.resetDataDisk({ name: diskName, version: COMPUTERS_DISK_VERSION, backend: 'idb' }).catch(() => {});
         try {
           vm = await mod.createKernel({ ...options, disks: [disk('bundled')] });
