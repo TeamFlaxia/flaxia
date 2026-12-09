@@ -45,6 +45,8 @@ const groups = {
     'mail-contract-wiring',
     // Pure unit test for notification text formatting (no dev server required).
     'notification-format',
+    // Pure unit test for the analytics chart geometry (no dev server required).
+    'analytics-chart',
     'no-npm-publish',
     'crowd-node-entry',
     'computers',
@@ -290,6 +292,7 @@ const groups = {
     'settings/user-post-list-model',
     'settings/vault-unlock-state',
     'admin-analytics',
+    'engagement-creator-analytics',
     'admin-nsfw',
     'android-origin',
     'android-version-code',
