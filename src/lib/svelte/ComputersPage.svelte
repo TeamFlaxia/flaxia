@@ -208,6 +208,14 @@ const taskApps = $derived(
     kind: item.kind,
   })),
 );
+// Task Manager's kernel counters: unkernel's JIT snapshot while the kernel is up.
+function kernelJit() {
+  try {
+    return runtime?.kernel?.stats().jit ?? null;
+  } catch {
+    return null;
+  }
+}
 const taskMachine = $derived({
   cpus: COMPUTERS_CPUS,
   memoryMiB: COMPUTERS_MEMORY_MIB,
@@ -215,6 +223,7 @@ const taskMachine = $derived({
   diskBytes: COMPUTERS_DISK_BYTES,
   storage,
   uptimeMs,
+  jit: kernelJit(),
 });
 const settingsFacts = $derived<SettingsFacts>({
   phase: status.phase,

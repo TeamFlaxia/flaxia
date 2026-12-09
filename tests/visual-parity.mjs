@@ -16,13 +16,6 @@ const flag = (name) => {
   return index >= 0 ? args[index + 1] : undefined;
 };
 
-const ML = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.json': 'application/json',
-};
-
 if (flag('diff')) {
   process.exit(await diff(flag('diff'), args[args.indexOf('--diff') + 2]));
 }

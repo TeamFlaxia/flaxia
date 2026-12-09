@@ -1,33 +1,53 @@
 <script lang="ts">
-// biome-ignore-all lint/correctness/noUnusedImports: used in the Svelte markup
-// biome-ignore-all lint/correctness/noUnusedVariables: used in the Svelte markup
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Flaxia
 //
 // Flaxia Computers Task Manager: an XP window body that lists the page's
 // windows and the guest's Wayland windows (Applications), the Linux guest's
-// processes (Processes) and the machine's meters (Performance).
+// processes (Processes), its CPU/memory samples (Performance) and its network
+// adapters (Networking, only once a real adapter reports counters).
 //
 // unkernel's web/src has no Task Manager to port (only htop's launcher entry),
 // so the look and the tab model follow the classic Task Manager. Everything
 // about the machine comes in through props: this component imports no
-// runtime and no page. The pure process model is shell/task-manager.ts.
+// runtime and no page. The pure models are shell/task-manager.ts (processes)
+// and shell/task-manager-samples.ts (/proc parsing, CPU/memory/network math,
+// histories).
+//
+// Sampling: one short `sh -c` command per tick reads /proc and ps in the guest.
+// It runs only while this window is open and the PC is running, and never
+// faster than once a second (the guest can be busy). Histories are ring
+// buffers of the samples actually taken.
 import { onMount, tick } from 'svelte';
-import { fmtBytes, fmtUptime } from '../../computers/shell/format.ts';
 import Icon from '../../computers/shell/Icon.svelte';
-import { COMPUTERS_ICONS, type ComputersIconName } from '../../computers/shell/icons.ts';
+import '../../computers/shell/task-manager.css';
+import { type AppRow, type GuestProcess, parsePs, summarize } from '../../computers/shell/task-manager.ts';
 import {
-  type AppRow,
-  appStatus,
-  filterProcesses,
-  formatKb,
-  type GuestProcess,
-  type ProcessSort,
-  PS_ARGS,
-  parsePs,
-  sortProcesses,
-  summarize,
-} from '../../computers/shell/task-manager.ts';
+  type CpuTimes,
+  cpuPercents,
+  HISTORY_CAPACITY,
+  type JitFacts,
+  type LinkInfo,
+  type MemoryFacts,
+  memoryFacts,
+  type NetCounters,
+  type NetRate,
+  netRates,
+  parseCpuTimes,
+  parseLinkInfo,
+  parseMeminfo,
+  parseNetDev,
+  parseSample,
+  parseUptime,
+  percent,
+  pushHistory,
+  sampleScript,
+  taskManagerTabs,
+} from '../../computers/shell/task-manager-samples.ts';
+import TaskManagerApplications from './TaskManagerApplications.svelte';
+import TaskManagerNetworking from './TaskManagerNetworking.svelte';
+import TaskManagerPerformance from './TaskManagerPerformance.svelte';
+import TaskManagerProcesses from './TaskManagerProcesses.svelte';
 
 interface GuestRunner {
   run(command: string, args?: string[]): Promise<{ stdout: string; stderr: string; exitCode: number | null }>;
@@ -43,6 +63,8 @@ interface TaskManagerProps {
     diskBytes: number;
     storage: { usage?: number; quota?: number };
     uptimeMs: number;
+    /** unkernel's JIT counters, when the kernel exposes them. */
+    jit?: JitFacts | null;
   };
   onendtask: (id: string) => void;
   onswitchto: (id: string) => void;
@@ -53,13 +75,7 @@ interface TaskManagerProps {
 let { guest, apps, machine, onendtask, onswitchto, onkill, onclose }: TaskManagerProps = $props();
 
 // ---- tabs and keyboard ----------------------------------------------------
-type TabId = 'applications' | 'processes' | 'performance';
-
-const TABS: readonly { id: TabId; title: string }[] = [
-  { id: 'applications', title: 'Applications' },
-  { id: 'processes', title: 'Processes' },
-  { id: 'performance', title: 'Performance' },
-];
+type TabId = 'applications' | 'processes' | 'performance' | 'networking';
 
 let tab = $state<TabId>('applications');
 let tabStripEl = $state<HTMLDivElement>();
@@ -76,25 +92,30 @@ function selectTab(id: TabId): void {
 }
 
 function cycleTab(delta: number): void {
-  const at = TABS.findIndex((entry) => entry.id === tab);
-  selectTab(TABS[(at + delta + TABS.length) % TABS.length]!.id);
+  const at = tabs.findIndex((entry) => entry.id === tab);
+  selectTab(tabs[(at + delta + tabs.length) % tabs.length]!.id);
 }
 
 function onTabKeydown(event: KeyboardEvent): void {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
-  const at = TABS.findIndex((entry) => entry.id === tab);
+  const at = tabs.findIndex((entry) => entry.id === tab);
   const next =
     event.key === 'Home'
       ? 0
       : event.key === 'End'
-        ? TABS.length - 1
-        : (at + (event.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length;
-  selectTab(TABS[next]!.id);
+        ? tabs.length - 1
+        : (at + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+  selectTab(tabs[next]!.id);
   void tick().then(focusTab);
 }
 
 function onRootKeydown(event: KeyboardEvent): void {
+  if (event.key === 'F5') {
+    event.preventDefault();
+    refreshNow();
+    return;
+  }
   if (event.key === 'Escape') {
     event.preventDefault();
     event.stopPropagation();
@@ -127,10 +148,22 @@ const MENUS: readonly { id: MenuId; label: string }[] = [
   { id: 'help', label: 'Help' },
 ];
 
+/** The update speeds. XP's High is 0.5 s; here one sample is a guest command, so High is 1 s. */
+type UpdateSpeed = 'high' | 'normal' | 'low' | 'paused';
+
+const UPDATE_MS: Record<Exclude<UpdateSpeed, 'paused'>, number> = { high: 1000, normal: 2000, low: 4000 };
+
+const SPEEDS: readonly { id: UpdateSpeed; label: string }[] = [
+  { id: 'high', label: 'High' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'low', label: 'Low' },
+  { id: 'paused', label: 'Paused' },
+];
+
 let openMenu = $state<MenuId | null>(null);
 let alwaysOnTop = $state(false);
 let aboutOpen = $state(false);
-let lastUpdated = $state(0);
+let speed = $state<UpdateSpeed>('normal');
 
 function toggleMenu(id: MenuId): void {
   openMenu = openMenu === id ? null : id;
@@ -153,11 +186,6 @@ function chooseMenu(action: () => void): void {
   openMenu = null;
   action();
   if (id) void tick().then(() => rootEl?.querySelector<HTMLButtonElement>(`[data-menu="${id}"]`)?.focus());
-}
-
-function refreshView(): void {
-  if (tab === 'processes') void refresh();
-  else lastUpdated = Date.now();
 }
 
 function onRootPointerDown(event: PointerEvent): void {
@@ -190,217 +218,161 @@ function onMenuPopupKeydown(event: KeyboardEvent): void {
   entries[(at + delta + entries.length) % entries.length]?.focus();
 }
 
-// ---- applications -------------------------------------------------------
-let selectedAppId = $state<string | null>(null);
-let appTable = $state<HTMLTableElement>();
-
-const selectedAppIndex = $derived(apps.findIndex((app) => app.id === selectedAppId));
-const selectedApp = $derived(apps[Math.max(selectedAppIndex, 0)] ?? null);
-
-const iconFor = (name: string): ComputersIconName =>
-  Object.hasOwn(COMPUTERS_ICONS, name) ? (name as ComputersIconName) : 'display';
-
-function moveApp(delta: number): void {
-  if (!apps.length) return;
-  const at = Math.max(
-    0,
-    apps.findIndex((app) => app.id === selectedApp?.id),
-  );
-  const next = Math.min(apps.length - 1, Math.max(0, at + delta));
-  selectedAppId = apps[next]!.id;
-}
-
-function endTask(): void {
-  if (selectedApp) onendtask(selectedApp.id);
-}
-
-function switchTo(): void {
-  if (selectedApp) onswitchto(selectedApp.id);
-}
-
-function appIdAt(event: MouseEvent): string | null {
-  const row = (event.target as HTMLElement | null)?.closest<HTMLTableRowElement>('tr[data-app-id]');
-  return row?.dataset.appId ?? null;
-}
-
-function onAppClick(event: MouseEvent): void {
-  const id = appIdAt(event);
-  if (!id) return;
-  selectedAppId = id;
-  appTable?.focus();
-}
-
-function onAppDblClick(event: MouseEvent): void {
-  const id = appIdAt(event);
-  if (!id) return;
-  selectedAppId = id;
-  onswitchto(id);
-}
-
-function onAppKeydown(event: KeyboardEvent): void {
-  if ((event.target as HTMLElement | null)?.closest('button')) return;
-  if (event.key === 'ArrowDown') {
-    event.preventDefault();
-    moveApp(1);
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault();
-    moveApp(-1);
-  } else if (event.key === 'Home') {
-    event.preventDefault();
-    selectedAppId = apps[0]?.id ?? null;
-  } else if (event.key === 'End') {
-    event.preventDefault();
-    selectedAppId = apps.at(-1)?.id ?? null;
-  } else if (event.key === 'Enter') {
-    event.preventDefault();
-    switchTo();
-  }
-}
-
-// ---- processes ----------------------------------------------------------
-const POLL_MS = 2000;
-
+// ---- sampling ------------------------------------------------------------
 let rows = $state<GuestProcess[]>([]);
 let psError = $state('');
 let loading = $state(false);
-let filter = $state('');
-let sortKey = $state<ProcessSort>('pid');
-let sortDir = $state<1 | -1>(1);
-let selectedPid = $state<number | null>(null);
-let processTable = $state<HTMLTableElement>();
-let request = 0;
+let lastUpdated = $state(0);
+let cpuPct = $state(0);
+let cpuCores = $state<number[]>([]);
+let cpuHistory = $state<number[]>([]);
+let coreHistory = $state<number[][]>([]);
+let memory = $state<MemoryFacts | null>(null);
+let memHistory = $state<number[]>([]);
+let netCounters = $state<NetCounters[]>([]);
+let netRatesList = $state<NetRate[]>([]);
+let linkInfo = $state<LinkInfo[]>([]);
+let netHistory = $state<Record<string, { rx: number[]; tx: number[] }>>({});
+let guestUptimeSec = $state<number | null>(null);
 
-async function refresh(): Promise<void> {
+// Not reactive: the previous raw snapshots (for deltas), the guest the state
+// belongs to, and the sample generation (a stale async result is dropped).
+// A snapshot is kept separately per source so one failed /proc read does not
+// throw away the history of the other.
+let previousStat: CpuTimes[] | null = null;
+let previousNet: { counters: NetCounters[]; at: number } | null = null;
+let currentGuest: GuestRunner | null = null;
+let generation = 0;
+let inFlight = false;
+
+function resetSamples(): void {
+  previousStat = null;
+  previousNet = null;
+  rows = [];
+  psError = '';
+  loading = false;
+  lastUpdated = 0;
+  cpuPct = 0;
+  cpuCores = [];
+  cpuHistory = [];
+  coreHistory = [];
+  memory = null;
+  memHistory = [];
+  netCounters = [];
+  netRatesList = [];
+  linkInfo = [];
+  netHistory = {};
+  guestUptimeSec = null;
+}
+
+async function sample(gen: number): Promise<void> {
   const runner = guest;
-  if (!runner) return;
-  const id = ++request;
+  if (!runner || inFlight) return;
+  inFlight = true;
   loading = true;
   try {
-    const result = await runner.run('ps', PS_ARGS);
-    if (id !== request) return;
-    rows = parsePs(result.stdout);
-    psError = result.exitCode === 0 ? '' : result.stderr.trim() || `ps exited with code ${result.exitCode}`;
-  } catch (error) {
-    if (id === request) psError = error instanceof Error ? error.message : String(error);
-  } finally {
-    if (id === request) {
-      loading = false;
-      lastUpdated = Date.now();
+    const result = await runner.run('sh', ['-c', sampleScript()]);
+    if (gen !== generation) return;
+    const sections = parseSample(result.stdout);
+    const now = Date.now();
+    const stat = parseCpuTimes(sections.stat);
+    const net = parseNetDev(sections.netdev);
+    if (stat.length) {
+      if (previousStat) {
+        const usage = cpuPercents(previousStat, stat);
+        if (usage) {
+          cpuPct = usage.total;
+          cpuCores = usage.cores;
+          cpuHistory = pushHistory(cpuHistory, usage.total, HISTORY_CAPACITY);
+          coreHistory = usage.cores.map((value, index) =>
+            pushHistory(coreHistory[index] ?? [], value, HISTORY_CAPACITY),
+          );
+        }
+      }
+      previousStat = stat;
     }
+    if (net.length) {
+      const rates = netRates(previousNet?.counters ?? [], net, previousNet ? (now - previousNet.at) / 1000 : 0);
+      netRatesList = rates;
+      if (previousNet) {
+        const histories: Record<string, { rx: number[]; tx: number[] }> = {};
+        for (const rate of rates) {
+          const old = netHistory[rate.iface] ?? { rx: [], tx: [] };
+          histories[rate.iface] = {
+            rx: pushHistory(old.rx, rate.rxPerSec, HISTORY_CAPACITY),
+            tx: pushHistory(old.tx, rate.txPerSec, HISTORY_CAPACITY),
+          };
+        }
+        netHistory = histories;
+      }
+      previousNet = { counters: net, at: now };
+      netCounters = net;
+    }
+    if (sections.link.trim()) linkInfo = parseLinkInfo(sections.link);
+    guestUptimeSec = parseUptime(sections.uptime) ?? guestUptimeSec;
+    const facts = memoryFacts(parseMeminfo(sections.meminfo));
+    if (facts) {
+      memory = facts;
+      memHistory = pushHistory(memHistory, percent(facts.usedKb, facts.totalKb), HISTORY_CAPACITY);
+    }
+    if (sections.ps.trim() || result.exitCode === 0) rows = parsePs(sections.ps);
+    psError = result.exitCode === 0 ? '' : result.stderr.trim() || `ps exited with code ${result.exitCode}`;
+    lastUpdated = now;
+  } catch (error) {
+    if (gen === generation) psError = error instanceof Error ? error.message : String(error);
+  } finally {
+    inFlight = false;
+    if (gen === generation) loading = false;
   }
 }
 
-// Poll while the Processes tab is shown and the guest is running; the
-// cleanup clears the interval when the tab changes or the component goes.
+// Sample while the window is open and the PC runs. The cleanup stops the
+// timer and makes any in-flight result stale.
 $effect(() => {
-  if (!guest) {
-    request += 1;
-    loading = false;
-    rows = [];
-    selectedPid = null;
-    psError = '';
-    return;
+  if (guest !== currentGuest) {
+    currentGuest = guest;
+    resetSamples();
   }
-  if (tab !== 'processes') return;
-  void refresh();
-  const timer = setInterval(() => {
-    if (!loading) void refresh();
-  }, POLL_MS);
-  return () => clearInterval(timer);
+  if (!guest) return;
+  if (speed === 'paused') return;
+  const interval = UPDATE_MS[speed];
+  const gen = ++generation;
+  const timer = setInterval(() => void sample(gen), interval);
+  void sample(gen);
+  return () => {
+    generation += 1;
+    loading = false;
+    clearInterval(timer);
+  };
 });
 
-const visible = $derived(sortProcesses(filterProcesses(rows, filter), sortKey, sortDir));
-const totals = $derived(summarize(rows));
-const selectedProcess = $derived(visible.find((process) => process.pid === selectedPid) ?? null);
-
-function sortBy(key: ProcessSort): void {
-  if (sortKey === key) {
-    sortDir = sortDir === 1 ? -1 : 1;
-    return;
-  }
-  sortKey = key;
-  sortDir = key === 'cpu' || key === 'mem' || key === 'rss' ? -1 : 1;
+function refreshNow(): void {
+  if (guest) void sample(generation);
 }
 
-function moveProcess(delta: number): void {
-  if (!visible.length) return;
-  const at = visible.findIndex((process) => process.pid === selectedPid);
-  const from = at < 0 ? (delta > 0 ? -1 : visible.length) : at;
-  const next = Math.min(visible.length - 1, Math.max(0, from + delta));
-  selectedPid = visible[next]!.pid;
-}
+// ---- derived view data ---------------------------------------------------
+const processTotals = $derived(summarize(rows));
+const memoryPct = $derived(memory ? percent(memory.usedKb, memory.totalKb) : 0);
+const commitPct = $derived(memory?.commitLimitKb ? percent(memory.committedKb ?? 0, memory.commitLimitKb) : null);
+const hasNetwork = $derived(netCounters.some((entry) => entry.iface !== 'lo'));
+const tabs = $derived(taskManagerTabs(hasNetwork));
 
-function endProcess(): void {
-  if (selectedProcess) onkill(selectedProcess.pid);
-}
-
-function onProcessClick(event: MouseEvent): void {
-  const row = (event.target as HTMLElement | null)?.closest<HTMLTableRowElement>('tr[data-pid]');
-  if (!row?.dataset.pid) return;
-  selectedPid = Number(row.dataset.pid);
-  processTable?.focus();
-}
-
-function onProcessKeydown(event: KeyboardEvent): void {
-  // A sort header's button keeps its own Enter/arrow behaviour.
-  if ((event.target as HTMLElement | null)?.closest('button')) return;
-  if (event.key === 'ArrowDown') {
-    event.preventDefault();
-    moveProcess(1);
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault();
-    moveProcess(-1);
-  } else if (event.key === 'Home') {
-    event.preventDefault();
-    selectedPid = visible[0]?.pid ?? null;
-  } else if (event.key === 'End') {
-    event.preventDefault();
-    selectedPid = visible.at(-1)?.pid ?? null;
-  } else if (event.key === 'Enter') {
-    event.preventDefault();
-    endProcess();
-  }
-}
-
-const clockOf = (ms: number): string => {
-  const date = new Date(ms);
-  return [date.getHours(), date.getMinutes(), date.getSeconds()].map((part) => String(part).padStart(2, '0')).join(':');
-};
-
-// ---- performance --------------------------------------------------------
-const memoryTotalKb = $derived(machine.memoryMiB * 1024);
-const cpuPct = $derived(machine.cpus > 0 ? Math.min(100, totals.cpu / machine.cpus) : Math.min(100, totals.cpu));
-const memPct = $derived(memoryTotalKb > 0 ? Math.min(100, (totals.rssKb / memoryTotalKb) * 100) : 0);
-const storageUsage = $derived(machine.storage.usage ?? 0);
-const storageQuota = $derived(machine.storage.quota ?? 0);
-const storagePct = $derived(storageQuota > 0 ? Math.min(100, (storageUsage / storageQuota) * 100) : 0);
-const uptimeText = $derived(fmtUptime(machine.uptimeMs / 1000));
-const uptimePct = $derived(Math.min(100, (machine.uptimeMs / 86_400_000) * 100));
+// The Networking tab comes and goes with the adapter list; never stay on a
+// tab that is no longer shown.
+$effect(() => {
+  if (!tabs.some((entry) => entry.id === tab)) tab = 'performance';
+});
 
 const statusText = $derived(
   tab === 'applications'
     ? `${apps.length} ${apps.length === 1 ? 'application' : 'applications'}`
-    : tab === 'processes'
-      ? visible.length === rows.length
-        ? `${rows.length} ${rows.length === 1 ? 'process' : 'processes'}`
-        : `${visible.length} of ${rows.length} processes`
-      : `Uptime ${uptimeText}`,
+    : tab === 'networking'
+      ? `${netRatesList.filter((entry) => entry.iface !== 'lo').length} adapters`
+      : cpuHistory.length
+        ? `CPU Usage: ${Math.round(cpuPct)}%`
+        : 'Sampling…',
 );
-
-const processWord = (n: number): string => `${n} ${n === 1 ? 'process' : 'processes'}`;
 </script>
-
-{#snippet processHeader(key: ProcessSort, label: string)}
-  <th
-    scope="col"
-    aria-sort={sortKey === key ? (sortDir === 1 ? 'ascending' : 'descending') : 'none'}
-  >
-    <button type="button" class="sort-button" onclick={() => sortBy(key)}>
-      <span>{label}</span>
-      {#if sortKey === key}<span class="sort-arrow" aria-hidden="true">{sortDir === 1 ? '▲' : '▼'}</span>{/if}
-    </button>
-  </th>
-{/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
@@ -450,9 +422,22 @@ const processWord = (n: number): string => `${n} ${n === 1 ? 'process' : 'proces
                 <span class="menu-check">{#if alwaysOnTop}<span aria-hidden="true">✓</span>{/if}</span>Always on Top
               </button>
             {:else if menu.id === 'view'}
-              <button type="button" class="menu-entry" role="menuitem" onclick={() => chooseMenu(refreshView)}>
-                <span class="menu-check"></span>Refresh
+              <button type="button" class="menu-entry" role="menuitem" onclick={() => chooseMenu(refreshNow)}>
+                <span class="menu-check"></span>Refresh Now<span class="menu-accel">F5</span>
               </button>
+              <div class="menu-separator" role="separator"></div>
+              <div class="menu-caption">Update Speed</div>
+              {#each SPEEDS as entry (entry.id)}
+                <button
+                  type="button"
+                  class="menu-entry"
+                  role="menuitemradio"
+                  aria-checked={speed === entry.id}
+                  onclick={() => chooseMenu(() => (speed = entry.id))}
+                >
+                  <span class="menu-check">{#if speed === entry.id}<span aria-hidden="true">✓</span>{/if}</span>{entry.label}
+                </button>
+              {/each}
             {:else}
               <button type="button" class="menu-entry" role="menuitem" onclick={() => chooseMenu(() => (aboutOpen = true))}>
                 <span class="menu-check"></span>About Task Manager…
@@ -472,7 +457,7 @@ const processWord = (n: number): string => `${n} ${n === 1 ? 'process' : 'proces
     bind:this={tabStripEl}
     onkeydown={onTabKeydown}
   >
-    {#each TABS as entry (entry.id)}
+    {#each tabs as entry (entry.id)}
       <button
         type="button"
         role="tab"
@@ -489,242 +474,50 @@ const processWord = (n: number): string => `${n} ${n === 1 ? 'process' : 'proces
 
   <div class="panel" id="tm-panel" role="tabpanel" aria-labelledby={`tm-tab-${tab}`}>
     {#if tab === 'applications'}
-      <div class="table-scroll">
-        <table
-          class="xp-table apps-table"
-          role="grid"
-          tabindex="0"
-          aria-label="Applications"
-          bind:this={appTable}
-          onclick={onAppClick}
-          ondblclick={onAppDblClick}
-          onkeydown={onAppKeydown}
-        >
-          <colgroup>
-            <col class="col-image" />
-            <col class="col-status" />
-          </colgroup>
-          <thead>
-            <tr><th scope="col">Image name</th><th scope="col">Status</th></tr>
-          </thead>
-          <tbody>
-            {#if apps.length}
-              {#each apps as app (app.id)}
-                <tr data-app-id={app.id} class:selected={selectedApp?.id === app.id}>
-                  <td>
-                    <span class="image-cell">
-                      <span class="row-icon"><Icon name={iconFor(app.icon)} size={14} /></span>
-                      <span class="row-title" title={app.title}>{app.title}</span>
-                    </span>
-                  </td>
-                  <td>{appStatus(app)}</td>
-                </tr>
-              {/each}
-            {:else}
-              <tr class="empty"><td colspan="2">No applications are running.</td></tr>
-            {/if}
-          </tbody>
-        </table>
-      </div>
-      <div class="buttons">
-        <button type="button" class="xp-button" disabled={!selectedApp} onclick={endTask}>End Task</button>
-        <button type="button" class="xp-button" disabled={!selectedApp} onclick={switchTo}>Switch To</button>
-      </div>
+      <TaskManagerApplications {apps} {onendtask} {onswitchto} />
     {:else if tab === 'processes'}
-      {#if guest}
-        <div class="filter-row">
-          <label class="filter-label" for="tm-filter">Filter:</label>
-          <input
-            id="tm-filter"
-            class="xp-input"
-            type="text"
-            placeholder="PID, user or command"
-            bind:value={filter}
-          />
-          <button type="button" class="xp-button small" disabled={loading} onclick={() => void refresh()}>
-            Refresh
-          </button>
-          {#if psError}<span class="ps-error" title={psError}>{psError}</span>{/if}
-        </div>
-        <div class="table-scroll">
-          <table
-            class="xp-table process-table"
-            role="grid"
-            tabindex="0"
-            aria-label="Processes"
-            bind:this={processTable}
-            onclick={onProcessClick}
-            onkeydown={onProcessKeydown}
-          >
-            <colgroup>
-              <col class="col-pid" />
-              <col class="col-user" />
-              <col class="col-cpu" />
-              <col class="col-mem" />
-              <col class="col-rss" />
-              <col class="col-command" />
-            </colgroup>
-            <thead>
-              <tr>
-                {@render processHeader('pid', 'PID')}
-                {@render processHeader('user', 'User')}
-                {@render processHeader('cpu', 'CPU %')}
-                {@render processHeader('mem', 'Mem %')}
-                {@render processHeader('rss', 'RSS')}
-                {@render processHeader('command', 'Command')}
-              </tr>
-            </thead>
-            <tbody>
-              {#if visible.length}
-                {#each visible as process (process.pid)}
-                  <tr data-pid={process.pid} class:selected={process.pid === selectedPid}>
-                    <td class="num">{process.pid}</td>
-                    <td class="ellipsis" title={process.user}>{process.user}</td>
-                    <td class="num">{process.cpu.toFixed(1)}</td>
-                    <td class="num">{process.mem.toFixed(1)}</td>
-                    <td class="num">{formatKb(process.rssKb)}</td>
-                    <td class="ellipsis" title={process.command}>{process.command}</td>
-                  </tr>
-                {/each}
-              {:else}
-                <tr class="empty">
-                  <td colspan="6">
-                    {rows.length ? 'No processes match the filter.' : 'No processes reported.'}
-                  </td>
-                </tr>
-              {/if}
-            </tbody>
-          </table>
-        </div>
-        <div class="process-footer">
-          <span class="muted">
-            {loading
-              ? 'Updating…'
-              : lastUpdated
-                ? `Updated ${clockOf(lastUpdated)}`
-                : 'Not updated yet'}
-          </span>
-          <button type="button" class="xp-button" disabled={!selectedProcess} onclick={endProcess}>
-            End Process
-          </button>
-        </div>
-      {:else}
-        <div class="notice">
-          <span class="notice-icon"><Icon name="activity" size={22} /></span>
-          <div>
-            <p class="notice-title">Flaxia Computers is not running</p>
-            <p class="muted">Start the PC to see its Linux processes here.</p>
-          </div>
-        </div>
-      {/if}
+      <TaskManagerProcesses
+        {rows}
+        {psError}
+        {loading}
+        {lastUpdated}
+        guestRunning={!!guest}
+        {onkill}
+      />
+    {:else if tab === 'performance'}
+      <TaskManagerPerformance
+        {cpuPct}
+        {cpuCores}
+        {cpuHistory}
+        {coreHistory}
+        {memory}
+        {memHistory}
+        processCount={processTotals.count}
+        threadCount={processTotals.threads}
+        jit={machine.jit ?? null}
+        {guestUptimeSec}
+        machineCpus={machine.cpus}
+        guestRunning={!!guest}
+      />
     {:else}
-      <div class="perf">
-        <section class="perf-block">
-          <h3><Icon name="cpu" size={14} /> CPU Usage</h3>
-          <div
-            class="meter tall"
-            role="meter"
-            aria-label="CPU usage"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(cpuPct)}
-          >
-            <span class="fill cpu" style={`width: ${cpuPct.toFixed(1)}%`}></span>
-          </div>
-          <p class="perf-caption">
-            {Math.round(cpuPct)}% · {machine.cpus} {machine.cpus === 1 ? 'CPU' : 'CPUs'}
-          </p>
-        </section>
-
-        <section class="perf-block">
-          <h3><Icon name="mem" size={14} /> Physical Memory</h3>
-          <div
-            class="meter tall"
-            role="meter"
-            aria-label="Memory usage"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(memoryTotalKb)}
-            aria-valuenow={Math.round(totals.rssKb)}
-          >
-            <span class="fill mem" style={`width: ${memPct.toFixed(1)}%`}></span>
-          </div>
-          <p class="perf-caption">
-            {formatKb(totals.rssKb)} of {machine.memoryMiB} MiB ({Math.round(memPct)}%)
-          </p>
-        </section>
-
-        <section class="perf-block">
-          <h3><Icon name="disk" size={14} /> Data Disk</h3>
-          <div
-            class="meter tall"
-            role="meter"
-            aria-label="Data disk capacity"
-            aria-valuemin={0}
-            aria-valuemax={machine.diskBytes}
-            aria-valuenow={machine.diskBytes}
-          >
-            <span class="fill disk" style="width: 100%"></span>
-          </div>
-          <p class="perf-caption">{machine.diskName || 'none'} · {fmtBytes(machine.diskBytes)}</p>
-        </section>
-
-        <section class="perf-block">
-          <h3><Icon name="disk" size={14} /> Browser Storage</h3>
-          {#if storageQuota > 0}
-            <div
-              class="meter tall"
-              role="meter"
-              aria-label="Browser storage"
-              aria-valuemin={0}
-              aria-valuemax={storageQuota}
-              aria-valuenow={storageUsage}
-            >
-              <span class="fill storage" style={`width: ${storagePct.toFixed(1)}%`}></span>
-            </div>
-            <p class="perf-caption">
-              {fmtBytes(storageUsage)} of {fmtBytes(storageQuota)} ({Math.round(storagePct)}%)
-            </p>
-          {:else}
-            <div class="meter tall"><span class="fill storage" style="width: 0%"></span></div>
-            <p class="perf-caption">Not reported by this browser.</p>
-          {/if}
-        </section>
-
-        <section class="perf-block">
-          <h3><Icon name="reboot" size={14} /> Uptime</h3>
-          <div
-            class="meter tall"
-            role="meter"
-            aria-label="Uptime"
-            aria-valuemin={0}
-            aria-valuemax={86_400_000}
-            aria-valuenow={machine.uptimeMs}
-          >
-            <span class="fill uptime" style={`width: ${uptimePct.toFixed(1)}%`}></span>
-          </div>
-          <p class="perf-caption">{uptimeText}</p>
-        </section>
-
-        <section class="perf-block">
-          <h3><Icon name="activity" size={14} /> Totals</h3>
-          <dl class="perf-facts">
-            <dt>Processes</dt>
-            <dd>{processWord(totals.count)}</dd>
-            <dt>CPU</dt>
-            <dd>{Math.round(cpuPct)}%</dd>
-            <dt>Memory</dt>
-            <dd>{formatKb(totals.rssKb)}</dd>
-          </dl>
-        </section>
-      </div>
+      <TaskManagerNetworking
+        interfaces={netRatesList}
+        links={linkInfo}
+        history={netHistory}
+        guestRunning={!!guest}
+      />
     {/if}
   </div>
 
   <div class="status-bar">
     <span class="status-cell grow">{statusText}</span>
-    <span class="status-cell">Processes: {totals.count}</span>
-    <span class="status-cell">CPU Usage: {Math.round(cpuPct)}%</span>
-    <span class="status-cell">Memory: {formatKb(totals.rssKb)}</span>
+    <span class="status-cell">Processes: {processTotals.count}</span>
+    <span class="status-cell">CPU Usage: {cpuHistory.length ? `${Math.round(cpuPct)}%` : '…'}</span>
+    {#if commitPct !== null}
+      <span class="status-cell">Commit Charge: {Math.round(commitPct)}%</span>
+    {:else}
+      <span class="status-cell">Mem Usage: {memory ? `${Math.round(memoryPct)}%` : '…'}</span>
+    {/if}
   </div>
 
   {#if aboutOpen}
@@ -738,7 +531,7 @@ const processWord = (n: number): string => `${n} ${n === 1 ? 'process' : 'proces
             Lists the page's windows, the guest's Wayland windows and the Linux processes running in this browser
             tab.
           </p>
-          <div class="buttons">
+          <div class="tm-buttons">
             <button type="button" class="xp-button" onclick={() => (aboutOpen = false)}>OK</button>
           </div>
         </div>
@@ -746,587 +539,3 @@ const processWord = (n: number): string => `${n} ${n === 1 ? 'process' : 'proces
     </div>
   {/if}
 </div>
-
-<style>
-  .task-manager {
-    --xp-face: #ece9d8;
-    --xp-panel: #fff;
-    --xp-select: #0a246a;
-    --xp-border: #aca899;
-    --xp-border-light: #fff;
-    --xp-border-dark: #716f64;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
-    background: var(--xp-face);
-    color: #000;
-    font-family: "Pixelated MS Sans Serif", Tahoma, "Segoe UI", sans-serif;
-    font-size: 12px;
-    line-height: 1.3;
-  }
-
-  .task-manager.always-on-top {
-    z-index: 5;
-  }
-
-  /* ---- menu bar ---- */
-  .menu-bar {
-    display: flex;
-    flex: none;
-    gap: 1px;
-    padding: 1px 2px;
-    border-bottom: 1px solid var(--xp-border);
-    background: var(--xp-face);
-  }
-
-  .tm-menu {
-    position: relative;
-  }
-
-  .menu-label {
-    padding: 2px 8px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: #000;
-    font: inherit;
-    font-size: 11px;
-    cursor: default;
-  }
-
-  .menu-label:hover,
-  .tm-menu.open .menu-label {
-    border-color: #0a246a;
-    background: var(--xp-select);
-    color: #fff;
-  }
-
-  .menu-label:focus-visible {
-    outline: 1px dotted #000;
-    outline-offset: -3px;
-  }
-
-  .menu-popup {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: 20;
-    min-width: 168px;
-    padding: 2px;
-    border: 1px solid var(--xp-border);
-    background: var(--xp-face);
-    box-shadow: 2px 2px 3px rgba(0, 0, 0, 0.25);
-  }
-
-  .menu-entry {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    padding: 3px 16px 3px 4px;
-    border: 0;
-    background: transparent;
-    color: #000;
-    font: inherit;
-    font-size: 11px;
-    text-align: left;
-    white-space: nowrap;
-    cursor: default;
-  }
-
-  .menu-entry:hover,
-  .menu-entry:focus-visible {
-    background: var(--xp-select);
-    color: #fff;
-    outline: none;
-  }
-
-  .menu-check {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 12px;
-    height: 12px;
-    flex: none;
-  }
-
-  /* ---- tabs ---- */
-  .tab-strip {
-    display: flex;
-    flex: none;
-    gap: 2px;
-    padding: 4px 6px 0;
-  }
-
-  .tab {
-    position: relative;
-    padding: 3px 12px 4px;
-    border: 1px solid var(--xp-border);
-    border-bottom: none;
-    border-radius: 3px 3px 0 0;
-    background: linear-gradient(180deg, #f4f2e8, #d6d2c2);
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
-  }
-
-  .tab:hover {
-    background: linear-gradient(180deg, #fff, #e4e0d0);
-  }
-
-  .tab[aria-selected="true"] {
-    z-index: 1;
-    margin-bottom: -1px;
-    padding-bottom: 5px;
-    background: var(--xp-face);
-    font-weight: 700;
-  }
-
-  .tab:focus-visible {
-    outline: 1px dotted #000;
-    outline-offset: -3px;
-  }
-
-  /* ---- content panel ---- */
-  .panel {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 6px;
-    min-height: 0;
-    margin: 0 6px 6px;
-    padding: 6px;
-    border: 1px solid var(--xp-border);
-    border-top-color: var(--xp-border-light);
-    background: var(--xp-face);
-    overflow: hidden;
-  }
-
-  /* ---- tables ---- */
-  .table-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    border: 1px solid #7f9db9;
-    background: var(--xp-panel);
-  }
-
-  .xp-table {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0;
-    background: var(--xp-panel);
-    font-size: 11px;
-    table-layout: fixed;
-  }
-
-  .xp-table:focus-visible {
-    outline: 1px dotted #000;
-    outline-offset: -2px;
-  }
-
-  .xp-table th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: 0;
-    border-right: 1px solid var(--xp-border);
-    border-bottom: 1px solid var(--xp-border);
-    background: var(--xp-face);
-    text-align: left;
-    font-weight: 400;
-    white-space: nowrap;
-  }
-
-  .xp-table th:last-child {
-    border-right: 0;
-  }
-
-  .sort-button {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    width: 100%;
-    padding: 2px 5px;
-    border: 0;
-    background: transparent;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .sort-button:hover {
-    background: #d6d2c2;
-  }
-
-  .xp-table th[aria-sort="ascending"] .sort-button,
-  .xp-table th[aria-sort="descending"] .sort-button {
-    font-weight: 700;
-  }
-
-  .sort-arrow {
-    font-size: 8px;
-  }
-
-  .xp-table td {
-    height: 17px;
-    padding: 1px 5px;
-    border-bottom: 1px solid #f0efe0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .xp-table tbody tr:hover td {
-    background: #e8eef8;
-  }
-
-  .xp-table tbody tr.selected td,
-  .xp-table tbody tr.selected:hover td {
-    background: var(--xp-select);
-    color: #fff;
-  }
-
-  .xp-table td.num {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .xp-table td.ellipsis {
-    max-width: 0;
-  }
-
-  .xp-table tr.empty td {
-    padding: 8px;
-    color: #666;
-    font-style: italic;
-  }
-
-  .apps-table .col-image {
-    width: 68%;
-  }
-
-  .apps-table .col-status {
-    width: 32%;
-  }
-
-  .process-table .col-pid {
-    width: 56px;
-  }
-
-  .process-table .col-user {
-    width: 78px;
-  }
-
-  .process-table .col-cpu,
-  .process-table .col-mem {
-    width: 58px;
-  }
-
-  .process-table .col-rss {
-    width: 82px;
-  }
-
-  .image-cell {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-  }
-
-  .row-icon {
-    display: inline-flex;
-    flex: none;
-    color: #0a246a;
-  }
-
-  .row-title {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  /* ---- buttons and inputs ---- */
-  .buttons,
-  .process-footer {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  .process-footer {
-    justify-content: space-between;
-  }
-
-  .xp-button {
-    min-width: 75px;
-    padding: 3px 10px;
-    border: 1px solid #003c74;
-    border-radius: 3px;
-    background: linear-gradient(180deg, #fff 0%, #ece9d8 88%);
-    box-shadow: inset 1px 1px #fff, inset -1px -1px #d0cec0;
-    color: #000;
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
-  }
-
-  .xp-button.small {
-    min-width: 0;
-    padding: 2px 8px;
-  }
-
-  .xp-button:hover:not(:disabled) {
-    border-color: #0a246a;
-  }
-
-  .xp-button:active:not(:disabled) {
-    background: #d6d2c2;
-    box-shadow: inset 1px 1px #aca899;
-  }
-
-  .xp-button:focus-visible {
-    outline: 1px dotted #000;
-    outline-offset: -4px;
-  }
-
-  .xp-button:disabled {
-    color: #888;
-    text-shadow: 1px 1px #fff;
-    cursor: default;
-  }
-
-  .filter-row {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .filter-label {
-    flex: none;
-    font-size: 11px;
-  }
-
-  .xp-input {
-    flex: 1;
-    min-width: 60px;
-    height: 20px;
-    padding: 2px 4px;
-    border: 1px solid #7f9db9;
-    background: #fff;
-    font: inherit;
-    font-size: 11px;
-  }
-
-  .xp-input:focus-visible {
-    outline: 1px dotted #000;
-    outline-offset: -2px;
-  }
-
-  .ps-error {
-    flex: 1 1 120px;
-    min-width: 0;
-    overflow: hidden;
-    color: #a00;
-    font-size: 11px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .muted {
-    color: #666;
-  }
-
-  .notice {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    max-width: 340px;
-    margin: auto;
-    padding: 16px;
-    border: 1px solid var(--xp-border);
-    background: var(--xp-panel);
-  }
-
-  .notice-icon {
-    display: inline-flex;
-    flex: none;
-    color: #0a246a;
-  }
-
-  .notice-title {
-    margin: 0 0 2px;
-    font-weight: 700;
-  }
-
-  .notice p {
-    margin: 0;
-  }
-
-  /* ---- performance ---- */
-  .perf {
-    display: grid;
-    flex: 1;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 8px;
-    align-content: start;
-    min-height: 0;
-    overflow: auto;
-  }
-
-  .perf-block {
-    padding: 6px 8px 8px;
-    border: 1px solid var(--xp-border);
-    border-top-color: var(--xp-border-light);
-    background: #f4f2e8;
-  }
-
-  .perf-block h3 {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    margin: 0 0 5px;
-    font-size: 11px;
-    font-weight: 700;
-  }
-
-  .meter {
-    height: 14px;
-    padding: 1px;
-    border: 1px solid #7f9db9;
-    background: #fff;
-    box-shadow: inset 1px 1px #d0cec0;
-    overflow: hidden;
-  }
-
-  .meter.tall {
-    height: 20px;
-  }
-
-  .fill {
-    display: block;
-    height: 100%;
-    background: linear-gradient(180deg, #3f8cf3, #0a246a);
-    transition: width 0.3s ease;
-  }
-
-  .fill.cpu {
-    background: linear-gradient(180deg, #7fd97f, #1f7a1f);
-  }
-
-  .fill.mem {
-    background: linear-gradient(180deg, #f3c14b, #a86a00);
-  }
-
-  .fill.disk {
-    background: linear-gradient(180deg, #b9a4ea, #5b3fa0);
-  }
-
-  .fill.storage {
-    background: linear-gradient(180deg, #6ec6d8, #0f6675);
-  }
-
-  .fill.uptime {
-    background: linear-gradient(180deg, #9ab6e8, #2a5fa0);
-  }
-
-  .perf-caption {
-    margin: 4px 0 0;
-    color: #333;
-    font-size: 11px;
-  }
-
-  .perf-facts {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 1px 10px;
-    margin: 0;
-    font-size: 11px;
-  }
-
-  .perf-facts dt {
-    color: #555;
-  }
-
-  .perf-facts dd {
-    margin: 0;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .fill {
-      transition: none;
-    }
-  }
-
-  /* ---- status bar ---- */
-  .status-bar {
-    display: flex;
-    flex: none;
-    gap: 2px;
-    padding: 1px 2px 2px;
-    border-top: 1px solid var(--xp-border-light);
-    background: var(--xp-face);
-    font-size: 11px;
-  }
-
-  .status-cell {
-    padding: 1px 6px;
-    border: 1px solid;
-    border-color: var(--xp-border) var(--xp-border-light) var(--xp-border-light) var(--xp-border);
-    white-space: nowrap;
-  }
-
-  .status-cell.grow {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* ---- about ---- */
-  .about-layer {
-    position: absolute;
-    inset: 0;
-    z-index: 30;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, 0.15);
-  }
-
-  .about-dialog {
-    width: min(300px, calc(100% - 32px));
-    padding: 2px;
-    border: 1px solid #0a246a;
-    background: var(--xp-face);
-    box-shadow: 3px 3px 8px rgba(0, 0, 0, 0.4);
-  }
-
-  .about-title {
-    padding: 3px 6px;
-    background: linear-gradient(180deg, #3f8cf3, #0a246a);
-    color: #fff;
-    font-size: 11px;
-    font-weight: 700;
-  }
-
-  .about-body {
-    padding: 10px;
-  }
-
-  .about-body p {
-    margin: 0 0 6px;
-  }
-
-  .about-name {
-    font-size: 12px;
-  }
-</style>
