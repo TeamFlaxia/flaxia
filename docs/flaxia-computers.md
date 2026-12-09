@@ -195,6 +195,26 @@ These are scoped to Computers in `_headers`, the Vite dev server, and
 `src/hooks.server.ts`. They are not site-wide because COEP would break
 third-party images and frames elsewhere in Flaxia.
 
+The page CSP comes from SvelteKit (`csp` in `vite.config.ts`, hash mode); no
+static CSP is set for `/computers` in `_headers`, because a second policy can
+only narrow the first. The sources Computers relies on are:
+
+- `worker-src 'self' blob:` and `script-src ... blob:`: unkernel inlines its
+  kernel, CPU and WASI workers as `blob:` URLs, and those workers inherit this
+  policy.
+- `script-src 'wasm-unsafe-eval'`: the SDK, wland, the GL/Vulkan renderers and
+  Ruffle compile wasm. `'unsafe-eval'` is not needed (nothing calls JS
+  `eval`/`new Function`), so it must stay out.
+- `connect-src 'self' https: wss: blob: data:`: the guest image and desktop
+  disk are same-origin `/computers/*` routes; the guest's network is the Wisp
+  proxy (`wss:`), unkernel's apt mirror (`https:`) and the Crowd node's
+  orchestrator (`https://crowd.flaxia.app` / `wss://crowd.flaxia.app`).
+
+WebGL context loss and a missing `navigator.gpu` are environment limits, not
+CSP: no CSP directive governs WebGL or WebGPU. A lost WebGL2 context is
+recreated by the SDK on the next GL use, and Guest Vulkan stays off when the
+browser has no WebGPU (Firefox on Linux, Chrome on unsupported GPUs).
+
 
 ## Screenshots
 
