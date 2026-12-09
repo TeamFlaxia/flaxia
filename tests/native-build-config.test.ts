@@ -1,8 +1,8 @@
 // Capacitor copies `capacitor.config.ts`'s webDir (`dist`) into the native
 // project. PR #506 made `npm run build` emit the adapter-cloudflare SSR output
 // into `.svelte-kit/cloudflare`, while the static SPA moved to `build:native`
-// (BUILD_TARGET=native). A CI job that still runs plain `npm run build`
-// before `cap sync` ships missing or stale web assets.
+// (BUILD_TARGET=native, set by scripts/build-native.mjs). A CI job that still
+// runs plain `npm run build` before `cap sync` ships missing or stale web assets.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -50,7 +50,11 @@ test('build:native emits the static native Vite build for webDir dist/', async (
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
     scripts: Record<string, string>;
   };
-  assert.match(pkg.scripts['build:native'] ?? '', /BUILD_TARGET=native vite build/);
+  // The wrapper sets BUILD_TARGET itself so the same script works in cmd.exe
+  // on the Windows release runner, where an inline `VAR=value command` fails.
+  assert.match(pkg.scripts['build:native'] ?? '', /node scripts\/build-native\.mjs$/);
+  const wrapper = await readFile(new URL('../scripts/build-native.mjs', import.meta.url), 'utf8');
+  assert.match(wrapper, /BUILD_TARGET:\s*'native'/);
   const capacitor = await readFile(new URL('../capacitor.config.ts', import.meta.url), 'utf8');
   assert.match(capacitor, /webDir:\s*'dist'/);
 });
