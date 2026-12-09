@@ -90,6 +90,17 @@ test('cap:sync applies the native bridge patches in both Android jobs', async ()
   }
 });
 
+test('release Android job uploads the signed AAB to the Play closed-testing track', async () => {
+  const release = await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  const section = jobSection(release, 'android');
+  assert.match(section, /GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: \$\{\{ secrets\.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON \}\}/);
+  assert.match(section, /if: env\.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != ''/);
+  assert.match(section, /uses: r0adkll\/upload-google-play@v1/);
+  assert.match(section, /packageName: app\.flaxia\.app/);
+  assert.match(section, /releaseFiles: android\/app\/build\/outputs\/bundle\/release\/app-release\.aab/);
+  assert.match(section, /track: \$\{\{ vars\.GOOGLE_PLAY_TRACK \|\| 'alpha' \}\}/);
+});
+
 test('release Tauri jobs rely on tauri.conf beforeBuildCommand instead of a plain build', async () => {
   const release = await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
   for (const job of ['tauri-linux', 'tauri-windows']) {
