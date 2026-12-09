@@ -193,6 +193,16 @@ function toggleGame(postId: string): void {
   hiddenGames = [...hiddenGames, postId];
 }
 
+function onGameToggle(event: Event, postId: string): void {
+  const input = event.currentTarget as HTMLInputElement;
+  // A rejected uncheck must not leave the native checkbox out of sync.
+  if (!input.checked && chartSeries.length <= 1) {
+    input.checked = true;
+    return;
+  }
+  toggleGame(postId);
+}
+
 function onTabKeydown(event: KeyboardEvent, index: number): void {
   const last = metrics.length - 1;
   let next: number | null = null;
@@ -420,26 +430,6 @@ function minutes(ms: number): string {
           {#if activeMetric === 'gamePlayMs'}
             <p class="analytics-chart-note">{t('analytics.others_plays')}</p>
           {/if}
-          {#if showGameSplit}
-            <ul class="analytics-legend">
-              {#each gameSplits as game (game.postId)}
-                <li>
-                  <button
-                    type="button"
-                    class="analytics-legend-item"
-                    aria-pressed={!hiddenGames.includes(game.postId)}
-                    onclick={() => toggleGame(game.postId)}
-                  >
-                    <span class="analytics-legend-swatch" style:background={colorForGame(game.postId)}></span>
-                    <span class="analytics-legend-label" title={game.title || t('analytics.untitled_game')}
-                      >{game.title || t('analytics.untitled_game')}</span
-                    >
-                    <span class="analytics-legend-value">{formatMetric('gamePlayMs', game.gamePlayMs)}</span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
           <div
             class="analytics-chart-canvas"
             bind:clientWidth={chartWidth}
@@ -543,6 +533,32 @@ function minutes(ms: number): string {
             <span class="analytics-sr-only" aria-live="polite">{announcement}</span>
           </div>
           <p class="analytics-chart-hint">{t('analytics.chart_hint')}</p>
+          {#if showGameSplit}
+            <fieldset class="analytics-game-list">
+              <legend>{t('analytics.games_legend')}</legend>
+              <ul>
+                {#each gameSplits as game (game.postId)}
+                  <li>
+                    <label class="analytics-game-item">
+                      <input
+                        type="checkbox"
+                        checked={!hiddenGames.includes(game.postId)}
+                        onchange={(event) => onGameToggle(event, game.postId)}
+                      />
+                      <span class="analytics-game-swatch" style:background={colorForGame(game.postId)}></span>
+                      <span class="analytics-game-title" title={game.title || t('analytics.untitled_game')}
+                        >{game.title || t('analytics.untitled_game')}</span
+                      >
+                      <span class="analytics-game-meta">
+                        {formatMetric('gamePlayMs', game.gamePlayMs)} ·
+                        {t('analytics.plays', { n: formatCount(game.gamePlays) })}
+                      </span>
+                    </label>
+                  </li>
+                {/each}
+              </ul>
+            </fieldset>
+          {/if}
         </figure>
       </div>
     </section>
@@ -931,60 +947,68 @@ function minutes(ms: number): string {
     font-size: 11px;
   }
 
-  .analytics-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-    margin: 0.4rem 0 0;
+  .analytics-game-list {
+    margin: 0.5rem 0 0;
+    padding: 0.35rem 0.5rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+
+  .analytics-game-list legend {
+    padding: 0 0.3rem;
+    color: var(--text-muted);
+    font-size: 10px;
+  }
+
+  .analytics-game-list ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .analytics-legend-item {
-    display: inline-flex;
+  .analytics-game-item {
+    display: flex;
     align-items: center;
-    gap: 0.3rem;
-    max-width: 100%;
-    padding: 0.15rem 0.45rem;
-    background: transparent;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    color: var(--text-secondary);
-    font-family: var(--font-sans);
-    font-size: 10.5px;
+    gap: 0.4rem;
+    min-width: 0;
+    padding: 0.2rem 0.15rem;
+    border-radius: var(--radius-sm);
+    font-size: 11px;
     cursor: pointer;
   }
 
-  .analytics-legend-item:hover {
+  .analytics-game-item:hover {
     background: var(--bg-hover);
-    color: var(--text-primary);
   }
 
-  .analytics-legend-item[aria-pressed='false'] {
-    opacity: 0.45;
+  .analytics-game-item input {
+    flex: none;
+    margin: 0;
+    accent-color: var(--primary);
   }
 
-  .analytics-legend-item[aria-pressed='false'] .analytics-legend-label {
-    text-decoration: line-through;
-  }
-
-  .analytics-legend-swatch {
+  .analytics-game-swatch {
     width: 8px;
     height: 8px;
     border-radius: 50%;
     flex: none;
   }
 
-  .analytics-legend-label {
-    max-width: 130px;
+  .analytics-game-title {
     overflow: hidden;
+    color: var(--text-primary);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .analytics-legend-value {
+  .analytics-game-meta {
+    margin-left: auto;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .analytics-chart-hint {
@@ -1086,6 +1110,9 @@ function minutes(ms: number): string {
   @container analytics (min-width: 560px) {
     .analytics-stats {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .analytics-game-list ul {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 

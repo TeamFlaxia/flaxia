@@ -1109,6 +1109,7 @@
   "analytics.game_play": "Play time on your games",
   "analytics.others_plays": "Other users' play time on games you made (your own plays are excluded)",
   "analytics.untitled_game": "Untitled game",
+  "analytics.games_legend": "Games",
   "analytics.likes": "Likes",
   "analytics.reloads": "Reloads",
   "analytics.crowd": "Crowd active",
