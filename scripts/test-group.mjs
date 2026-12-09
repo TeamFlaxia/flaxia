@@ -62,6 +62,7 @@ const groups = {
     'computers-shell-keys',
     'computers-shell-magnify',
     'computers-task-manager',
+    'computers-task-manager-samples',
     'computers-taskbar',
     'computers-window-model',
     'computers-image-range',
