@@ -262,7 +262,7 @@ describe('Flaxia Computers apps and display', () => {
     assert.match(runtime, /display:/);
     assert.match(runtime, /onDisplay/);
     assert.match(runtime, /sound:/);
-    assert.match(runtime, /size: COMPUTERS_DISK_BYTES/);
+    assert.match(read('../src/lib/computers/desktop-disk.ts'), /size: COMPUTERS_DISK_BYTES/);
 
     const page = read('../src/lib/svelte/ComputersPage.svelte');
     assert.match(page, /computers-display-canvas/);

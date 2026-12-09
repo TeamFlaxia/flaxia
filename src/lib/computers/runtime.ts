@@ -22,7 +22,6 @@ import { installFirefox, installMinecraft, launchFirefox, launchMinecraft } from
 import { handleSource } from './buffers.ts';
 import {
   COMPUTERS_CPUS,
-  COMPUTERS_DISK_BYTES,
   COMPUTERS_DISK_VERSION,
   COMPUTERS_DISPLAY_HEIGHT,
   COMPUTERS_DISPLAY_WIDTH,
@@ -31,7 +30,7 @@ import {
   COMPUTERS_WAYLAND_PORT,
   computersDiskName,
 } from './config.ts';
-import { bootDisk } from './desktop-disk.ts';
+import { type BootKernelOptions, bootDisk, createKernelWithDisk } from './desktop-disk.ts';
 import { DiskLock } from './shell/disk-lock.ts';
 import { type ComputersTerminal, openTerminal } from './terminal.ts';
 
@@ -198,7 +197,7 @@ export class ComputersRuntime {
         onChange: () => this.#onAudioChange?.(),
         onPlaying: () => this.#onAudioChange?.(),
       }));
-      const vm = await mod.createKernel({
+      const options: BootKernelOptions = {
         distro: this.#imageUrl,
         worker: true,
         memoryMiB: COMPUTERS_MEMORY_MIB,
@@ -222,18 +221,9 @@ export class ComputersRuntime {
           kind: 'net',
           backend: { kind: 'wisp', servers: this.#wispServers, routes: { ...COMPUTERS_NET_ROUTES } },
         },
-        disks: [
-          {
-            kind: 'data',
-            template,
-            name: diskName,
-            version: COMPUTERS_DISK_VERSION,
-            backend: 'idb',
-            size: COMPUTERS_DISK_BYTES,
-          },
-        ],
         onProgress: (progress) => this.onProgress(progress),
-      });
+      };
+      const vm = await createKernelWithDisk(mod, options, diskName, template, (line) => this.log(line));
       this.#vm = vm;
       if (this.#disposed) {
         // dispose() ran while the kernel was starting and left the lock to

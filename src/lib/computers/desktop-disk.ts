@@ -11,14 +11,19 @@
 // - Any failure (offline, R2 without the object) falls back to the SDK's
 //   bundled empty template, so the PC still boots and installs apps on
 //   demand.
+import type { DataDiskSpec, KernelHandle } from 'unkernel/web';
 import {
   COMPUTERS_DESKTOP_DISK_PATH,
+  COMPUTERS_DISK_BYTES,
   COMPUTERS_DISK_VERSION,
   COMPUTERS_RETIRED_DISK_VERSIONS,
   computersDiskName,
 } from './config.ts';
 
 type WebModule = typeof import('unkernel/web');
+
+/** createKernel() options without the disks: createKernelWithDisk() owns them. */
+export type BootKernelOptions = Omit<NonNullable<Parameters<WebModule['createKernel']>[0]>, 'disks'>;
 
 export interface BootDisk {
   /** The account's data disk store name. */
@@ -51,4 +56,42 @@ export async function bootDisk(
     log(`Desktop apps disk: ${(error as Error)?.message ?? error}; starting from the bundled disk.`);
   }
   return { name, template: 'bundled' };
+}
+
+/**
+ * Start the kernel with this account's one data disk. A disk that cannot be
+ * opened must not keep the PC from booting: clear it and retry from the empty
+ * template, then retry with the disk optional (memory only, no persistence).
+ */
+export async function createKernelWithDisk(
+  mod: WebModule,
+  options: BootKernelOptions,
+  name: string,
+  template: Uint8Array | 'bundled',
+  log: (line: string) => void,
+): Promise<KernelHandle> {
+  const disk = (from: Uint8Array | 'bundled', optional = false): DataDiskSpec => ({
+    kind: 'data',
+    template: from,
+    name,
+    version: COMPUTERS_DISK_VERSION,
+    backend: 'idb',
+    size: COMPUTERS_DISK_BYTES,
+    optional,
+  });
+  try {
+    return await mod.createKernel({ ...options, disks: [disk(template)] });
+  } catch (error) {
+    if (template === 'bundled') throw error;
+    const reason = (error as Error)?.message ?? error;
+    log(`The desktop data disk failed (${reason}); clearing it and starting from the bundled one.`);
+    await mod.resetDataDisk({ name, version: COMPUTERS_DISK_VERSION, backend: 'idb' }).catch(() => {});
+    try {
+      return await mod.createKernel({ ...options, disks: [disk('bundled')] });
+    } catch (error2) {
+      const reason2 = (error2 as Error)?.message ?? error2;
+      log(`The data disk failed again (${reason2}); starting without persistence.`);
+      return await mod.createKernel({ ...options, disks: [disk('bundled', true)] });
+    }
+  }
 }
