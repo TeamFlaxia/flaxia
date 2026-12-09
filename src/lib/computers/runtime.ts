@@ -198,7 +198,19 @@ export class ComputersRuntime {
         onChange: () => this.#onAudioChange?.(),
         onPlaying: () => this.#onAudioChange?.(),
       }));
-      const vm = await mod.createKernel({
+      // One disk for this account: the desktop one for a new disk, with a
+      // fallback so a disk that cannot be opened never keeps the PC from
+      // booting (an empty disk, then no persistence at all).
+      const disk = (template: Uint8Array | 'bundled', optional = false) => ({
+        kind: 'data' as const,
+        template,
+        name: diskName,
+        version: COMPUTERS_DISK_VERSION,
+        backend: 'idb' as const,
+        size: COMPUTERS_DISK_BYTES,
+        optional,
+      });
+      const options: Parameters<UnkernelModule['createKernel']>[0] = {
         distro: this.#imageUrl,
         worker: true,
         memoryMiB: COMPUTERS_MEMORY_MIB,
@@ -233,7 +245,21 @@ export class ComputersRuntime {
           },
         ],
         onProgress: (progress) => this.onProgress(progress),
-      });
+      };
+      let vm: KernelHandle;
+      try {
+        vm = await mod.createKernel({ ...options, disks: [disk(template)] });
+      } catch (error) {
+        if (template === 'bundled') throw error;
+        this.log(`The desktop data disk failed (${errorMessage(error)}); clearing it and starting from the bundled one.`);
+        await mod.resetDataDisk({ name: diskName, version: COMPUTERS_DISK_VERSION, backend: 'idb' }).catch(() => {});
+        try {
+          vm = await mod.createKernel({ ...options, disks: [disk('bundled')] });
+        } catch (error2) {
+          this.log(`The data disk failed again (${errorMessage(error2)}); starting without persistence.`);
+          vm = await mod.createKernel({ ...options, disks: [disk('bundled', true)] });
+        }
+      }
       this.#vm = vm;
       if (this.#disposed) {
         // dispose() ran while the kernel was starting and left the lock to
