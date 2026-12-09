@@ -32,6 +32,35 @@ test('SvelteKit CSP allows Google Fonts and jsDelivr font assets', async () => {
   }
 });
 
+test('SvelteKit CSP keeps what Flaxia Computers needs', async () => {
+  const config = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
+  const cspStart = config.indexOf('csp: {');
+  assert.ok(cspStart !== -1, 'csp block must exist');
+  const csp = config.slice(cspStart, config.indexOf('docsManifestPlugin()', cspStart));
+  const directive = (name: string): string => {
+    const match = csp.match(new RegExp(`['"]${name}['"]\\s*:\\s*\\[([\\s\\S]*?)\\]`));
+    assert.ok(match, `csp.directives must declare '${name}'`);
+    return match[1];
+  };
+
+  // unkernel inlines its kernel, CPU and WASI workers as blob: URLs; the
+  // workers inherit this policy, so blob: must stay in both directives.
+  assert.match(directive('worker-src'), /'self'/);
+  assert.match(directive('worker-src'), /'blob:'/);
+  assert.match(directive('script-src'), /'blob:'/);
+  // The SDK, wland and the GL/Vulkan renderers compile wasm.
+  assert.match(directive('script-src'), /'wasm-unsafe-eval'/);
+  // No JS eval is needed; do not trade the report-only noise for this.
+  assert.doesNotMatch(directive('script-src'), /'unsafe-eval'|'unsafe-inline'/);
+
+  // The guest image and desktop disk are same-origin /computers/* routes;
+  // the guest's network is Wisp (wss), unkernel's apt mirror (https) and the
+  // Crowd orchestrator (https + wss).
+  assert.match(directive('connect-src'), /'self'/);
+  assert.match(directive('connect-src'), /'https:'/);
+  assert.match(directive('connect-src'), /'wss:'/);
+});
+
 test('the static _headers file does not shadow the SvelteKit CSP', async () => {
   const headers = await readFile(new URL('../_headers', import.meta.url), 'utf8');
   // Only hash-free static HTML assets may have a path-scoped static CSP; a
