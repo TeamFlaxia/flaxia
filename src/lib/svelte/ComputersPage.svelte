@@ -35,7 +35,7 @@ import { aptState, type LaunchCapabilities, launchApp } from '../../lib/computer
 import { wallpaperCss } from '../../lib/computers/shell/desktop.ts';
 import { playEffect, type Rect } from '../../lib/computers/shell/effects.ts';
 import { fmtBytes, fmtUptime } from '../../lib/computers/shell/format.ts';
-import { GuestTiler } from '../../lib/computers/shell/guest-wm.ts';
+import { GuestTiler, parseWindowKey } from '../../lib/computers/shell/guest-wm.ts';
 import Icon from '../../lib/computers/shell/Icon.svelte';
 import type { ComputersIconName } from '../../lib/computers/shell/icons.ts';
 import { installShortcuts } from '../../lib/computers/shell/keys.ts';
@@ -490,7 +490,8 @@ function syncGuestVisibility(): void {
   const live = new Set(guestWindows.map((w) => w.key));
   for (const key of hiddenGuests) if (!live.has(key)) hiddenGuests.delete(key);
   for (const w of guestWindows) {
-    const el = wland.view.window(w.key)?.element;
+    const at = parseWindowKey(w.key);
+    const el = at ? wland.view.window(at.conn, at.surface)?.element : undefined;
     if (!el) continue;
     const tile = tileRectFor(`guest:${w.key}`);
     if (w.minimized && !hiddenGuests.has(w.key)) {
@@ -601,7 +602,8 @@ function tileItem(item: TaskbarEntry, side: 'left' | 'right'): void {
   }
   const entry = guestWindows.find((w) => w.key === item.guestKey);
   if (!entry || !tiler) return;
-  const size = runtime?.wland?.view.window(entry.key)?.acked;
+  const at = parseWindowKey(entry.key);
+  const size = at ? runtime?.wland?.view.window(at.conn, at.surface)?.acked : undefined;
   tiler.toggle(
     { entry, size: size && size.width > 0 && size.height > 0 ? { w: size.width, h: size.height } : null },
     side,
