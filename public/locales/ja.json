@@ -1108,6 +1108,8 @@
   "analytics.post_dwell": "読まれた時間",
   "analytics.game_play": "あなたのゲームのプレイ時間",
   "analytics.others_plays": "自分以外のユーザーが、あなたの作ったゲームを遊んだ時間（自分のプレイは除く）",
+  "analytics.untitled_game": "無題のゲーム",
+  "analytics.games_legend": "ゲーム別",
   "analytics.likes": "Like",
   "analytics.reloads": "Reload",
   "analytics.crowd": "Crowd 稼働",

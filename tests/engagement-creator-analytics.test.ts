@@ -33,7 +33,7 @@ const THIRD = 'third';
 function fixture() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(`
-    CREATE TABLE posts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL);
+    CREATE TABLE posts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, text TEXT, game_description TEXT);
     CREATE TABLE user_game_plays (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -82,10 +82,19 @@ function appFor(db: D1Database, userId: string | null) {
   return { request: (path: string) => app.request(path, {}, { DB: db } as Bindings) };
 }
 
+interface CreatorGame {
+  postId: string;
+  title: string;
+  gamePlayMs: number;
+  gamePlays: number;
+  series: number[];
+}
+
 interface CreatorAnalytics {
   days: number;
   summary: { gamePlayMs: number; gamePlays: number };
   series: Array<{ date: string; gamePlayMs: number; gamePlays: number }>;
+  games: CreatorGame[];
 }
 
 function recentIso(offsetMs = 0): string {
@@ -118,6 +127,46 @@ test('creator play time counts only other users on games the creator made', asyn
       'the daily series sums to the summary',
     );
     assert.equal(data.series.at(-1)?.date, new Date().toISOString().slice(0, 10));
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('per-game series are creator-scoped, titled, and aligned with the daily series', async () => {
+  const { sqlite, db } = fixture();
+  try {
+    sqlite.exec(`
+      INSERT INTO posts (id, user_id, text, game_description) VALUES
+        ('game-a', '${ME}', 'A text', 'Alpha'),
+        ('game-b', '${ME}', 'Beta text', ''),
+        ('game-c', '${PLAYER}', 'Not mine', 'Gamma');
+      INSERT INTO user_game_plays (id, user_id, post_id, dwell_ms, created_at) VALUES
+        ('a1', '${PLAYER}', 'game-a', 30000, '${recentIso(60_000)}'),
+        ('a2', '${THIRD}', 'game-a', 20000, '${recentIso(120_000)}'),
+        ('b1', '${PLAYER}', 'game-b', 10000, '${recentIso(60_000)}'),
+        ('c1', '${PLAYER}', 'game-c', 90000, '${recentIso(60_000)}'),
+        ('own', '${ME}', 'game-a', 90000, '${recentIso(60_000)}');
+    `);
+    const response = await appFor(db, ME).request('/me/analytics?range=7d');
+    assert.equal(response.status, 200);
+    const data = (await response.json()) as CreatorAnalytics;
+
+    assert.deepEqual(
+      data.games.map((game) => [game.postId, game.title, game.gamePlayMs, game.gamePlays]),
+      [
+        ['game-a', 'Alpha', 50000, 2],
+        ['game-b', 'Beta text', 10000, 1],
+      ],
+      'only the creator games appear, ranked by play time, with a text-title fallback',
+    );
+    for (const game of data.games) {
+      assert.equal(game.series.length, data.series.length, 'each game series matches the daily axis');
+      assert.equal(
+        game.series.reduce((total, value) => total + value, 0),
+        game.gamePlayMs,
+        'the per-game series sums to its total',
+      );
+    }
   } finally {
     sqlite.close();
   }
