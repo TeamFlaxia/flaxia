@@ -9,10 +9,14 @@ const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 
 
 test('both builds generate the docs manifest before Vite runs', async () => {
   const pkg = JSON.parse(await read('package.json')) as { scripts: Record<string, string> };
+  // build:native delegates its final Vite step to the cross-platform wrapper.
+  const nativeRunner = await read('scripts/build-native.mjs');
   for (const script of ['build', 'build:native']) {
     const command = pkg.scripts[script];
     const generate = command.indexOf('node scripts/docs-manifest.mjs');
-    const vite = command.indexOf('vite build');
+    const vite = command.includes('node scripts/build-native.mjs')
+      ? nativeRunner.indexOf("spawnSync('vite'")
+      : command.indexOf('vite build');
     assert.ok(generate >= 0, `${script} must generate docs/index.json`);
     assert.ok(vite >= 0 && generate < vite, `${script} must generate the manifest before vite build`);
   }
