@@ -195,7 +195,7 @@ async function showIndex(target: number): Promise<void> {
     syncFeed();
     storageSnapshot = candidate && selection.game.postId === candidate.postId ? snapshot : undefined;
     activeIndex = feed.index;
-    tracker?.markEntry(fullscreen);
+    tracker?.markEntry(selection.game, feed.index, fullscreen);
     feed.prefetchAhead();
   } catch (error) {
     if (generation !== renderGeneration || controller.signal.aborted) return;
@@ -207,7 +207,7 @@ async function showIndex(target: number): Promise<void> {
 
 function recordView(): void {
   if (!game || activeIndex === null) return;
-  tracker?.recordView(game, index, swipeVelocity);
+  tracker?.recordView(swipeVelocity);
   swipeVelocity = 0;
 }
 

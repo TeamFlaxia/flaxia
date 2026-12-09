@@ -46,3 +46,32 @@ export function createArcadeEvent(input: ArcadeEventInput): ArcadeEvent {
 export function shouldRefreshProfile(events: ReadonlyArray<Pick<ArcadeEvent, 'dwellMs'>>): boolean {
   return events.some((event) => event.dwellMs > 5000);
 }
+
+// --- View dwell clock --------------------------------------------------------
+// Play time accumulates only while the Arcade page is visible: a background
+// tab, a locked screen or a minimized app must not count as play time.
+
+export interface DwellClock {
+  accumulatedMs: number;
+  startedAt: number | null;
+}
+
+export function startDwell(now: number): DwellClock {
+  return { accumulatedMs: 0, startedAt: now };
+}
+
+/** Stops the clock, keeping the time accumulated so far. */
+export function pauseDwell(clock: DwellClock, now: number): DwellClock {
+  if (clock.startedAt === null) return clock;
+  return { accumulatedMs: clock.accumulatedMs + Math.max(0, now - clock.startedAt), startedAt: null };
+}
+
+/** Restarts a paused clock. */
+export function resumeDwell(clock: DwellClock, now: number): DwellClock {
+  if (clock.startedAt !== null) return clock;
+  return { accumulatedMs: clock.accumulatedMs, startedAt: now };
+}
+
+export function readDwell(clock: DwellClock, now: number): number {
+  return clock.accumulatedMs + (clock.startedAt === null ? 0 : Math.max(0, now - clock.startedAt));
+}
