@@ -36,6 +36,7 @@ interface DayBucket {
   impressions: number;
   postDwellMs: number;
   gamePlayMs: number;
+  gamePlays: number;
   likes: number;
   reloads: number;
   crowdActiveMs: number;
@@ -57,6 +58,7 @@ function emptyBucket(date: string): DayBucket {
     impressions: 0,
     postDwellMs: 0,
     gamePlayMs: 0,
+    gamePlays: 0,
     likes: 0,
     reloads: 0,
     crowdActiveMs: 0,
@@ -114,14 +116,18 @@ engagement.post('/engagement/batch', requireAuth, async (c) => {
   return c.json({ ok: true, recorded: statements.length });
 });
 
-// GET /api/me/analytics?range=7d|30d|90d - own-surface aggregates + daily series.
+// GET /api/me/analytics?range=7d|30d|90d - your engagement plus other users'
+// plays on games you made, as a zero-filled daily series.
 engagement.get('/me/analytics', requireAuth, async (c) => {
   const user = c.get('user');
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
 
   const requested = c.req.query('range') ?? '7d';
   const days = requested === '90d' ? 90 : requested === '30d' ? 30 : 7;
-  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const startDate = new Date();
+  startDate.setUTCHours(0, 0, 0, 0);
+  startDate.setUTCDate(startDate.getUTCDate() - days + 1);
+  const since = startDate.toISOString();
 
   const [engagementRows, gameRows, variantRows] = await Promise.all([
     c.env.DB.prepare(
@@ -147,12 +153,15 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
         crowd_active_ms: number | string | null;
         fl_rounds: number | string | null;
       }>(),
+    // Creator view: plays by everyone else on games this user made. Own plays
+    // are excluded so the number reflects an audience, not the author.
     c.env.DB.prepare(
-      `SELECT substr(created_at, 1, 10) AS day,
-              SUM(dwell_ms) AS game_play_ms,
+      `SELECT substr(g.created_at, 1, 10) AS day,
+              SUM(g.dwell_ms) AS game_play_ms,
               COUNT(*) AS plays
-       FROM user_game_plays
-       WHERE user_id = ? AND created_at >= ?
+       FROM user_game_plays g
+         INNER JOIN posts p ON p.id = g.post_id
+       WHERE p.user_id = ? AND g.user_id != p.user_id AND g.created_at >= ?
        GROUP BY day
        ORDER BY day ASC`,
     )
@@ -195,15 +204,24 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
   for (const row of gameRows.results ?? []) {
     const bucket = buckets.get(row.day) ?? emptyBucket(row.day);
     bucket.gamePlayMs += Number(row.game_play_ms) || 0;
+    bucket.gamePlays += Number(row.plays) || 0;
     buckets.set(row.day, bucket);
   }
 
-  const series = Array.from(buckets.values()).sort((a, b) => a.date.localeCompare(b.date));
+  // Charts need a continuous axis: emit every day in the period, zero-filled.
+  const series: DayBucket[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = new Date(startDate);
+    date.setUTCDate(date.getUTCDate() + i);
+    const day = date.toISOString().slice(0, 10);
+    series.push(buckets.get(day) ?? emptyBucket(day));
+  }
   const summary = series.reduce(
     (acc, bucket) => {
       acc.impressions += bucket.impressions;
       acc.postDwellMs += bucket.postDwellMs;
       acc.gamePlayMs += bucket.gamePlayMs;
+      acc.gamePlays += bucket.gamePlays;
       acc.likes += bucket.likes;
       acc.reloads += bucket.reloads;
       acc.crowdActiveMs += bucket.crowdActiveMs;
@@ -214,6 +232,7 @@ engagement.get('/me/analytics', requireAuth, async (c) => {
       impressions: 0,
       postDwellMs: 0,
       gamePlayMs: 0,
+      gamePlays: 0,
       likes: 0,
       reloads: 0,
       crowdActiveMs: 0,
