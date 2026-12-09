@@ -165,6 +165,34 @@ npm run deploy
 
 The Pages build output is in `.svelte-kit/cloudflare/`.
 
+## Android closed testing (Google Play)
+
+The Release workflow (`.github/workflows/release.yml`) uploads the signed AAB
+from a `v*` tag to Google Play's closed-testing track after it publishes the
+GitHub release assets. The upload is skipped when the service account secret is
+not configured, so releases keep working without Play access.
+
+Setup:
+
+1. In Google Cloud, enable the **Google Play Android Developer API** for the
+   project, create a service account, and download a JSON key.
+2. In Play Console → **Users and permissions**, invite the service account
+   email and give it release permissions for `app.flaxia.app` (including
+   creating releases on closed tracks).
+3. Make sure the app has a closed-testing track (the default track name is
+   `alpha`; custom closed tracks use their own name).
+4. Add the JSON key as the repository secret
+   `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
+5. Optionally set the repository variable `GOOGLE_PLAY_TRACK` to the track name
+   (defaults to `alpha`).
+
+The AAB must be signed with the upload key whose certificate is registered in
+Play Console (the same `ANDROID_KEYSTORE*` secrets used for the GitHub release).
+The Play `versionCode` comes from the release tag
+(`scripts/android-version-code.mjs`), so a tag can be uploaded only once: if a
+release must be rebuilt after the Play upload, bump the version and create a
+new tag instead of re-running the same one.
+
 ## Crowd integration secrets
 
 The Crowd worker signs every webhook delivery with its dedicated
