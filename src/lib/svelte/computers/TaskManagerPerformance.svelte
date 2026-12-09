@@ -3,8 +3,9 @@
 // scrolling histories (one extra CPU graph per core on SMP), then the Totals
 // pane. Every number is a sample taken from the guest's /proc or from
 // unkernel's kernel counters; unknown figures are left out, never guessed.
-import Icon from '../../computers/shell/Icon.svelte';
+
 import { fmtBytes, fmtUptime } from '../../computers/shell/format.ts';
+import Icon from '../../computers/shell/Icon.svelte';
 import { formatKb } from '../../computers/shell/task-manager.ts';
 import { type JitFacts, type MemoryFacts, percent } from '../../computers/shell/task-manager-samples.ts';
 import TaskManagerGraph from './TaskManagerGraph.svelte';
@@ -40,9 +41,7 @@ let {
 }: Props = $props();
 
 const memPct = $derived(memory ? percent(memory.usedKb, memory.totalKb) : 0);
-const commitPct = $derived(
-  memory?.commitLimitKb ? percent(memory.committedKb ?? 0, memory.commitLimitKb) : null,
-);
+const commitPct = $derived(memory?.commitLimitKb ? percent(memory.committedKb ?? 0, memory.commitLimitKb) : null);
 const cpuCount = $derived(cpuCores.length || machineCpus);
 const sampled = $derived(cpuHistory.length > 0 || memory !== null);
 const uptimeText = $derived(guestUptimeSec === null ? '—' : fmtUptime(guestUptimeSec));

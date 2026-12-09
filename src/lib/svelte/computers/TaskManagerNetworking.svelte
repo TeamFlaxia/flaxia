@@ -2,13 +2,10 @@
 // The XP Task Manager's Networking tab: the guest's real adapters from
 // /proc/net/dev and /sys/class/net, their counters turned into rates, and the
 // selected adapter's scrolling history. Loopback is not an adapter.
-import Icon from '../../computers/shell/Icon.svelte';
+
 import { fmtRate } from '../../computers/shell/format.ts';
-import {
-  graphMax,
-  type LinkInfo,
-  type NetRate,
-} from '../../computers/shell/task-manager-samples.ts';
+import Icon from '../../computers/shell/Icon.svelte';
+import { graphMax, type LinkInfo, type NetRate } from '../../computers/shell/task-manager-samples.ts';
 import TaskManagerGraph from './TaskManagerGraph.svelte';
 
 interface Props {

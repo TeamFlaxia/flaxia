@@ -24,14 +24,14 @@ import '../../computers/shell/task-manager.css';
 import { type AppRow, type GuestProcess, parsePs, summarize } from '../../computers/shell/task-manager.ts';
 import {
   type CpuTimes,
+  cpuPercents,
+  HISTORY_CAPACITY,
   type JitFacts,
   type LinkInfo,
   type MemoryFacts,
+  memoryFacts,
   type NetCounters,
   type NetRate,
-  cpuPercents,
-  HISTORY_CAPACITY,
-  memoryFacts,
   netRates,
   parseCpuTimes,
   parseLinkInfo,
@@ -284,7 +284,9 @@ async function sample(gen: number): Promise<void> {
           cpuPct = usage.total;
           cpuCores = usage.cores;
           cpuHistory = pushHistory(cpuHistory, usage.total, HISTORY_CAPACITY);
-          coreHistory = usage.cores.map((value, index) => pushHistory(coreHistory[index] ?? [], value, HISTORY_CAPACITY));
+          coreHistory = usage.cores.map((value, index) =>
+            pushHistory(coreHistory[index] ?? [], value, HISTORY_CAPACITY),
+          );
         }
       }
       previousStat = stat;
@@ -370,7 +372,6 @@ const statusText = $derived(
         ? `CPU Usage: ${Math.round(cpuPct)}%`
         : 'Sampling…',
 );
-
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
