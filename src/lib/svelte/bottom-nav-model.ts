@@ -15,23 +15,12 @@ export const BOTTOM_NAV_ITEMS = [
   { id: 'notifications', labelKey: 'nav.notifications', iconName: 'notifications' },
 ] as const satisfies readonly BottomNavItem[];
 
-export interface BottomNavOptions {
-  /** Opt-in experimental features; Computers is hidden until enabled. */
-  experimentalFeatures?: boolean;
-  /** Computers is account-only, like its left-rail entry. */
-  signedIn?: boolean;
-}
-
-/** Tabs for the mobile bar: the fixed tabs plus Computers for opted-in users. */
-export function bottomNavItemsFor({
-  experimentalFeatures = false,
-  signedIn = false,
-}: BottomNavOptions = {}): BottomNavItem[] {
-  const items: BottomNavItem[] = [...BOTTOM_NAV_ITEMS];
-  if (signedIn && experimentalFeatures) {
-    items.push({ id: 'computers', labelKey: 'nav.computers', iconName: 'monitor' });
-  }
-  return items;
+/**
+ * Tabs for the mobile bar. Computers is deliberately not one of them: it is a
+ * toolbox entry, and the bar keeps only the primary destinations.
+ */
+export function bottomNavItemsFor(): BottomNavItem[] {
+  return [...BOTTOM_NAV_ITEMS];
 }
 
 const AVATAR_KEY = /^avatar\/[A-Za-z0-9_-]{1,128}$/;

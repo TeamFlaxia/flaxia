@@ -22,12 +22,9 @@ export function viewToBottomNavId(view: string): string {
       return 'account';
     case 'notifications':
       return 'notifications';
-    // Experimental tab: present in the bar only while the feature is enabled,
-    // so the id simply matches nothing when it is off.
-    case 'computers':
-      return 'computers';
     // Detail/drawer-only surfaces: no bottom tab owns them, so the bar must
     // clear (returning '' here is what prevents a stale "Arcade" highlight).
+    case 'computers':
     case 'maps':
     case 'translate':
     case 'mail':

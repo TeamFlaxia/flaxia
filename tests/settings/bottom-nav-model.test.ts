@@ -20,23 +20,12 @@ describe('svelte/bottom-nav-model', () => {
     );
   });
 
-  it('appends computers only for opted-in signed-in users', () => {
-    const base = BOTTOM_NAV_ITEMS.map((item) => item.id);
+  it('never adds computers to the mobile bar', () => {
     assert.deepEqual(
       bottomNavItemsFor().map((item) => item.id),
-      base,
+      BOTTOM_NAV_ITEMS.map((item) => item.id),
     );
-    assert.deepEqual(
-      bottomNavItemsFor({ experimentalFeatures: true }).map((item) => item.id),
-      base,
-    );
-    assert.deepEqual(
-      bottomNavItemsFor({ experimentalFeatures: true, signedIn: true }).map((item) => item.id),
-      [...base, 'computers'],
-    );
-    const computers = bottomNavItemsFor({ experimentalFeatures: true, signedIn: true }).at(-1);
-    assert.equal(computers?.labelKey, 'nav.computers');
-    assert.equal(computers?.iconName, 'monitor');
+    assert.ok(!bottomNavItemsFor().some((item) => item.id === 'computers'));
   });
 
   it('accepts only the server avatar key shape', () => {

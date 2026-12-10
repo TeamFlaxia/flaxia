@@ -164,7 +164,7 @@ describe('Flaxia Computers route', () => {
     assert.ok(!navToolItemsFor(true).some((item) => item.id === 'computers'));
     assert.ok(!navToolItemsFor(false, { experimentalFeatures: true }).some((item) => item.id === 'computers'));
     assert.ok(!navItemsFor(true).some((item) => item.id === 'computers'));
-    assert.equal(viewToBottomNavId('computers'), 'computers');
+    assert.equal(viewToBottomNavId('computers'), '');
   });
 });
 
