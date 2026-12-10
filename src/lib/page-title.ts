@@ -15,6 +15,7 @@ const TITLES: Array<[RegExp, () => string]> = [
   [/^\/maps/, () => t('nav.maps')],
   [/^\/translate/, () => t('nav.translate')],
   [/^\/docs/, () => t('docs.title')],
+  [/^\/aboutus/, () => t('aboutus.title')],
   [/^\/about/, () => t('legal.about_title')],
   [/^\/terms/, () => t('legal.terms_title')],
   [/^\/privacy/, () => t('legal.privacy_title')],
