@@ -25,9 +25,9 @@ const PRODUCTS = [
     external: true,
   },
   {
-    nameKey: 'aboutus.product_unkernel_name',
-    descKey: 'aboutus.product_unkernel_desc',
-    href: 'https://github.com/TeamFlaxia/unkernel',
+    nameKey: 'aboutus.product_theia_name',
+    descKey: 'aboutus.product_theia_desc',
+    href: 'https://github.com/TeamFlaxia/theia',
     external: true,
   },
   {
