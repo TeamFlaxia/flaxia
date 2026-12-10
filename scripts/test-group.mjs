@@ -12,6 +12,7 @@ const groups = {
     'architecture',
     'csp-hashes',
     'deploy-targets',
+    'design-language',
     'dev-worker-watch',
     'docs-manifest-build',
     'experiment',

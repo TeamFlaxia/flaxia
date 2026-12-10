@@ -85,6 +85,7 @@ CI run with npm).
 - Shared modules for sandbox rendering, R2 uploads, billing — no duplication
 - New API routes go in `functions/api/routes/*.ts` and are mounted in `functions/api/[[route]].ts`
 - New SNS UI code uses `flaxia-render` (source `packages/flaxia-render/`, app boundary `src/lib/render/index.ts`) and `src/lib/layout/`; `innerHTML` is not a rendering primitive for dynamic content (see `docs/rendering.md`)
+- UI colours come from the Flaxia design language (`@flaxia/design-language`, spec in the `flaxia-design-language` repo); do not add raw colour literals. `npm run check:design` enforces it (see `design/README.md`)
 
 ## Important Constraints
 - Post text: ≤ 200 characters for every stored post
