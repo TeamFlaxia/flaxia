@@ -264,6 +264,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx @biomejs/biome ci .
       - run: npm run check:file-size
+      - run: npm run check:design
 
   guardrails:
     runs-on: ubuntu-latest
