@@ -135,7 +135,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@capacitor/assets": "^4.0.0",
-    "@capacitor/cli": "^8.3.4",
+    "@capacitor/cli": "^9.1.1",
     "@cloudflare/workers-types": "^5.20261016.1",
     "@flaxia/design-language": "file:vendor/flaxia-design-language-1.0.4.tgz",
     "@sveltejs/adapter-cloudflare": "^8.0.4",
