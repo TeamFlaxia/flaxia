@@ -138,7 +138,7 @@
     "@capacitor/cli": "^8.3.4",
     "@cloudflare/workers-types": "^5.20261016.1",
     "@flaxia/design-language": "file:vendor/flaxia-design-language-1.0.4.tgz",
-    "@sveltejs/adapter-cloudflare": "^8.0.4",
+    "@sveltejs/adapter-cloudflare": "^9.1.0",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.4.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
