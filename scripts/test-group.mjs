@@ -53,6 +53,7 @@ const groups = {
     'no-npm-publish',
     'crowd-node-entry',
     'computers',
+    'computers-desktop-disk',
     'computers-app-runtime',
     'computers-apps',
     'desktop-file',
