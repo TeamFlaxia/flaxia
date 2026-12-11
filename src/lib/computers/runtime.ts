@@ -30,7 +30,7 @@ import {
   COMPUTERS_WAYLAND_PORT,
   computersDiskName,
 } from './config.ts';
-import { type BootKernelOptions, bootDisk, createKernelWithDisk } from './desktop-disk.ts';
+import { type BootKernelOptions, bootDisk, confirmDesktopDisk, createKernelWithDisk } from './desktop-disk.ts';
 import { DiskLock } from './shell/disk-lock.ts';
 import { type ComputersTerminal, openTerminal } from './terminal.ts';
 
@@ -66,6 +66,8 @@ export interface ComputersRuntimeOptions {
   desktop: HTMLElement;
   onStatus?: (status: ComputersStatus) => void;
   onLog?: (line: string) => void;
+  /** A user-facing note (the desktop disk fell back to the bundled one). */
+  onNotice?: (message: string) => void;
   onWindowsChange?: () => void;
   onDisplayChange?: (mode: DisplayMode | null) => void;
   onAudioChange?: () => void;
@@ -78,6 +80,7 @@ export class ComputersRuntime {
   readonly #desktop: HTMLElement;
   readonly #onStatus: (status: ComputersStatus) => void;
   readonly #onLog: (line: string) => void;
+  readonly #onNotice: (message: string) => void;
   readonly #onWindowsChange: () => void;
   readonly #onDisplayChange: (mode: DisplayMode | null) => void;
   readonly #onAudioChange: () => void;
@@ -101,6 +104,7 @@ export class ComputersRuntime {
     this.#desktop = options.desktop;
     this.#onStatus = options.onStatus ?? (() => {});
     this.#onLog = options.onLog ?? (() => {});
+    this.#onNotice = options.onNotice ?? (() => {});
     this.#onWindowsChange = options.onWindowsChange ?? (() => {});
     this.#onDisplayChange = options.onDisplayChange ?? (() => {});
     this.#onAudioChange = options.onAudioChange ?? (() => {});
@@ -184,7 +188,7 @@ export class ComputersRuntime {
       }
       // The data disk is the desktop one: a new account boots from it, and
       // the disks of versions before it are cleared (nobody keeps them).
-      const { name: diskName, template } = await bootDisk(
+      const boot = await bootDisk(
         mod,
         this.#accountId,
         (message) => this.setStatus('booting', message),
@@ -223,7 +227,17 @@ export class ComputersRuntime {
         },
         onProgress: (progress) => this.onProgress(progress),
       };
-      const vm = await createKernelWithDisk(mod, options, diskName, template, (line) => this.log(line));
+      const { vm, fallback } = await createKernelWithDisk(mod, options, boot.name, boot.template, (line) =>
+        this.log(line),
+      );
+      // Record what seeded the disk (or clear it after a fallback) before the
+      // kernel can write: the next boot decides from it.
+      const confirmed = await confirmDesktopDisk(mod, boot, fallback, (line) => this.log(line));
+      const note = fallback ?? boot.notice ?? confirmed;
+      if (note) {
+        this.log(note);
+        this.#onNotice(note);
+      }
       this.#vm = vm;
       if (this.#disposed) {
         // dispose() ran while the kernel was starting and left the lock to
@@ -240,7 +254,7 @@ export class ComputersRuntime {
       this.setStatus('starting', 'Starting the desktop…');
       await this.attachDesktop(vm);
       if (this.#disposed) return;
-      this.setStatus('running', 'Flaxia Computers is ready.');
+      this.setStatus('running', note ? `Flaxia Computers is ready. ${note}` : 'Flaxia Computers is ready.');
     } catch (error) {
       if (this.#disposed) return;
       const message = errorMessage(error);

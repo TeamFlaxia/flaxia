@@ -14,6 +14,20 @@ export const COMPUTERS_DISK_PREFIX = 'flaxia-computers';
 export const COMPUTERS_DISK_VERSION = 'v2';
 /** Replaced data disk versions, cleared when a PC boots (their owners keep nothing). */
 export const COMPUTERS_RETIRED_DISK_VERSIONS = ['v1'] as const;
+/**
+ * The desktop data disk template's id. Bump it whenever the desktop disk is
+ * rebuilt and uploaded: a disk seeded from an older template is replaced, so
+ * a PC that once booted without the desktop apps heals instead of keeping an
+ * empty disk. The owner accepts clearing old disks.
+ */
+export const COMPUTERS_DESKTOP_DISK_TEMPLATE = 'debian-desktop-1';
+/**
+ * A disk with at least this many non-zero blocks already holds the desktop
+ * apps, so it is marked as desktop-seeded instead of replaced: the template
+ * has 228,735 blocks and the bundled empty disk has ~554, and the count only
+ * grows (a deleted file stays a zero-overwritten key).
+ */
+export const COMPUTERS_DESKTOP_DISK_ADOPT_BLOCKS = 100_000;
 export const COMPUTERS_DISPLAY_WIDTH = 1280;
 export const COMPUTERS_DISPLAY_HEIGHT = 800;
 export const COMPUTERS_MEMORY_MIB = 2048;

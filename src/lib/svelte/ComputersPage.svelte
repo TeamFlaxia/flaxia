@@ -79,6 +79,8 @@ let soundPlaying = $state(false);
 let busy = $state(false);
 let actionError = $state('');
 let notice = $state('');
+/** A persistent explanation when the desktop apps disk was not used. */
+let diskNotice = $state('');
 let appStatus = $state('');
 let bootedAt = $state(0);
 let uptimeMs = $state(0);
@@ -345,6 +347,10 @@ function makeRuntime(): ComputersRuntime {
     },
     onLog: (line) => {
       logs = [...logs.slice(-199), line];
+    },
+    onNotice: (message) => {
+      diskNotice = message;
+      setNotice(message, 12000);
     },
     onWindowsChange: () => syncWindows(),
     onDisplayChange: (mode) => {
@@ -721,10 +727,10 @@ async function reboot(): Promise<void> {
   });
 }
 
-function setNotice(message: string): void {
+function setNotice(message: string, ms = 3200): void {
   notice = message;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => (notice = ''), 3200);
+  noticeTimer = setTimeout(() => (notice = ''), ms);
 }
 
 async function refreshStorage(): Promise<void> {
@@ -867,7 +873,7 @@ let selectedIcon = $state<string | null>(null);
                       <dt>Memory</dt><dd>{COMPUTERS_MEMORY_MIB} MiB</dd>
                       <dt>Display</dt><dd>{displayMode ? `${displayMode.width}×${displayMode.height}` : `${COMPUTERS_DISPLAY_WIDTH}×${COMPUTERS_DISPLAY_HEIGHT} (idle)`}</dd>
                       <dt>Sound</dt><dd>{soundState ?? 'idle'}{soundPlaying ? ', playing' : ''}</dd>
-                      <dt>Data disk</dt><dd>{computersDiskName(currentUser.id)} ({fmtBytes(COMPUTERS_DISK_BYTES)})</dd>
+                      <dt>Data disk</dt><dd>{computersDiskName(currentUser.id)} ({fmtBytes(COMPUTERS_DISK_BYTES)}){#if diskNotice}<br />{diskNotice}{/if}</dd>
                     </dl>
                   {:else if systemSection === 'env'}
                     <dl class="xp-system-facts">
