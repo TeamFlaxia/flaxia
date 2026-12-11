@@ -36,6 +36,7 @@ const generateSitemap = async (env: Bindings): Promise<string> => {
   const staticPages = [
     { loc: `${baseUrl}/home`, changefreq: 'daily', priority: '1.0' },
     { loc: `${baseUrl}/arcade`, changefreq: 'weekly', priority: '0.9' },
+    { loc: `${baseUrl}/aboutus`, changefreq: 'monthly', priority: '0.5' },
     { loc: `${baseUrl}/privacy`, changefreq: 'monthly', priority: '0.5' },
   ];
 
