@@ -14,7 +14,6 @@ const tabs: Array<{ id: AdminTab; labelKey: string }> = [
   { id: 'counter', labelKey: 'admin_layout.tab_counter' },
   { id: 'hidden', labelKey: 'admin_layout.tab_hidden' },
   { id: 'users', labelKey: 'admin_layout.tab_users' },
-  { id: 'ads', labelKey: 'admin_layout.tab_ads' },
 ];
 
 let contentHost: HTMLDivElement;

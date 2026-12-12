@@ -31,7 +31,6 @@ export const authMiddleware = async (c: Context<{ Bindings: Bindings; Variables:
       path.startsWith('/api/audio/') ||
       path.startsWith('/api/video/') ||
       path.startsWith('/api/documents/') ||
-      (path.startsWith('/api/ads/') && path.endsWith('/payload')) ||
       path.startsWith('/api/wvfs-zip/'));
   if (skipsSession) {
     // Public GETs need no session at all. Set an explicit null so handlers that
