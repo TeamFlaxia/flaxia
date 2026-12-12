@@ -83,6 +83,14 @@ function extractHashtags(text: string): string[] {
   return [...tags];
 }
 
+async function readCreatedPost(response: Response): Promise<Post> {
+  // The commit endpoint responds with `{ post }`; unwrap it at runtime so
+  // callers receive the Post itself (the old `{ post: Post }['post']` cast was
+  // type-only and silently returned the envelope).
+  const data = (await response.json()) as { post: Post };
+  return data.post;
+}
+
 export interface SubmitInput {
   text: string;
   selectedFile: File | null;
@@ -129,7 +137,7 @@ export async function submitPost(input: SubmitInput): Promise<Post> {
     if (input.quotedPostId) form.append('quotedPostId', input.quotedPostId);
     const response = await fetch('/api/posts/commit', { method: 'POST', credentials: 'include', body: form });
     if (!response.ok) throw new Error(await errorMessage(response, 'Failed to create post'));
-    return (await response.json()) as { post: Post }['post'];
+    return readCreatedPost(response);
   }
 
   const response = await fetch('/api/posts/commit', {
@@ -150,5 +158,5 @@ export async function submitPost(input: SubmitInput): Promise<Post> {
     }),
   });
   if (!response.ok) throw new Error(await errorMessage(response, 'Failed to commit post'));
-  return (await response.json()) as { post: Post }['post'];
+  return readCreatedPost(response);
 }

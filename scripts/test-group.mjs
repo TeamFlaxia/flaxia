@@ -50,6 +50,8 @@ const groups = {
     'analytics-chart',
     // Pure unit test for the Arcade view dwell clock (no dev server required).
     'arcade-dwell',
+    // Pure unit test for the composer commit response unwrap (no dev server required).
+    'submit-post',
     'no-npm-publish',
     'crowd-node-entry',
     'computers',
