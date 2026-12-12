@@ -644,8 +644,8 @@ html.arcade-immersive #app .main-container:has(.arcade-page) .arcade-page {
    Mail, Translate and Maps are workspace surfaces, not feeds: they
    get the same treatment as the Arcade page above — the container
    stretches to 100%, the right rail is hidden for good, and the
-   left nav is flipped to the right edge with flex `order: 99`
-   (precedent: commit 3b2a19fb, the full-screen desktop shell).
+   content fills everything beside the nav. The left nav stays on the
+   left (moving it to the right edge proved annoying in practice).
    `#app` scope is required to beat the base
    `#app .main-container > :not(.left-nav):not(.right-panel)` cap
    and the `#app .mail-page { max-width: 600px }` surface rule.
@@ -678,18 +678,6 @@ html.arcade-immersive #app .main-container:has(.arcade-page) .arcade-page {
   max-width: none;
   width: 100%;
   border-right: 0;
-}
-
-/* Left nav on the right edge (same order/border swap as 3b2a19fb). */
-#app .main-container:has(.mail-page) > .left-nav,
-#app .main-container:has(.mail-thread-page) > .left-nav,
-#app .main-container:has(.mail-compose-page) > .left-nav,
-#app .main-container:has(.mail-settings-page) > .left-nav,
-#app .main-container:has(.translate-page) > .left-nav,
-#app .main-container:has(.maps-page) > .left-nav {
-  order: 99;
-  border-right: 0;
-  border-left: 1px solid var(--border);
 }
 
 /* Belt and braces: the routes already pass showRightPanel={false}; the rail
