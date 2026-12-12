@@ -4,7 +4,15 @@ import type { GeoJSONSource, Map as MapLibreMap, Marker as MapLibreMarker } from
 import { onMount } from 'svelte';
 import { handleTileFetch, rewriteTileUrl, unwrapTileUrl } from '../maps/cache.js';
 import { openRouteClient, type RouteClient } from '../maps/route-client.js';
-import type { RouteMode, RouteResultPayload } from '../maps/route-protocol.js';
+import {
+  chooseRouteStart,
+  placeKindLabel,
+  type RouteEndpoint,
+  type RouteInstruction,
+  type RouteMode,
+  type RouteResultPayload,
+  searchResultZoom,
+} from '../maps/route-protocol.js';
 import { updateMetaTags } from '../seo-meta.js';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '../../styles/redesign/maps.css';
@@ -47,9 +55,12 @@ interface StaticTile {
 }
 
 interface GeocodePlace {
+  id?: string;
   name: string;
   lat: number;
   lon: number;
+  kind?: string;
+  cityId?: string;
 }
 
 const FALLBACK_CITIES: City[] = [
@@ -114,8 +125,17 @@ let routeEnd = $state('新宿');
 let routeMode = $state<RouteMode>('auto');
 let routeStatus = $state('');
 let routeSummary = $state('');
+let routeInstructions = $state<RouteInstruction[]>([]);
 let routeBusy = $state(false);
 let routeClient: RouteClient | null = null;
+let searchQuery = $state('');
+let searchResults = $state<GeocodePlace[]>([]);
+let searchActiveIndex = $state(-1);
+let searchOpen = $state(false);
+let searchBusy = $state(false);
+let searchAbort: AbortController | null = null;
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let searchMarker: MapLibreMarker | null = null;
 
 const fallbackNote = $derived(
   fallbackReason === 'unsupported'
@@ -221,6 +241,25 @@ function placeMarker(nextLat: number, nextLon: number): void {
   if (!map || !maplibre) return;
   marker?.remove();
   marker = new maplibre.Marker({ element: locationMarkerElement(), anchor: 'center' })
+    .setLngLat([nextLon, nextLat])
+    .addTo(map);
+}
+
+function searchMarkerElement(): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'maps-search-marker';
+  el.innerHTML =
+    '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+    '<path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z" fill="var(--primary)" stroke="var(--bg-primary)" stroke-width="1.5"/>' +
+    '<circle cx="12" cy="10" r="2.5" fill="var(--bg-primary)"/>' +
+    '</svg>';
+  return el;
+}
+
+function placeSearchMarker(nextLat: number, nextLon: number): void {
+  if (!map || !maplibre) return;
+  searchMarker?.remove();
+  searchMarker = new maplibre.Marker({ element: searchMarkerElement(), anchor: 'bottom' })
     .setLngLat([nextLon, nextLat])
     .addTo(map);
 }
@@ -385,11 +424,155 @@ function modeLabel(mode: RouteMode): string {
   return '自動車';
 }
 
+function formatInstructionMeta(step: RouteInstruction): string {
+  const distance =
+    step.distanceKm > 0
+      ? step.distanceKm < 1
+        ? `${Math.round(step.distanceKm * 1000)} m`
+        : `${step.distanceKm.toFixed(1)} km`
+      : '';
+  const time =
+    step.timeSec > 0
+      ? step.timeSec >= 60
+        ? `${Math.round(step.timeSec / 60)} 分`
+        : `${Math.round(step.timeSec)} 秒`
+      : '';
+  return [distance, time].filter(Boolean).join('・');
+}
+
 async function geocodePlace(query: string): Promise<GeocodePlace | null> {
   const res = await fetch(`/api/maps/geocode?q=${encodeURIComponent(query)}`, { credentials: 'include' });
   if (!res.ok) return null;
   const data = (await res.json()) as { places?: GeocodePlace[] };
   return data.places?.[0] ?? null;
+}
+
+function onSearchInput(event: Event): void {
+  const target = event.currentTarget as HTMLInputElement;
+  searchQuery = target.value;
+  scheduleSearch();
+}
+
+function scheduleSearch(): void {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = null;
+  // Abort the previous keystroke's request now, not when the debounce fires,
+  // so a slow response cannot repaint stale results in the meantime.
+  searchAbort?.abort();
+  searchAbort = null;
+  searchBusy = false;
+  const query = searchQuery.trim();
+  if (!query) {
+    searchResults = [];
+    searchActiveIndex = -1;
+    searchOpen = false;
+    return;
+  }
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    void runSearch(query);
+  }, 250);
+}
+
+async function runSearch(query: string): Promise<void> {
+  searchAbort?.abort();
+  const controller = new AbortController();
+  searchAbort = controller;
+  searchBusy = true;
+  try {
+    const res = await fetch(`/api/maps/geocode?q=${encodeURIComponent(query)}`, {
+      credentials: 'include',
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error('geocode unavailable');
+    const data = (await res.json()) as { places?: GeocodePlace[] };
+    if (destroyed || controller.signal.aborted) return;
+    searchResults = (data.places ?? []).slice(0, 8);
+    searchActiveIndex = searchResults.length > 0 ? 0 : -1;
+    searchOpen = searchResults.length > 0;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'AbortError') return;
+    if (destroyed || controller.signal.aborted) return;
+    searchResults = [];
+    searchActiveIndex = -1;
+    searchOpen = false;
+  } finally {
+    if (!controller.signal.aborted && !destroyed) searchBusy = false;
+  }
+}
+
+function closeSearch(clear: boolean): void {
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+  searchAbort?.abort();
+  searchAbort = null;
+  searchOpen = false;
+  searchResults = [];
+  searchActiveIndex = -1;
+  searchBusy = false;
+  if (clear) searchQuery = '';
+}
+
+function onSearchKeydown(event: KeyboardEvent): void {
+  if (event.key === 'ArrowDown') {
+    if (searchResults.length === 0) return;
+    event.preventDefault();
+    searchOpen = true;
+    searchActiveIndex = (searchActiveIndex + 1) % searchResults.length;
+    return;
+  }
+  if (event.key === 'ArrowUp') {
+    if (searchResults.length === 0) return;
+    event.preventDefault();
+    searchOpen = true;
+    searchActiveIndex = (searchActiveIndex - 1 + searchResults.length) % searchResults.length;
+    return;
+  }
+  if (event.key === 'Enter') {
+    if (searchResults.length === 0) return;
+    const index = searchActiveIndex >= 0 && searchActiveIndex < searchResults.length ? searchActiveIndex : 0;
+    const place = searchResults[index];
+    if (place) {
+      event.preventDefault();
+      selectSearchResult(place);
+    }
+    return;
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeSearch(true);
+  }
+}
+
+function selectSearchResult(place: GeocodePlace): void {
+  closeSearch(false);
+  searchQuery = place.name;
+  routeEnd = place.name;
+
+  const targetZoom = searchResultZoom(map?.getZoom() ?? zoom);
+  lat = place.lat;
+  lon = place.lon;
+  zoom = Math.round(targetZoom);
+  if (map) {
+    map.flyTo({ center: [place.lon, place.lat], zoom: targetZoom, essential: true });
+  } else if (fallbackReason) {
+    renderStaticMap();
+  }
+  placeSearchMarker(place.lat, place.lon);
+  void routeToSearchPlace(place);
+}
+
+async function routeToSearchPlace(place: GeocodePlace): Promise<void> {
+  const destination: RouteEndpoint = { name: place.name, lat: place.lat, lon: place.lon };
+  const choice = chooseRouteStart(routeStart, currentLocation);
+  if (!choice) {
+    routeStatus = '出発地を入力するか現在地を取得してください';
+    return;
+  }
+  const start: RouteEndpoint | string = choice.kind === 'name' ? choice.name : choice.point;
+  await executeRoute(start, destination);
 }
 
 function cityForPoint(pointLat: number, pointLon: number): City {
@@ -420,6 +603,7 @@ function routeFeature(result: RouteResultPayload): GeoJSON.Feature<GeoJSON.LineS
 
 function clearRouteLine(): void {
   routeSummary = '';
+  routeInstructions = [];
   if (!map) return;
   try {
     if (map.getLayer('route-line')) map.removeLayer('route-line');
@@ -452,16 +636,14 @@ function drawRoute(result: RouteResultPayload): void {
   map.fitBounds(bounds, { padding: 48, maxZoom: 15 });
 }
 
-async function submitRoute(event: SubmitEvent): Promise<void> {
-  event.preventDefault();
-  if (routeBusy) return;
+async function resolveRouteEndpoint(input: RouteEndpoint | string): Promise<RouteEndpoint | null> {
+  if (typeof input !== 'string') return input;
+  const place = await geocodePlace(input);
+  return place ? { name: place.name, lat: place.lat, lon: place.lon } : null;
+}
 
-  const startQuery = routeStart.trim();
-  const endQuery = routeEnd.trim();
-  if (!startQuery || !endQuery) {
-    routeStatus = '出発地と目的地を入力してください';
-    return;
-  }
+async function executeRoute(startInput: RouteEndpoint | string, endInput: RouteEndpoint | string): Promise<void> {
+  if (routeBusy) return;
   if (!map) {
     routeStatus = '地図を読み込めていないためルートを表示できません';
     return;
@@ -469,10 +651,14 @@ async function submitRoute(event: SubmitEvent): Promise<void> {
 
   routeBusy = true;
   clearRouteLine();
-  routeStatus = '地点を検索しています…';
+  const needsGeocode = typeof startInput === 'string' || typeof endInput === 'string';
+  routeStatus = needsGeocode ? '地点を検索しています…' : 'ルートを計算しています…';
 
   try {
-    const [startPlace, endPlace] = await Promise.all([geocodePlace(startQuery), geocodePlace(endQuery)]);
+    const [startPlace, endPlace] = await Promise.all([
+      resolveRouteEndpoint(startInput),
+      resolveRouteEndpoint(endInput),
+    ]);
     if (destroyed) return;
     if (!startPlace || !endPlace) {
       routeStatus = '地点が見つかりませんでした';
@@ -502,6 +688,7 @@ async function submitRoute(event: SubmitEvent): Promise<void> {
     activeCity = city;
     drawRoute(result);
     routeStatus = '';
+    routeInstructions = result.instructions ?? [];
     const minutes = Math.max(1, Math.round(result.durationSec / 60));
     routeSummary = `距離 ${result.distanceKm.toFixed(1)} km・所要時間 約 ${minutes} 分（${modeLabel(result.mode)}）`;
   } catch (error) {
@@ -511,6 +698,20 @@ async function submitRoute(event: SubmitEvent): Promise<void> {
   } finally {
     if (!destroyed) routeBusy = false;
   }
+}
+
+async function submitRoute(event: SubmitEvent): Promise<void> {
+  event.preventDefault();
+  if (routeBusy) return;
+
+  const startQuery = routeStart.trim();
+  const endQuery = routeEnd.trim();
+  if (!startQuery || !endQuery) {
+    routeStatus = '出発地と目的地を入力してください';
+    return;
+  }
+
+  await executeRoute(startQuery, endQuery);
 }
 
 onMount(() => {
@@ -525,6 +726,12 @@ onMount(() => {
 
   return () => {
     destroyed = true;
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    searchAbort?.abort();
+    searchAbort = null;
     weatherAbort?.abort();
     routeClient?.dispose();
     routeClient = null;
@@ -539,6 +746,7 @@ onMount(() => {
     map?.remove();
     map = null;
     marker = null;
+    searchMarker = null;
     maplibre = null;
   };
 });
@@ -555,6 +763,57 @@ onMount(() => {
       </div>
       <span class="maps-static-marker" aria-hidden="true"></span>
       <p class="maps-static-note">{fallbackNote}</p>
+    </div>
+    <div class="maps-place-search" data-testid="maps-place-search">
+      <div class="maps-place-search-card">
+        <span class="maps-place-search-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"></circle>
+            <path d="m16.5 16.5 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+        </span>
+        <input
+          class="maps-place-search-input"
+          type="search"
+          value={searchQuery}
+          oninput={onSearchInput}
+          onkeydown={onSearchKeydown}
+          placeholder="場所を検索"
+          aria-label="場所を検索"
+          autocomplete="off"
+          data-testid="maps-place-search-input"
+        />
+        {#if searchQuery}
+          <button
+            class="maps-place-search-clear"
+            type="button"
+            aria-label="検索をクリア"
+            onclick={() => closeSearch(true)}
+          >
+            ×
+          </button>
+        {/if}
+      </div>
+      {#if searchOpen}
+        <div class="maps-place-search-results" data-testid="maps-place-search-results">
+          {#each searchResults as place, index (place.id ?? `${place.name}-${place.lat}-${place.lon}`)}
+            <button
+              class="maps-place-result"
+              class:maps-place-result--active={index === searchActiveIndex}
+              type="button"
+              onclick={() => selectSearchResult(place)}
+              onmouseenter={() => (searchActiveIndex = index)}
+            >
+              <span class="maps-place-result-name">{place.name}</span>
+              <span class="maps-place-result-kind">{placeKindLabel(place.kind)}</span>
+            </button>
+          {/each}
+        </div>
+      {:else if searchBusy}
+        <div class="maps-place-search-results">
+          <p class="maps-place-search-empty">検索中…</p>
+        </div>
+      {/if}
     </div>
     <div
       class="maps-cache-indicator"
@@ -618,6 +877,18 @@ onMount(() => {
       {/if}
       {#if routeSummary}
         <p class="maps-pack-status" data-testid="maps-route-summary">{routeSummary}</p>
+      {/if}
+      {#if routeInstructions.length > 0}
+        <ol class="maps-route-instructions" data-testid="maps-route-instructions">
+          {#each routeInstructions as step, index (index)}
+            <li class="maps-route-step">
+              <span class="maps-route-step-text">{step.text}</span>
+              {#if formatInstructionMeta(step)}
+                <span class="maps-route-step-meta">{formatInstructionMeta(step)}</span>
+              {/if}
+            </li>
+          {/each}
+        </ol>
       {/if}
     </form>
     <div class="maps-attribution">
