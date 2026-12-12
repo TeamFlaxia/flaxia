@@ -61,10 +61,14 @@ set -euo pipefail
 CITY='${city.id}'
 BBOX='${city.bbox}'
 MAXZOOM='${city.maxZoom}'
+# @adret-maps/valhalla-wasm pins Valhalla 3.9.0. The graph must be built with
+# the same version, or the wasm engine rejects it as a different build.
+VALHALLA_IMAGE='ghcr.io/valhalla/valhalla:3.9.0'
+valhalla() { docker run --rm -v "$PWD:/work" -w /work "$VALHALLA_IMAGE" "$@"; }
 planetiler --bbox="$BBOX" --maxzoom="$MAXZOOM" --output=map.pmtiles
-valhalla_build_config --inline-config '{"type":"json","layers":[{"id":"auto","name":"auto"}]}' > valhalla.json
-valhalla_build_tiles --inline-config valhalla.json -c tile_extract.txt
-valhalla_build_extract --inline-config valhalla.json --input valhalla_tiles --output valhalla.tar
+valhalla valhalla_build_config --inline-config '{"type":"json","layers":[{"id":"auto","name":"auto"}]}' > valhalla.json
+valhalla valhalla_build_tiles --inline-config valhalla.json -c tile_extract.txt
+valhalla valhalla_build_extract --inline-config valhalla.json --input valhalla_tiles --output valhalla.tar
 `;
     await writeFile(buildSh, script, 'utf8');
     const manifest = join(cityDir, 'manifest.json');
