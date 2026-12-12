@@ -679,3 +679,39 @@ html.arcade-immersive #app .main-container:has(.arcade-page) .arcade-page {
   width: 100%;
   border-right: 0;
 }
+
+/* Left nav on the right edge (same order/border swap as 3b2a19fb). */
+#app .main-container:has(.mail-page) > .left-nav,
+#app .main-container:has(.mail-thread-page) > .left-nav,
+#app .main-container:has(.mail-compose-page) > .left-nav,
+#app .main-container:has(.mail-settings-page) > .left-nav,
+#app .main-container:has(.translate-page) > .left-nav,
+#app .main-container:has(.maps-page) > .left-nav {
+  order: 99;
+  border-right: 0;
+  border-left: 1px solid var(--border);
+}
+
+/* Belt and braces: the routes already pass showRightPanel={false}; the rail
+   stays hidden even if a prop regresses (mirrors the pages.css mail rules). */
+#app .main-container:has(.mail-page) .right-panel,
+#app .main-container:has(.mail-thread-page) .right-panel,
+#app .main-container:has(.mail-compose-page) .right-panel,
+#app .main-container:has(.mail-settings-page) .right-panel,
+#app .main-container:has(.translate-page) .right-panel,
+#app .main-container:has(.maps-page) .right-panel {
+  display: none;
+}
+
+/* The page surface itself fills the freed column. */
+#app .main-container:has(.mail-page) .mail-page,
+#app .main-container:has(.mail-thread-page) .mail-thread-page,
+#app .main-container:has(.mail-compose-page) .mail-compose-page,
+#app .main-container:has(.mail-settings-page) .mail-settings-page,
+#app .main-container:has(.translate-page) .translate-page,
+#app .main-container:has(.maps-page) .maps-page {
+  max-width: none;
+  width: 100%;
+  margin-inline: 0;
+  border-right: 0;
+}
