@@ -339,6 +339,7 @@ const groups = {
     'render-preset',
     'router',
     'status-transition',
+    'tool-arcade-layout',
     'url-guard',
     'users',
     'view-nav',
