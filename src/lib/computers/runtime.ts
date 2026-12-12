@@ -434,6 +434,9 @@ export class ComputersRuntime {
   }
 
   private async waitForGuest(vm: KernelHandle): Promise<void> {
+    // Back off from 50 ms to 500 ms (a guest that is ready soon is not kept
+    // waiting half a second), with the same 180-attempt budget as before.
+    let delay = 50;
     for (let attempt = 0; attempt < 180; attempt += 1) {
       if (this.#disposed) return;
       try {
@@ -442,7 +445,8 @@ export class ComputersRuntime {
       } catch {
         // kwtty is not serving yet; the boot is still in progress.
       }
-      await sleep(500);
+      await sleep(delay);
+      delay = Math.min(500, delay * 2);
     }
     throw new Error('Flaxia Computers user space did not become ready.');
   }
