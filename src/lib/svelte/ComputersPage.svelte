@@ -19,12 +19,12 @@ import { appById, GROUPS } from '../../lib/computers/apps/index.ts';
 import { setPageHost } from '../../lib/computers/apps/page-host.ts';
 import type { App, TerminalApp } from '../../lib/computers/apps/types.ts';
 import {
-  COMPUTERS_CPUS,
   COMPUTERS_DISK_BYTES,
   COMPUTERS_DISPLAY_HEIGHT,
   COMPUTERS_DISPLAY_WIDTH,
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_NET_ROUTES,
+  computersCpus,
   computersDevices,
   computersDiskName,
   computersImageUrl,
@@ -123,6 +123,8 @@ const maximized = $derived(
 );
 /** The guest's devices: the same defaults the runtime boots with. */
 const devices = computersDevices();
+/** The guest's CPU count: the same default the runtime boots with. */
+const cpus = computersCpus();
 const capabilities = $derived<LaunchCapabilities>({
   display: true,
   net: true,
@@ -132,7 +134,7 @@ const capabilities = $derived<LaunchCapabilities>({
   serial: false,
   bluetooth: false,
   camera: false,
-  cpus: COMPUTERS_CPUS,
+  cpus,
   distro: 'debian',
 });
 /** The guest's installed apps as launcher folders. */
@@ -222,7 +224,7 @@ function kernelJit() {
   }
 }
 const taskMachine = $derived({
-  cpus: COMPUTERS_CPUS,
+  cpus,
   memoryMiB: COMPUTERS_MEMORY_MIB,
   diskName: computersDiskName(currentUser.id),
   diskBytes: COMPUTERS_DISK_BYTES,
@@ -233,7 +235,7 @@ const taskMachine = $derived({
 const settingsFacts = $derived<SettingsFacts>({
   phase: status.phase,
   message: status.message,
-  cpus: COMPUTERS_CPUS,
+  cpus,
   memoryMiB: COMPUTERS_MEMORY_MIB,
   diskName: computersDiskName(currentUser.id),
   diskBytes: COMPUTERS_DISK_BYTES,
@@ -750,7 +752,7 @@ async function copyDiagnostics(): Promise<void> {
     'Flaxia Computers diagnostics',
     `when: ${new Date().toISOString()}`,
     `user agent: ${navigator.userAgent}`,
-    `CPUs: ${navigator.hardwareConcurrency ?? '?'} (guest ${COMPUTERS_CPUS})`,
+    `CPUs: ${navigator.hardwareConcurrency ?? '?'} (guest ${cpus})`,
     `memory: ${COMPUTERS_MEMORY_MIB} MiB`,
     `crossOriginIsolated: ${typeof crossOriginIsolated !== 'undefined' ? crossOriginIsolated : '?'}`,
     `support: ${support ? `${support.ok ? 'ok' : 'not ok'} (wasm ${support.wasm}, bigint ${support.bigint}, jspi ${support.jspi}${support.problems.length ? `: ${support.problems.join('; ')}` : ''})` : 'not checked'}`,
@@ -872,7 +874,7 @@ let selectedIcon = $state<string | null>(null);
                     <dl class="xp-system-facts">
                       <dt>State</dt><dd>{status.phase}{status.message ? `: ${status.message}` : ''}</dd>
                       <dt>Uptime</dt><dd>{fmtUptime(uptimeMs / 1000)}</dd>
-                      <dt>CPUs</dt><dd>{COMPUTERS_CPUS} guest, {navigator.hardwareConcurrency ?? '?'} host threads</dd>
+                      <dt>CPUs</dt><dd>{cpus} guest, {navigator.hardwareConcurrency ?? '?'} host threads</dd>
                       <dt>Memory</dt><dd>{COMPUTERS_MEMORY_MIB} MiB</dd>
                       <dt>Display</dt><dd>{displayMode ? `${displayMode.width}×${displayMode.height}` : `${COMPUTERS_DISPLAY_WIDTH}×${COMPUTERS_DISPLAY_HEIGHT} (idle)`}</dd>
                       <dt>Sound</dt><dd>{soundState ?? 'idle'}{soundPlaying ? ', playing' : ''}</dd>

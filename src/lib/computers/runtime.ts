@@ -28,6 +28,7 @@ import {
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_NET_ROUTES,
   COMPUTERS_WAYLAND_PORT,
+  computersCpus,
   computersDevices,
   computersDiskName,
 } from './config.ts';
@@ -210,7 +211,7 @@ export class ComputersRuntime {
         distro: this.#imageUrl,
         worker: true,
         memoryMiB: COMPUTERS_MEMORY_MIB,
-        cpus: COMPUTERS_CPUS,
+        cpus: computersCpus(),
         // Wayland apps' buffers stay in guest memory (kwshm); the Wisp proxy
         // carries the guest's TCP.
         shm: true,

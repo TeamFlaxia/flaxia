@@ -32,6 +32,17 @@ export const COMPUTERS_DISPLAY_WIDTH = 1280;
 export const COMPUTERS_DISPLAY_HEIGHT = 800;
 export const COMPUTERS_MEMORY_MIB = 2048;
 export const COMPUTERS_CPUS = 4;
+/** Firefox handles fewer worker CPUs better (the unkernel README suggests 2 there). */
+export const COMPUTERS_FIREFOX_CPUS = 2;
+
+/** The guest CPU count: 2 in Firefox, 4 elsewhere, never more than the host has. */
+export function computersCpus(
+  userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent,
+  cores = typeof navigator === 'undefined' ? 0 : (navigator.hardwareConcurrency ?? 0),
+): number {
+  const want = /\bFirefox\//.test(userAgent) ? COMPUTERS_FIREFOX_CPUS : COMPUTERS_CPUS;
+  return cores > 0 ? Math.min(want, cores) : want;
+}
 
 /** The host device backends the boot asks for; the guest's GL and Vulkan stay lazy until first use. */
 export interface ComputersDevices {
