@@ -21,13 +21,14 @@ import type { Wland } from 'wland/client';
 import { installFirefox, installMinecraft, launchFirefox, launchMinecraft } from './apps.ts';
 import { handleSource } from './buffers.ts';
 import {
-  COMPUTERS_CPUS,
   COMPUTERS_DISK_VERSION,
   COMPUTERS_DISPLAY_HEIGHT,
   COMPUTERS_DISPLAY_WIDTH,
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_NET_ROUTES,
   COMPUTERS_WAYLAND_PORT,
+  computersCpus,
+  computersDevices,
   computersDiskName,
 } from './config.ts';
 import { type BootKernelOptions, bootDisk, confirmDesktopDisk, createKernelWithDisk } from './desktop-disk.ts';
@@ -36,42 +37,9 @@ import { type ComputersTerminal, openTerminal } from './terminal.ts';
 
 type UnkernelModule = typeof import('unkernel/web');
 
-export type ComputersPhase =
-  | 'idle'
-  | 'checking'
-  | 'booting'
-  | 'starting'
-  | 'running'
-  | 'stopping'
-  | 'stopped'
-  | 'unsupported'
-  | 'error';
+export type { ComputersPhase, ComputersRuntimeOptions, ComputersStatus } from './runtime-types.ts';
 
-export interface ComputersStatus {
-  phase: ComputersPhase;
-  message: string;
-  /**
-   * How far the boot is, 0 to 1, when the kernel reports a measurable step
-   * (a download's bytes); null while it is indeterminate (compiling, starting).
-   * The boot indicator draws it as a ring, as unkernel's does.
-   */
-  progress?: number | null;
-}
-
-export interface ComputersRuntimeOptions {
-  accountId: string;
-  imageUrl: string;
-  wispServers: string[];
-  /** The page element the Wayland desktop lives in (wland owns its children). */
-  desktop: HTMLElement;
-  onStatus?: (status: ComputersStatus) => void;
-  onLog?: (line: string) => void;
-  /** A user-facing note (the desktop disk fell back to the bundled one). */
-  onNotice?: (message: string) => void;
-  onWindowsChange?: () => void;
-  onDisplayChange?: (mode: DisplayMode | null) => void;
-  onAudioChange?: () => void;
-}
+import type { ComputersPhase, ComputersRuntimeOptions, ComputersStatus } from './runtime-types.ts';
 
 export class ComputersRuntime {
   readonly #accountId: string;
@@ -201,17 +169,21 @@ export class ComputersRuntime {
         onChange: () => this.#onAudioChange?.(),
         onPlaying: () => this.#onAudioChange?.(),
       }));
+      // Guest GL/Vulkan are lazy until first use; ask only for what this
+      // browser can back (no navigator.gpu in Firefox on Linux, so no guest
+      // Vulkan there). `?devices=vk,gl` forces them on for troubleshooting.
+      const devices = computersDevices();
       const options: BootKernelOptions = {
         distro: this.#imageUrl,
         worker: true,
         memoryMiB: COMPUTERS_MEMORY_MIB,
-        cpus: COMPUTERS_CPUS,
+        cpus: computersCpus(),
         // Wayland apps' buffers stay in guest memory (kwshm); the Wisp proxy
-        // carries the guest's TCP; guest GL/Vulkan are lazy until first use.
+        // carries the guest's TCP.
         shm: true,
-        gl: true,
-        gpu: true,
-        vk: true,
+        gl: devices.gl,
+        gpu: devices.gpu,
+        vk: devices.vk,
         display: { width: COMPUTERS_DISPLAY_WIDTH, height: COMPUTERS_DISPLAY_HEIGHT },
         onDisplay: (mode) => {
           this.#displayMode = mode;
@@ -428,6 +400,9 @@ export class ComputersRuntime {
   }
 
   private async waitForGuest(vm: KernelHandle): Promise<void> {
+    // Back off from 50 ms to 500 ms (a guest that is ready soon is not kept
+    // waiting half a second), with the same 180-attempt budget as before.
+    let delay = 50;
     for (let attempt = 0; attempt < 180; attempt += 1) {
       if (this.#disposed) return;
       try {
@@ -436,7 +411,8 @@ export class ComputersRuntime {
       } catch {
         // kwtty is not serving yet; the boot is still in progress.
       }
-      await sleep(500);
+      await sleep(delay);
+      delay = Math.min(500, delay * 2);
     }
     throw new Error('Flaxia Computers user space did not become ready.');
   }

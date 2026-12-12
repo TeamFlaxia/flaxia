@@ -10,6 +10,7 @@ const groups = {
   // Repository guardrails. These need no dev server.
   guardrails: [
     'architecture',
+    'computers-config',
     'csp-hashes',
     'deploy-targets',
     'design-language',

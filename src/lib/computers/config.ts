@@ -32,6 +32,82 @@ export const COMPUTERS_DISPLAY_WIDTH = 1280;
 export const COMPUTERS_DISPLAY_HEIGHT = 800;
 export const COMPUTERS_MEMORY_MIB = 2048;
 export const COMPUTERS_CPUS = 4;
+/** Firefox handles fewer worker CPUs better (the unkernel README suggests 2 there). */
+export const COMPUTERS_FIREFOX_CPUS = 2;
+
+/** The guest CPU count: 2 in Firefox, 4 elsewhere, never more than the host has. */
+export function computersCpus(
+  userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent,
+  cores = typeof navigator === 'undefined' ? 0 : (navigator.hardwareConcurrency ?? 0),
+): number {
+  const want = /\bFirefox\//.test(userAgent) ? COMPUTERS_FIREFOX_CPUS : COMPUTERS_CPUS;
+  return cores > 0 ? Math.min(want, cores) : want;
+}
+
+/** The host device backends the boot asks for; the guest's GL and Vulkan stay lazy until first use. */
+export interface ComputersDevices {
+  /** Guest GL: Mesa's virgl on the page's WebGL2. */
+  gl: boolean;
+  /** The virtio-gpu device: /dev/dri, and with `gl` its 3D side (kept on: 2D without WebGL2). */
+  gpu: boolean;
+  /** Guest Vulkan: the page's WebGPU device. */
+  vk: boolean;
+}
+
+/**
+ * What the page's browser can back. Guest Vulkan needs `navigator.gpu`
+ * (WebGPU, which Firefox on Linux does not have); guest GL needs WebGL2.
+ * Probing a context is the only way to know WebGL2 is usable, so the probe
+ * releases it again: a page has only a handful.
+ */
+let hostDevices: { webgl2: boolean; webgpu: boolean } | null = null;
+export function computersHostDevices(): { webgl2: boolean; webgpu: boolean } {
+  if (hostDevices) return hostDevices;
+  let webgl2 = false;
+  if (typeof document !== 'undefined') {
+    try {
+      const context = document.createElement('canvas').getContext('webgl2');
+      webgl2 = !!context;
+      context?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // A blocked canvas or a lost context: boot the rest without guest GL.
+    }
+  }
+  const webgpu = typeof navigator !== 'undefined' && !!(navigator as Navigator & { gpu?: unknown }).gpu;
+  hostDevices = { webgl2, webgpu };
+  return hostDevices;
+}
+
+/**
+ * The devices a user forces on, as a comma list (`?devices=vk,gl`, or
+ * `all`), for a browser whose probe is wrong; a build can set
+ * `VITE_COMPUTERS_DEVICES` instead. Empty when nothing is forced.
+ */
+export function computersDeviceOverride(search?: string): string {
+  const params = new URLSearchParams(search ?? (typeof location === 'undefined' ? '' : location.search));
+  return params.get('devices') ?? import.meta.env.VITE_COMPUTERS_DEVICES ?? '';
+}
+
+/** The boot's device flags: what the browser can back, or what the user forced on. */
+export function computersDevices(
+  host = computersHostDevices(),
+  override = computersDeviceOverride(),
+): ComputersDevices {
+  const forced = new Set(
+    override
+      .split(',')
+      .map((name) => name.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const all = forced.has('all');
+  return {
+    gl: all || forced.has('gl') || host.webgl2,
+    // virtio-gpu is the guest's /dev/dri and the display's scanout: it is a 2D
+    // device without WebGL2, so it costs nothing to keep.
+    gpu: true,
+    vk: all || forced.has('vk') || host.webgpu,
+  };
+}
 
 /**
  * The guest's Wayland relay (wlandr, `--link vsock:2:1023`) dials this host
