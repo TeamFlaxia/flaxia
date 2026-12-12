@@ -1,6 +1,6 @@
 # Flaxia Maps & Weathers
 
-Flaxia Maps & Weathers is the `/maps` page for Flaxia: a live map with on-device tile caching and point weather. It is built to run at $0 — map data comes from OpenStreetMap via OpenFreeMap, weather from MET Norway, and the app's own endpoints run on Cloudflare free tiers and D1/KV. City PMTiles/Valhalla packs are a roadmap subproject (see [City packs (roadmap)](#city-packs-roadmap)).
+Flaxia Maps & Weathers is the `/maps` page for Flaxia: a live map with on-device tile caching, point weather and client-side routing. It is built to run at $0 — map data comes from OpenStreetMap via OpenFreeMap, weather from MET Norway, routing runs in the browser from per-city packs, and the app's own endpoints run on Cloudflare free tiers and D1/KV. City Valhalla packs are published to R2 on demand; routing stays offline-capable and serverless.
 
 ## Architecture
 
@@ -10,13 +10,13 @@ Flaxia Maps & Weathers is the `/maps` page for Flaxia: a live map with on-device
 - History (gone): PMTiles/R2 self-hosting and the `downloadPack` PMTiles target are not active in the current build. PMTiles/Valhalla infra remains only as the endpoints listed below plus `scripts/build-maps-packs.mjs`.
 - Geocoding: D1 table `maps_places`, seeded with Tokyo/Osaka/Nagoya and a set of stations/landmarks. Global import uses `scripts/import-global-gazetteer.mjs` (GeoNames `cities500`, CC-BY) — commands are spawn-arg (no shell), and invalid lat/lon rows are skipped. `GET /api/maps/geocode?q=` matches `%{q}%` over `name` and `name_norm` (case-insensitive); `%`, `_`, `\` in `q` are escaped so they are matched literally.
 - Weather: `GET /api/maps/weather?lat=&lon=` proxies MET Norway Locationforecast 2.0 (`api.met.no`), free without a key. Coordinates are rounded to 0.01° and cached in KV (10 minutes). Response is the next 48 hourly points; the UI shows current temperature plus an hourly strip. `symbolCode` is translated to Japanese labels (`clear_day` → 「晴れ」 etc.) on the client.
-- Routing: the route form is a placeholder. It resolves start/end via `GET /api/maps/geocode`, moves the map/marker, but does not compute a route line — per-mode routing (Valhalla WASM) is a roadmap item. The button currently reports the mode (auto/pedestrian/bicycle) in its status note so users are not misled into thinking a route was drawn.
+- Routing: real client-side routing with Valhalla 3.9.0 compiled to WebAssembly (`@adret-maps/valhalla-wasm`, exact-pinned). The form supports auto, pedestrian and bicycle costing; start/end are geocoded through `GET /api/maps/geocode`, the midpoint selects a curated city by bbox, and `valhallaPublished` from `GET /api/maps/cities` gates routing. The dedicated module worker (`src/lib/maps/route-worker.ts`) range-reads `<city>/valhalla.tar` to build a tar index (`src/lib/maps/route-tiles.ts`), prefetches only the level 0–2 graph tiles intersecting the padded start/end bbox (0.05° padding, max 300 tiles; absent tiles are reported), loads them into a `MemoryTileSource`, and calls the engine. Polyline6 leg shapes are decoded to a GeoJSON `LineString` (`route` source + `route-line` layer); the map fits the route bounds and the UI shows distance (km) and duration (minutes). New requests and errors clear the line. Without a WebGL map the form reports an error text and no route.
 
-## City packs (roadmap)
+## City packs
 
-The R2/PMTiles/Valhalla pack endpoints and `scripts/build-maps-packs.mjs` exist but the live `/maps` experience is OpenFreeMap. Endpoints are kept for a future self-hosted cutover:
+The R2/PMTiles/Valhalla pack endpoints and `scripts/build-maps-packs.mjs` produce self-hosted packs. The live basemap is OpenFreeMap; routing reads the published Valhalla pack for the selected city:
 
-- `GET /api/maps/packs/:city/pmtiles` / `/valhalla` — signed? (no: read-only, no auth; `Access-Control-Allow-Origin: *`, immutable caching, HTTP Range via `parseRange`). Anything that looks like an unpublished city returns 404; city slugs must match `[a-z0-9][a-z0-9-]{1,63}`. The client downloads packs with a streaming `Cache.put` (no whole-file JS buffering) capped at 100 MB.
+- `GET /api/maps/packs/:city/pmtiles` / `/valhalla` — read-only, no auth; `Access-Control-Allow-Origin: *`, immutable caching, HTTP Range via `parseRange`. Anything that looks like an unpublished city returns 404; city slugs must match `[a-z0-9][a-z0-9-]{1,63}`. The client downloads packs with a streaming `Cache.put` (no whole-file JS buffering) capped at 100 MB; routing instead range-reads tar entries on demand.
 
 Build (run in CI, not on the edge):
 
@@ -51,5 +51,6 @@ All endpoints are rate-limited per IP and need no API key.
 
 - City-level geocoding only, no street addresses.
 - No live traffic and no high-resolution weather raster.
-- Routing is per-city only (planned); long-distance or rural routing is out of scope for the $0 build.
+- Routing is per-city only and needs a published `valhalla.tar`; a route whose padded bbox needs more than 300 graph tiles is rejected with a "shorter route" message. Long-distance or rural routing is out of scope for the $0 build.
+- The routing engine downloads ~6 MB of WebAssembly once and the graph tiles for the route corridor; a city pack built with a Valhalla version other than 3.9.0 is rejected by the wasm engine.
 - The live vector tiles depend on OpenFreeMap availability; on-device cache limits tile staleness but does not replace a live source.
