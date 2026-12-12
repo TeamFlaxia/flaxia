@@ -21,7 +21,6 @@ import type { Wland } from 'wland/client';
 import { installFirefox, installMinecraft, launchFirefox, launchMinecraft } from './apps.ts';
 import { handleSource } from './buffers.ts';
 import {
-  COMPUTERS_CPUS,
   COMPUTERS_DISK_VERSION,
   COMPUTERS_DISPLAY_HEIGHT,
   COMPUTERS_DISPLAY_WIDTH,
