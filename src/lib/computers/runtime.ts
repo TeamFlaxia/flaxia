@@ -28,6 +28,7 @@ import {
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_NET_ROUTES,
   COMPUTERS_WAYLAND_PORT,
+  computersDevices,
   computersDiskName,
 } from './config.ts';
 import { type BootKernelOptions, bootDisk, confirmDesktopDisk, createKernelWithDisk } from './desktop-disk.ts';
@@ -201,17 +202,21 @@ export class ComputersRuntime {
         onChange: () => this.#onAudioChange?.(),
         onPlaying: () => this.#onAudioChange?.(),
       }));
+      // Guest GL/Vulkan are lazy until first use; ask only for what this
+      // browser can back (no navigator.gpu in Firefox on Linux, so no guest
+      // Vulkan there). `?devices=vk,gl` forces them on for troubleshooting.
+      const devices = computersDevices();
       const options: BootKernelOptions = {
         distro: this.#imageUrl,
         worker: true,
         memoryMiB: COMPUTERS_MEMORY_MIB,
         cpus: COMPUTERS_CPUS,
         // Wayland apps' buffers stay in guest memory (kwshm); the Wisp proxy
-        // carries the guest's TCP; guest GL/Vulkan are lazy until first use.
+        // carries the guest's TCP.
         shm: true,
-        gl: true,
-        gpu: true,
-        vk: true,
+        gl: devices.gl,
+        gpu: devices.gpu,
+        vk: devices.vk,
         display: { width: COMPUTERS_DISPLAY_WIDTH, height: COMPUTERS_DISPLAY_HEIGHT },
         onDisplay: (mode) => {
           this.#displayMode = mode;

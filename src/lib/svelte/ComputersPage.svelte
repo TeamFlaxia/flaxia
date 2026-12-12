@@ -25,6 +25,7 @@ import {
   COMPUTERS_DISPLAY_WIDTH,
   COMPUTERS_MEMORY_MIB,
   COMPUTERS_NET_ROUTES,
+  computersDevices,
   computersDiskName,
   computersImageUrl,
   computersWispServers,
@@ -120,12 +121,14 @@ const started = $derived(status.phase === 'running');
 const maximized = $derived(
   Object.values(windows.windows).some((w) => w.open && w.maximized) || guestWindows.some((w) => w.maximized),
 );
+/** The guest's devices: the same defaults the runtime boots with. */
+const devices = computersDevices();
 const capabilities = $derived<LaunchCapabilities>({
   display: true,
   net: true,
   sound: true,
   wayland: waylandReady,
-  vk: typeof navigator !== 'undefined' && !!(navigator as Navigator & { gpu?: unknown }).gpu,
+  vk: devices.vk,
   serial: false,
   bluetooth: false,
   camera: false,
