@@ -8,7 +8,6 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import { appHtmlInlineScriptHashes } from './scripts/app-html-hashes.mjs';
 import { CROWD_NODE_VERSION } from './shared/crowd-node.ts';
-import { ADSENSE_INLINE_BOOTSTRAP } from './src/lib/adsense-bootstrap.ts';
 import { DEFAULT_CROWD_ORCHESTRATOR_URL } from './src/lib/crowd-orchestrator-url.ts';
 import { FLASH_PLAYER_BOOTSTRAP } from './src/lib/flash-player-document.ts';
 import { pdfViewerAssetBody, pdfViewerAssetHeaders } from './src/lib/pdf-viewer-page';
@@ -123,28 +122,16 @@ export default defineConfig({
             // blob: covers the SDK's inlined workers and sandbox game assets.
             "'wasm-unsafe-eval'",
             'blob:',
-            inlineScriptHash(ADSENSE_INLINE_BOOTSTRAP),
             inlineScriptHash(FLASH_PLAYER_BOOTSTRAP),
             ...appHtmlInlineScriptHashes(),
             'https://cdn.jsdelivr.net',
             'https://unpkg.com',
             'https://static.cloudflareinsights.com',
-            'https://pagead2.googlesyndication.com',
-            'https://googleads.g.doubleclick.net',
-            'https://www.google.com',
           ],
           'script-src-attr': ['none'],
           // Remote ActivityPub media can be served over http as well as https.
           'media-src': ['self', 'http:', 'https:', 'blob:'],
-          'frame-src': [
-            'self',
-            'blob:',
-            'https://*.flaxia.app',
-            'https://googleads.g.doubleclick.net',
-            'https://www.youtube.com',
-            'https://ep2.adtrafficquality.google',
-            'https://www.google.com',
-          ],
+          'frame-src': ['self', 'blob:', 'https://*.flaxia.app', 'https://www.youtube.com'],
           'frame-ancestors': ['self'],
         },
       },
