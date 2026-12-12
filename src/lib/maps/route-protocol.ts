@@ -31,12 +31,30 @@ export interface RouteProgressMessage {
   message: string;
 }
 
+/** One maneuver of a route, formatted for the guidance list. */
+export interface RouteInstruction {
+  text: string;
+  distanceKm: number;
+  timeSec: number;
+}
+
 export interface RouteResultPayload {
   geometry: RouteGeometry;
   distanceKm: number;
   durationSec: number;
   mode: RouteMode;
+  instructions: RouteInstruction[];
 }
+
+/** A resolved point the route can start or end at. */
+export interface RouteEndpoint {
+  name?: string;
+  lat: number;
+  lon: number;
+}
+
+/** The start the route form should use, before a name is geocoded. */
+export type RouteStartChoice = { kind: 'name'; name: string } | { kind: 'point'; point: RouteEndpoint } | null;
 
 export interface RouteResultMessage extends RouteResultPayload {
   id: number;
@@ -58,8 +76,15 @@ export interface RoutePathRequest {
 }
 
 /** The subset of a Valhalla response this client reads. */
+interface ValhallaManeuver {
+  instruction?: string;
+  length?: number;
+  time?: number;
+}
+
 interface ValhallaLeg {
   shape?: string;
+  maneuvers?: ValhallaManeuver[];
 }
 
 interface ValhallaTrip {
@@ -151,7 +176,76 @@ export function buildRouteResult(mode: RouteMode, response: unknown): RouteResul
     distanceKm,
     durationSec,
     mode,
+    instructions: extractRouteInstructions(response),
   };
+}
+
+/**
+ * Pull the first few maneuvers out of a Valhalla trip so the UI can show a
+ * short guidance list. Accepts either the full `/route` response or the trip
+ * object alone, and caps the result (six by default).
+ */
+export function extractRouteInstructions(response: unknown, limit = 6): RouteInstruction[] {
+  const max = Math.min(50, Math.max(0, Math.floor(limit)));
+  if (max === 0) return [];
+
+  const trip = isRecord(response) && isRecord(response.trip) ? response.trip : response;
+  const legs = isRecord(trip) && Array.isArray(trip.legs) ? trip.legs : [];
+  const instructions: RouteInstruction[] = [];
+
+  for (const leg of legs) {
+    if (!isRecord(leg) || !Array.isArray(leg.maneuvers)) continue;
+    for (const maneuver of leg.maneuvers) {
+      if (!isRecord(maneuver)) continue;
+      const text = typeof maneuver.instruction === 'string' ? maneuver.instruction.trim() : '';
+      if (!text) continue;
+      instructions.push({
+        text,
+        distanceKm: finiteNumber(maneuver.length),
+        timeSec: finiteNumber(maneuver.time),
+      });
+      if (instructions.length >= max) return instructions;
+    }
+  }
+
+  return instructions;
+}
+
+/** Short Japanese label for the place kind shown in search results. */
+export function placeKindLabel(kind: string | null | undefined): string {
+  switch (kind) {
+    case 'station':
+      return '駅';
+    case 'landmark':
+      return '名所';
+    case 'city':
+      return '都市';
+    default:
+      return '地点';
+  }
+}
+
+/** Keep a selected place readable: never zoom in less than city-block level. */
+export function searchResultZoom(currentZoom: number): number {
+  const base = Number.isFinite(currentZoom) ? currentZoom : 14;
+  return Math.max(base, 14);
+}
+
+/**
+ * Decide how the route form starts when a search result becomes the
+ * destination: a typed start field wins, then the current location, else the
+ * caller should ask the user for a start.
+ */
+export function chooseRouteStart(
+  startQuery: string,
+  currentLocation: { lat: number; lon: number } | null,
+): RouteStartChoice {
+  const name = startQuery.trim();
+  if (name) return { kind: 'name', name };
+  if (currentLocation) {
+    return { kind: 'point', point: { name: '現在地', lat: currentLocation.lat, lon: currentLocation.lon } };
+  }
+  return null;
 }
 
 /** A short Japanese message for a Valhalla error or a thrown worker error. */
@@ -192,4 +286,8 @@ function describeValhallaError(code: number | undefined, detail: string | undefi
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+function finiteNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }

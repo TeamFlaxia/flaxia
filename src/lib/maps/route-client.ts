@@ -45,8 +45,14 @@ export function openRouteClient(): RouteClient {
       return;
     }
 
-    const { geometry, distanceKm, durationSec, mode } = message;
-    request.resolve({ geometry, distanceKm, durationSec, mode });
+    const { geometry, distanceKm, durationSec, mode, instructions } = message;
+    request.resolve({
+      geometry,
+      distanceKm,
+      durationSec,
+      mode,
+      instructions: instructions ?? [],
+    });
   }
 
   function handleError(event: ErrorEvent): void {

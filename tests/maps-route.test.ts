@@ -3,8 +3,12 @@ import { describe, it } from 'node:test';
 import {
   buildRouteResult,
   buildValhallaRequest,
+  chooseRouteStart,
   decodePolyline6,
+  extractRouteInstructions,
+  placeKindLabel,
   routeErrorMessage,
+  searchResultZoom,
 } from '../src/lib/maps/route-protocol.ts';
 import {
   fetchRouteTiles,
@@ -235,5 +239,91 @@ describe('worker protocol', () => {
   it('turns Valhalla error JSON into a readable message', () => {
     assert.match(routeErrorMessage({ error: 'No path could be found', error_code: 442 }), /経路/);
     assert.throws(() => buildRouteResult('auto', { error: 'No path could be found', error_code: 442 }), /経路/);
+  });
+
+  it('carries maneuver instructions through buildRouteResult', () => {
+    const result = buildRouteResult('auto', {
+      trip: {
+        summary: { length: 1.2, time: 420 },
+        legs: [
+          {
+            shape: 'oao`cAwnqjiGowH_ccFfki@naaC',
+            maneuvers: [
+              { instruction: '北へ進む', length: 0.4, time: 120 },
+              { instruction: '右折して駅前通りへ', length: 0.8, time: 300 },
+              { instruction: '', length: 0.1, time: 10 },
+            ],
+          },
+        ],
+      },
+    });
+
+    assert.deepEqual(result.instructions, [
+      { text: '北へ進む', distanceKm: 0.4, timeSec: 120 },
+      { text: '右折して駅前通りへ', distanceKm: 0.8, timeSec: 300 },
+    ]);
+  });
+});
+
+describe('route instructions', () => {
+  it('extracts maneuvers from every leg and caps the list', () => {
+    const maneuvers = Array.from({ length: 8 }, (_, index) => ({
+      instruction: `ステップ${index + 1}`,
+      length: 0.25,
+      time: 30,
+    }));
+    const trip = { legs: [{ maneuvers: maneuvers.slice(0, 3) }, { maneuvers: maneuvers.slice(3) }] };
+
+    const instructions = extractRouteInstructions({ trip });
+    assert.equal(instructions.length, 6);
+    assert.deepEqual(instructions[0], { text: 'ステップ1', distanceKm: 0.25, timeSec: 30 });
+    assert.equal(instructions[5]?.text, 'ステップ6');
+
+    assert.deepEqual(extractRouteInstructions({ trip }, 2), [
+      { text: 'ステップ1', distanceKm: 0.25, timeSec: 30 },
+      { text: 'ステップ2', distanceKm: 0.25, timeSec: 30 },
+    ]);
+    assert.deepEqual(extractRouteInstructions({ trip }, 0), []);
+  });
+
+  it('accepts a bare trip and defaults missing metrics to zero', () => {
+    const instructions = extractRouteInstructions({
+      legs: [{ maneuvers: [{ instruction: '  目的地に到着  ' }, null, { instruction: '直進', time: 45 }] }],
+    });
+
+    assert.deepEqual(instructions, [
+      { text: '目的地に到着', distanceKm: 0, timeSec: 0 },
+      { text: '直進', distanceKm: 0, timeSec: 45 },
+    ]);
+  });
+});
+
+describe('place search helpers', () => {
+  it('gives Japanese labels for known place kinds', () => {
+    assert.equal(placeKindLabel('station'), '駅');
+    assert.equal(placeKindLabel('landmark'), '名所');
+    assert.equal(placeKindLabel('city'), '都市');
+    assert.equal(placeKindLabel('other'), '地点');
+    assert.equal(placeKindLabel(undefined), '地点');
+  });
+
+  it('never zooms in closer than z14 when flying to a result', () => {
+    assert.equal(searchResultZoom(10), 14);
+    assert.equal(searchResultZoom(14), 14);
+    assert.equal(searchResultZoom(16.4), 16.4);
+    assert.equal(searchResultZoom(Number.NaN), 14);
+  });
+
+  it('prefers a typed start, then the current location, then no route', () => {
+    assert.deepEqual(chooseRouteStart('  東京駅  ', null), { kind: 'name', name: '東京駅' });
+    assert.deepEqual(chooseRouteStart('', { lat: 35.68, lon: 139.76 }), {
+      kind: 'point',
+      point: { name: '現在地', lat: 35.68, lon: 139.76 },
+    });
+    assert.deepEqual(chooseRouteStart('   ', { lat: 1, lon: 2 }), {
+      kind: 'point',
+      point: { name: '現在地', lat: 1, lon: 2 },
+    });
+    assert.equal(chooseRouteStart('   ', null), null);
   });
 });
