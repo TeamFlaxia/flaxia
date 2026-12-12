@@ -124,7 +124,7 @@
     "maplibre-gl": "^6.17.0",
     "markdown-it": "^15.0.3",
     "nanoid": "^6.0.1",
-    "pdfjs-dist": "^6.3.289",
+    "pdfjs-dist": "^6.5.438",
     "postal-mime": "^4.2.1",
     "qrcode": "^1.5.4",
     "stripe": "^23.2.0",
