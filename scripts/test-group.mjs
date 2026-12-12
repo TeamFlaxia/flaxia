@@ -320,6 +320,7 @@ const groups = {
     'mail-routing',
     'mail-search',
     'maps',
+    'maps-route',
     'native-api',
     'native-crowd',
     'native-fetch',
