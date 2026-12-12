@@ -1,8 +1,10 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
-import type { Map as MapLibreMap, Marker as MapLibreMarker } from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap, Marker as MapLibreMarker } from 'maplibre-gl';
 import { onMount } from 'svelte';
 import { handleTileFetch, rewriteTileUrl, unwrapTileUrl } from '../maps/cache.js';
+import { createRouteClient, type RouteClient } from '../maps/route-client.js';
+import type { RouteMode, RouteResultPayload } from '../maps/route-protocol.js';
 import { updateMetaTags } from '../seo-meta.js';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '../../styles/redesign/maps.css';
@@ -42,6 +44,12 @@ type WeatherState = { status: 'loading' } | { status: 'error' } | { status: 'rea
 interface StaticTile {
   key: string;
   src: string;
+}
+
+interface GeocodePlace {
+  name: string;
+  lat: number;
+  lon: number;
 }
 
 const FALLBACK_CITIES: City[] = [
@@ -101,6 +109,13 @@ let tiles = $state<StaticTile[]>([]);
 let weather = $state<WeatherState>({ status: 'loading' });
 let cacheState = $state<'live' | 'hit' | 'miss' | 'offline'>('live');
 let cacheLabel = $state('ライブ表示');
+let routeStart = $state('東京駅');
+let routeEnd = $state('新宿');
+let routeMode = $state<RouteMode>('auto');
+let routeStatus = $state('');
+let routeSummary = $state('');
+let routeBusy = $state(false);
+let routeClient: RouteClient | null = null;
 
 const fallbackNote = $derived(
   fallbackReason === 'unsupported'
@@ -364,6 +379,140 @@ async function loadWeather(): Promise<void> {
   }
 }
 
+function modeLabel(mode: RouteMode): string {
+  if (mode === 'pedestrian') return '徒歩';
+  if (mode === 'bicycle') return '自転車';
+  return '自動車';
+}
+
+async function geocodePlace(query: string): Promise<GeocodePlace | null> {
+  const res = await fetch(`/api/maps/geocode?q=${encodeURIComponent(query)}`, { credentials: 'include' });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { places?: GeocodePlace[] };
+  return data.places?.[0] ?? null;
+}
+
+function cityForPoint(pointLat: number, pointLon: number): City {
+  const containing = cities.find(
+    (city) =>
+      pointLon >= city.bbox[0] && pointLon <= city.bbox[2] && pointLat >= city.bbox[1] && pointLat <= city.bbox[3],
+  );
+  return containing ?? cities.find((city) => city.id === activeCity.id) ?? activeCity;
+}
+
+function routeLineColor(): string | null {
+  if (typeof getComputedStyle === 'function') {
+    const value = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
+    if (value) return value;
+  }
+  // No design token available (e.g. tests): let MapLibre use its default colour
+  // instead of introducing a raw colour literal.
+  return null;
+}
+
+function routeFeature(result: RouteResultPayload): GeoJSON.Feature<GeoJSON.LineString> {
+  return {
+    type: 'Feature',
+    properties: {},
+    geometry: { type: 'LineString', coordinates: result.geometry.coordinates },
+  };
+}
+
+function clearRouteLine(): void {
+  routeSummary = '';
+  if (!map) return;
+  try {
+    if (map.getLayer('route-line')) map.removeLayer('route-line');
+    if (map.getSource('route')) map.removeSource('route');
+  } catch {
+    // The style may have been replaced before the route layer was added.
+  }
+}
+
+function drawRoute(result: RouteResultPayload): void {
+  if (!map || !maplibre) return;
+  const feature = routeFeature(result);
+  const source = map.getSource('route') as GeoJSONSource | undefined;
+  if (source) {
+    source.setData(feature);
+  } else {
+    map.addSource('route', { type: 'geojson', data: feature });
+    const color = routeLineColor();
+    map.addLayer({
+      id: 'route-line',
+      type: 'line',
+      source: 'route',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { ...(color ? { 'line-color': color } : {}), 'line-width': 5, 'line-opacity': 0.9 },
+    });
+  }
+
+  const bounds = new maplibre.LngLatBounds();
+  for (const coordinate of result.geometry.coordinates) bounds.extend(coordinate);
+  map.fitBounds(bounds, { padding: 48, maxZoom: 15 });
+}
+
+async function submitRoute(event: SubmitEvent): Promise<void> {
+  event.preventDefault();
+  if (routeBusy) return;
+
+  const startQuery = routeStart.trim();
+  const endQuery = routeEnd.trim();
+  if (!startQuery || !endQuery) {
+    routeStatus = '出発地と目的地を入力してください';
+    return;
+  }
+  if (!map) {
+    routeStatus = '地図を読み込めていないためルートを表示できません';
+    return;
+  }
+
+  routeBusy = true;
+  clearRouteLine();
+  routeStatus = '地点を検索しています…';
+
+  try {
+    const [startPlace, endPlace] = await Promise.all([geocodePlace(startQuery), geocodePlace(endQuery)]);
+    if (destroyed) return;
+    if (!startPlace || !endPlace) {
+      routeStatus = '地点が見つかりませんでした';
+      return;
+    }
+
+    const city = cityForPoint((startPlace.lat + endPlace.lat) / 2, (startPlace.lon + endPlace.lon) / 2);
+    if (!city.valhallaPublished) {
+      routeStatus = 'ルーティングデータは未配信です';
+      return;
+    }
+
+    routeClient ??= createRouteClient();
+    const result = await routeClient.route(
+      {
+        packUrl: `/api/maps/packs/${city.id}/valhalla`,
+        start: [startPlace.lon, startPlace.lat],
+        end: [endPlace.lon, endPlace.lat],
+        costing: routeMode,
+      },
+      (message) => {
+        if (!destroyed) routeStatus = message;
+      },
+    );
+    if (destroyed) return;
+
+    activeCity = city;
+    drawRoute(result);
+    routeStatus = '';
+    const minutes = Math.max(1, Math.round(result.durationSec / 60));
+    routeSummary = `距離 ${result.distanceKm.toFixed(1)} km・所要時間 約 ${minutes} 分（${modeLabel(result.mode)}）`;
+  } catch (error) {
+    if (destroyed) return;
+    clearRouteLine();
+    routeStatus = error instanceof Error ? error.message : 'ルートを計算できませんでした';
+  } finally {
+    if (!destroyed) routeBusy = false;
+  }
+}
+
 onMount(() => {
   updateMetaTags({
     title: 'Flaxia Maps & Weathers',
@@ -377,6 +526,8 @@ onMount(() => {
   return () => {
     destroyed = true;
     weatherAbort?.abort();
+    routeClient?.dispose();
+    routeClient = null;
     if (maplibre && protocolRegistered) {
       try {
         maplibre.removeProtocol('flaxia-tiles');
@@ -426,6 +577,49 @@ onMount(() => {
         {/if}
       {/if}
     </div>
+    <form class="maps-route-panel" data-testid="maps-route-panel" onsubmit={submitRoute}>
+      <h2 class="maps-panel-title">ルート検索</h2>
+      <div class="maps-route-row">
+        <label for="maps-route-start">出発</label>
+        <input
+          id="maps-route-start"
+          class="maps-route-input"
+          bind:value={routeStart}
+          placeholder="例: 東京駅"
+          autocomplete="off"
+        />
+      </div>
+      <div class="maps-route-row">
+        <label for="maps-route-end">到着</label>
+        <input
+          id="maps-route-end"
+          class="maps-route-input"
+          bind:value={routeEnd}
+          placeholder="例: 新宿"
+          autocomplete="off"
+        />
+      </div>
+      <div class="maps-route-row">
+        <label for="maps-route-mode">移動手段</label>
+        <select id="maps-route-mode" class="maps-route-mode" bind:value={routeMode}>
+          <option value="auto">自動車</option>
+          <option value="pedestrian">徒歩</option>
+          <option value="bicycle">自転車</option>
+        </select>
+      </div>
+      <div class="maps-cache-actions">
+        <button class="maps-btn" type="submit" disabled={routeBusy}>
+          {routeBusy ? '計算中…' : 'ルートを検索'}
+        </button>
+        <button class="maps-btn maps-btn--ghost" type="button" onclick={clearRouteLine}>クリア</button>
+      </div>
+      {#if routeStatus}
+        <p class="maps-pack-status" data-testid="maps-route-status">{routeStatus}</p>
+      {/if}
+      {#if routeSummary}
+        <p class="maps-pack-status" data-testid="maps-route-summary">{routeSummary}</p>
+      {/if}
+    </form>
     <div class="maps-attribution">
       © OpenFreeMap © OpenMapTiles Data from OpenStreetMap / © MET Norway / © GeoNames
     </div>
