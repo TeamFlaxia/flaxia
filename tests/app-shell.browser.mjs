@@ -391,8 +391,8 @@ async function launchBrowser() {
 /**
  * Boots one page against the built app.
  *
- * Third-party requests (fonts, AdSense, the crowd node bundle) are aborted: the
- * app must render without them.
+ * Third-party requests (fonts, the crowd node bundle) are aborted: the app
+ * must render without them.
  */
 async function openApp(browser, url, stubs, viewport = { width: 1400, height: 1000 }, options = {}) {
   const page = await browser.newPage({ viewport });
