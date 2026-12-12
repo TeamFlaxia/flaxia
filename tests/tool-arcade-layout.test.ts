@@ -1,5 +1,5 @@
 // Tool pages (Mail / Translate / Maps) adopt the Arcade-style shell:
-// full-width content, right rail always hidden, left nav on the right edge.
+// full-width content, right rail always hidden, left nav staying on the left.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -65,15 +65,12 @@ describe('Arcade-style layout for tool pages', () => {
     }
   });
 
-  it('moves the left nav to the right edge with order:99', () => {
-    const nav = rulesOf(toolLayoutBlock()).find((rule) => rule.includes('> .left-nav'));
-    assert.ok(nav, 'left nav rule');
-    for (const page of TOOL_PAGES) {
-      assert.ok(nav.includes(`.main-container:has(.${page}) > .left-nav`), `.${page} left nav rule`);
-    }
-    assert.match(nav, /order: 99;/);
-    assert.match(nav, /border-left: 1px solid var\(--border\);/);
-    assert.match(nav, /border-right: 0;/);
+  it('keeps the left nav on the left', () => {
+    // Reordering the nav to the right edge was tried and reverted as annoying.
+    const rules = rulesOf(toolLayoutBlock()).join('}');
+    assert.doesNotMatch(rules, /order: 99/);
+    assert.doesNotMatch(rules, /> \.left-nav/);
+    assert.doesNotMatch(rules, /border-left/);
   });
 
   it('makes the main content flexible and full width', () => {
