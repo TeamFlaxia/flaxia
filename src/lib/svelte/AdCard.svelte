@@ -4,15 +4,16 @@
 import { onDestroy, onMount } from 'svelte';
 import type { Ad } from '../../../shared/types/post.ts';
 import { executeFlash, type FlashPlayerHandle } from '../../components/FlashPlayer.js';
-import { adImpressionTracker } from '../ad-impression-tracker.js';
+import { adPayloadUrl, isHttpUrl, localDay, reportImpressions } from '../ads/api.ts';
 import { noteViewableAd } from '../ads/timeline-client.ts';
 import { ViewabilityTracker } from '../ads-sdk/index.ts';
 import { t } from '../i18n.ts';
-import { nativeApiHref } from '../native-api.ts';
 import { isDataSaverEnabled } from '../settings.js';
 import { executeUniversalZip, type UniversalZipExecutorHandle } from '../zip-manager.js';
 
 let { ad }: { ad: Ad } = $props();
+
+const REPORT_DEBOUNCE_MS = 3000;
 
 let root = $state<HTMLDivElement>();
 let execHost = $state<HTMLDivElement>();
@@ -25,13 +26,60 @@ let zipHandle: UniversalZipExecutorHandle | null = null;
 let flashHandle: FlashPlayerHandle | null = null;
 let observer: IntersectionObserver | null = null;
 
-// AdSense is retired. Ads with no payload (ad_type === 'admax') used to render
-// a Google AdSense iframe; the legacy ad system still allows the type server
-// side, but the client now renders nothing for them so a feed never shows an
-// empty "Sponsored" shell. Self-hosted gif/image/zip/swf ads are untouched.
+// Aggregate only: counts per creative per day, flushed in batches. No user id
+// or interest signal is ever attached to a report.
+let pendingImpressions = 0;
+let pendingClicks = 0;
+let flushTimer: number | undefined;
+
+const payloadUrl = $derived(adPayloadUrl(ad.id));
+const thumbnailUrl = $derived(ad.thumbnail_url ?? null);
+const clickHref = $derived(isHttpUrl(ad.click_url) ? ad.click_url : undefined);
 const hasStage = $derived(ad.payload_type !== null);
 const gated = $derived(dataSaver && hasStage && !stage);
 const aspectRatio = $derived(ad.payload_type === 'swf' ? '4 / 3' : '16 / 9');
+
+function flushOutcome(): void {
+  if (flushTimer !== undefined) {
+    window.clearTimeout(flushTimer);
+    flushTimer = undefined;
+  }
+  if (pendingImpressions === 0 && pendingClicks === 0) return;
+
+  const report = {
+    adId: ad.id,
+    day: localDay(),
+    impressions: pendingImpressions,
+    clicks: pendingClicks,
+  };
+  pendingImpressions = 0;
+  pendingClicks = 0;
+  void reportImpressions([report]);
+}
+
+function scheduleFlush(): void {
+  if (typeof window === 'undefined') return;
+  if (flushTimer !== undefined) window.clearTimeout(flushTimer);
+  flushTimer = window.setTimeout(flushOutcome, REPORT_DEBOUNCE_MS);
+}
+
+function noteImpression(): void {
+  pendingImpressions += 1;
+  scheduleFlush();
+}
+
+function openClick(): void {
+  if (!isHttpUrl(ad.click_url)) return;
+  pendingClicks += 1;
+  flushOutcome();
+  window.open(ad.click_url, '_blank', 'noopener');
+}
+
+function onLabelClick(event: MouseEvent): void {
+  event.stopPropagation();
+  if (!clickHref) return;
+  openClick();
+}
 
 function destroyExecutors(): void {
   zipHandle?.destroy();
@@ -43,28 +91,17 @@ function destroyExecutors(): void {
 function reveal(): void {
   if (stage) return;
   stage = true;
-  adImpressionTracker.trackImpression(ad.id);
-}
-
-function directClick(): void {
-  if (!ad.click_url) return;
-  fetch(`/api/ads/${ad.id}/click`, { method: 'POST' }).catch(console.error);
-  window.open(ad.click_url, '_blank', 'noopener');
-}
-
-function onLabelClick(event: MouseEvent): void {
-  event.stopPropagation();
-  fetch(`/api/ads/${ad.id}/click`, { method: 'POST' }).catch(console.error);
 }
 
 async function runZip(): Promise<void> {
   if (!execHost || loading) return;
   loading = true;
   error = false;
-  fetch(`/api/ads/${ad.id}/play`, { method: 'POST' }).catch(console.error);
   destroyExecutors();
   try {
-    zipHandle = await executeUniversalZip(ad.id, execHost, 'wvfs');
+    // The ads service serves the ZIP directly; the sandbox origin no longer
+    // resolves ad payload keys from D1.
+    zipHandle = await executeUniversalZip(ad.id, execHost, 'legacy', payloadUrl);
     running = true;
     root?.style.setProperty('pointer-events', 'none');
     execHost.style.pointerEvents = 'auto';
@@ -80,10 +117,9 @@ async function runSwf(): Promise<void> {
   if (!execHost || loading) return;
   loading = true;
   error = false;
-  fetch(`/api/ads/${ad.id}/play`, { method: 'POST' }).catch(console.error);
   destroyExecutors();
   try {
-    flashHandle = await executeFlash(ad.id, execHost, nativeApiHref(`/api/ads/${ad.id}/payload`));
+    flashHandle = await executeFlash(ad.id, execHost, payloadUrl);
     running = true;
     root?.style.setProperty('pointer-events', 'none');
     execHost.style.pointerEvents = 'auto';
@@ -96,6 +132,7 @@ async function runSwf(): Promise<void> {
 }
 
 onMount(() => {
+  window.addEventListener('beforeunload', flushOutcome);
   if (!hasStage || dataSaver || !root) return;
   observer = new IntersectionObserver(
     (entries) => {
@@ -108,11 +145,11 @@ onMount(() => {
     { threshold: 0.5 },
   );
   observer.observe(root);
+  return () => window.removeEventListener('beforeunload', flushOutcome);
 });
 
-// Interest learning uses the SDK's viewability rule: >=50% visible for >=1s
-// while the tab is in the foreground. Legacy impression/click POSTs above are
-// untouched; this only nudges the encrypted on-device profile.
+// Interest learning and the viewable impression use the SDK's viewability rule:
+// >=50% visible for >=1s while the tab is in the foreground.
 $effect(() => {
   const target = root;
   if (!target || gated) return;
@@ -121,6 +158,7 @@ $effect(() => {
     threshold: 0.5,
     durationMs: 1000,
     onViewable: () => {
+      noteImpression();
       void noteViewableAd(ad);
     },
   });
@@ -133,87 +171,93 @@ $effect(() => {
 
 onDestroy(() => {
   observer?.disconnect();
+  flushOutcome();
   destroyExecutors();
 });
 </script>
 
-{#if hasStage}
-<div
-  class="ad-banner"
-  bind:this={root}
->
+<div class="ad-banner" bind:this={root}>
   <div class="ad-content">
     <a
       class="ad-label"
-      href={ad.click_url || undefined}
-      target={ad.click_url ? '_blank' : undefined}
-      rel={ad.click_url ? 'noopener noreferrer' : undefined}
-      onclick={ad.click_url ? onLabelClick : undefined}
+      href={clickHref}
+      target={clickHref ? '_blank' : undefined}
+      rel={clickHref ? 'noopener noreferrer' : undefined}
+      onclick={clickHref ? onLabelClick : undefined}
     >
       {t('ad_card.sponsored')}
     </a>
 
-    <div class="ad-placeholder" style:aspect-ratio={aspectRatio}>
-      {#if gated}
-        <div class="ad-gate-hint">{t('media.data_saver_placeholder')}</div>
-        <button type="button" class="ad-gate" onclick={reveal}>{t('media.data_saver_load_ad')}</button>
-      {:else if stage}
-        {#if ad.payload_type === 'gif' || ad.payload_type === 'image'}
-          <img class="ad-image" src={nativeApiHref(`/api/ads/${ad.id}/payload`)} alt="" />
-        {:else if ad.payload_type === 'zip' || ad.payload_type === 'swf'}
-          <div bind:this={execHost} class="ad-exec-host"></div>
-          {#if !running}
-            <button
-              type="button"
-              class="ad-run"
-              class:ad-run--loading={loading}
-              disabled={loading}
-              onclick={(event) => {
-                event.stopPropagation();
-                void (ad.payload_type === 'zip' ? runZip() : runSwf());
-              }}
-            >
-              {#if ad.thumbnail_key}
-                <span
-                  class="ad-run-thumb"
-                  style:background-image={`url(${nativeApiHref(`/api/thumbnail/${ad.id}`)})`}
-                ></span>
-              {/if}
-              <span class="ad-run-icon">{ad.payload_type === 'zip' ? '📦' : '🎮'}</span>
-              <span class="ad-run-label">
-                {loading
-                  ? t('ad_card.loading')
-                  : ad.payload_type === 'zip'
-                    ? t('ad_card.play_zip')
-                    : t('ad_card.play_swf')}
-              </span>
-            </button>
-          {/if}
-          {#if error}
-            <div class="ad-error">
-              {ad.payload_type === 'zip' ? t('ad_card.load_zip_error') : t('ad_card.load_swf_error')}
-            </div>
-          {/if}
-          {#if running && ad.click_url}
-            <button
-              type="button"
-              class="ad-visit"
-              onclick={(event) => {
-                event.stopPropagation();
-                directClick();
-              }}
-            >
-              {t('ad_card.visit', { url: ad.click_url })}
-            </button>
+    {#if ad.body_text}
+      <p class="ad-text">{ad.body_text}</p>
+    {/if}
+
+    {#if hasStage}
+      <div class="ad-placeholder" style:aspect-ratio={aspectRatio}>
+        {#if gated}
+          <div class="ad-gate-hint">{t('media.data_saver_placeholder')}</div>
+          <button type="button" class="ad-gate" onclick={reveal}>{t('media.data_saver_load_ad')}</button>
+        {:else if stage}
+          {#if ad.payload_type === 'gif' || ad.payload_type === 'image'}
+            <img class="ad-image" src={payloadUrl} alt="" />
+          {:else if ad.payload_type === 'zip' || ad.payload_type === 'swf'}
+            <div bind:this={execHost} class="ad-exec-host"></div>
+            {#if !running}
+              <button
+                type="button"
+                class="ad-run"
+                class:ad-run--loading={loading}
+                disabled={loading}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  void (ad.payload_type === 'zip' ? runZip() : runSwf());
+                }}
+              >
+                {#if thumbnailUrl}
+                  <span class="ad-run-thumb" style:background-image={`url(${thumbnailUrl})`}></span>
+                {/if}
+                <span class="ad-run-icon">{ad.payload_type === 'zip' ? '📦' : '🎮'}</span>
+                <span class="ad-run-label">
+                  {loading
+                    ? t('ad_card.loading')
+                    : ad.payload_type === 'zip'
+                      ? t('ad_card.play_zip')
+                      : t('ad_card.play_swf')}
+                </span>
+              </button>
+            {/if}
+            {#if error}
+              <div class="ad-error">
+                {ad.payload_type === 'zip' ? t('ad_card.load_zip_error') : t('ad_card.load_swf_error')}
+              </div>
+            {/if}
+            {#if running && clickHref}
+              <button
+                type="button"
+                class="ad-visit"
+                onclick={(event) => {
+                  event.stopPropagation();
+                  openClick();
+                }}
+              >
+                {t('ad_card.visit', { url: clickHref })}
+              </button>
+            {/if}
           {/if}
         {/if}
-      {/if}
-    </div>
+      </div>
+    {/if}
   </div>
 </div>
-{/if}
 
 <style>
+  .ad-text {
+    margin: 0 0 8px;
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
   .ad-placeholder {
     position: relative;
     width: 100%;
