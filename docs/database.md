@@ -222,35 +222,12 @@ older deployments and replayed migrations can still run their DDL; no current
 code reads or writes them. Inbox-delivered remote posts in `posts` are not
 touched. See `docs/activitypub.md`.
 
-## Ads Tables
+## Ads Tables (removed)
 
-### `ads`
-| Column | Type | Notes |
-|---|---|---|
-| id | TEXT | nanoid, PK |
-| title | TEXT | Admin label |
-| body_text | TEXT | ≤ 200 chars |
-| payload_key | TEXT | R2 key |
-| payload_type | TEXT | 'zip', 'swf', 'gif', 'image' |
-| click_url | TEXT | Destination URL |
-| active | INTEGER | 0/1 |
-| impressions | INTEGER | Counter |
-| clicks | INTEGER | Counter |
-| created_at | TEXT | |
-
-### `ad_interactions`
-| Column | Type | Notes |
-|---|---|---|
-| id | TEXT | PK |
-| ad_id | TEXT | FK → ads(id) |
-| duration_ms | INTEGER | |
-| created_at | TEXT | |
-
-### `ad_config`
-| Column | Type | Notes |
-|---|---|---|
-| key | TEXT | PK (e.g., 'every_n') |
-| value | TEXT | |
+The ad system moved to the Flaxia Ads service (`ads.flaxia.app`).
+Migration `0160_drop_legacy_ads.sql` drops `ads`, `ad_interactions` and
+`ad_config`; the service owns its own schema (`flax_ads`, `flax_ad_daily`,
+`flax_ad_config` in `flaxia-ads/packages/server/schema.sql`).
 
 ### `subscriptions`
 | Column | Type | Notes |

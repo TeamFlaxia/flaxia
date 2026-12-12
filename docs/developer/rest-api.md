@@ -308,18 +308,6 @@ SRP-6a を採用し、パスワードはサーバーに送信されません。
 
 ## 13. 広告
 
-### 公開
-
-| メソッド | パス | 説明 |
-|---|---|---|
-| GET | `/api/ads/active` | 有効広告（ランダム） |
-| POST | `/api/ads/:id/impression` | インプレッション |
-| POST | `/api/ads/:id/click` | クリック |
-| POST | `/api/ads/:id/interaction` | インタラクション時間 |
-| POST | `/api/ads/:id/play` | 再生 |
-| GET | `/api/ads/:id/payload` | 広告ペイロード |
-| PUT | `/api/ads/:id` | 広告更新 |
-
 ### 管理
 
 | メソッド | パス |

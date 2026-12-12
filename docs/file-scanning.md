@@ -214,7 +214,7 @@ copies together.
   lost. A `skipped/too_large` file remains viewable but is not marked clean. This
   covers `/api/images/*`, `/api/audio/*`,
   `/api/video/*`, `/api/zip/:postId`, `/api/thumbnail/:id`, `/api/swf/:postId`,
-  `/api/ads/:id/payload`, and the sandbox's `wvfs/` and `zip/` lookups. The
+  and the sandbox's `wvfs/` and `zip/` lookups. The
   sandbox checks the source archive before serving any CDN-cached extracted
   file, so a blocked ZIP cannot keep leaking through `wvfs/`. Reused keys clear
   stale infection markers only after D1 confirms the row is no longer infected;

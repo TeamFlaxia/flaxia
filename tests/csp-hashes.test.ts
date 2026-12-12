@@ -9,8 +9,8 @@ test('SvelteKit CSP is hash-based and covers app.html inline scripts', async () 
   const config = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
   assert.match(config, /csp:\s*\{[\s\S]*?mode:\s*'hash'/, 'hash mode works for SSR and prerender');
   assert.ok(config.includes('appHtmlInlineScriptHashes()'), 'app.html scripts must be hashed');
-  assert.ok(config.includes('inlineScriptHash(ADSENSE_INLINE_BOOTSTRAP)'));
   assert.ok(config.includes('inlineScriptHash(FLASH_PLAYER_BOOTSTRAP)'));
+  assert.doesNotMatch(config, /ADSENSE_INLINE_BOOTSTRAP/, 'AdSense bootstrap was removed');
 
   const hashes = appHtmlInlineScriptHashes(new URL('../src/app.html', import.meta.url).pathname);
   assert.ok(hashes.length > 0, 'app.html should keep the theme boot script');

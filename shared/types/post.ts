@@ -257,35 +257,16 @@ export interface TimelineState {
   maxRetries: number;
 }
 
+/**
+ * A creative mapped from the Flaxia Ads API catalog (`GET /v1/catalog`). The
+ * client never receives per-viewer metrics; counts live on the ads service.
+ */
 export interface Ad {
   id: string;
-  ad_type: 'self_hosted' | 'admax';
   body_text: string;
-  payload_key: string | null;
   payload_type: 'zip' | 'swf' | 'gif' | 'image' | null;
-  thumbnail_key?: string;
   click_url: string | null;
-  script_url?: string;
-  impressions: number;
-  clicks: number;
-}
-
-export interface AdminAd {
-  id: string;
-  title: string;
-  ad_type: 'self_hosted' | 'admax';
-  body_text: string;
-  click_url: string | null;
-  payload_key: string | null;
-  payload_type: 'zip' | 'swf' | 'gif' | 'image' | null;
-  thumbnail_key?: string;
-  script_url?: string;
-  impressions: number;
-  clicks: number;
-  active: number;
-  created_at: string;
-  ctr?: number;
-  interaction_count?: number;
+  thumbnail_url?: string | null;
 }
 
 export type TimelineItem = Post | Ad;

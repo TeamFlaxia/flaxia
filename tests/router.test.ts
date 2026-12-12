@@ -56,7 +56,7 @@ describe('parseRoute', () => {
     assert.equal(parseRoute('/admin/users', '')?.adminTab, 'users');
     assert.equal(parseRoute('/admin/analytics', '')?.adminTab, 'analytics');
     assert.equal(parseRoute('/admin/analytics/', '')?.adminTab, 'analytics');
-    assert.equal(parseRoute('/admin/ads', '')?.adminTab, 'ads');
+    assert.notEqual(parseRoute('/admin/ads', '')?.adminTab, 'ads');
   });
 
   it('returns null for sandbox routes', () => {

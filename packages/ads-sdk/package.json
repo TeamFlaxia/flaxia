@@ -1,0 +1,12 @@
+{
+  "name": "@flaxia/ads-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Privacy-first ads client SDK: encrypted on-device interest profile, int8 ranking, consent and viewability",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "license": "MIT"
+}
