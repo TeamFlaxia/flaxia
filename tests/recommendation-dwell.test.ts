@@ -3,10 +3,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { ENGAGEMENT_FORMULA } from '../functions/lib/recommendation-candidates.ts';
 
+// The production formula folds in events from a rolling "last 7 days" window
+// anchored to `now`. Fixed calendar dates therefore stop counting once they
+// age out — the suite fails months later without any code change. Derive the
+// fixture timestamp from the current time so it always stays inside the window.
+const recentEventAt = () => new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+
 // The For You score must reward actual reading time, not just reaction counts.
 // This runs the production formula against a minimal SQLite schema.
 describe('dwell-aware engagement score', () => {
   it('ranks a post with recent reading time above an identical post without it', () => {
+    const eventAt = recentEventAt();
     const db = new DatabaseSync(':memory:');
     db.exec(`
       CREATE TABLE posts (
@@ -21,10 +28,10 @@ describe('dwell-aware engagement score', () => {
       );
       INSERT INTO posts VALUES ('quiet', 1, 0, 0, 0, '2026-12-01T00:00:00.000Z');
       INSERT INTO posts VALUES ('read', 1, 0, 0, 0, '2026-12-01T00:00:00.000Z');
-      INSERT INTO engagement_events VALUES ('read', 'post_view', 60000, '2026-12-05T00:00:00.000Z');
+      INSERT INTO engagement_events VALUES ('read', 'post_view', 60000, '${eventAt}');
     `);
 
-    const asOfUnixSeconds = Math.floor(Date.parse('2026-12-05T00:00:00.000Z') / 1000);
+    const asOfUnixSeconds = Math.floor(Date.parse(eventAt) / 1000);
     const rows = db
       .prepare(`SELECT id, (${ENGAGEMENT_FORMULA}) AS score FROM posts p ORDER BY score DESC`)
       .all(asOfUnixSeconds) as Array<{ id: string; score: number }>;
@@ -34,6 +41,7 @@ describe('dwell-aware engagement score', () => {
   });
 
   it('also counts game dwell attached to the post', () => {
+    const eventAt = recentEventAt();
     const db = new DatabaseSync(':memory:');
     db.exec(`
       CREATE TABLE posts (
@@ -48,10 +56,10 @@ describe('dwell-aware engagement score', () => {
       );
       INSERT INTO posts VALUES ('quiet', 1, 0, 0, 0, '2026-12-01T00:00:00.000Z');
       INSERT INTO posts VALUES ('played', 1, 0, 0, 0, '2026-12-01T00:00:00.000Z');
-      INSERT INTO arcade_events VALUES ('played', 90000, '2026-12-05T00:00:00.000Z');
+      INSERT INTO arcade_events VALUES ('played', 90000, '${eventAt}');
     `);
 
-    const asOfUnixSeconds = Math.floor(Date.parse('2026-12-05T00:00:00.000Z') / 1000);
+    const asOfUnixSeconds = Math.floor(Date.parse(eventAt) / 1000);
     const rows = db
       .prepare(`SELECT id, (${ENGAGEMENT_FORMULA}) AS score FROM posts p ORDER BY score DESC`)
       .all(asOfUnixSeconds) as Array<{ id: string; score: number }>;
