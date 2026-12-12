@@ -5,6 +5,8 @@ import { onDestroy, onMount } from 'svelte';
 import type { Ad } from '../../../shared/types/post.ts';
 import { executeFlash, type FlashPlayerHandle } from '../../components/FlashPlayer.js';
 import { adImpressionTracker } from '../ad-impression-tracker.js';
+import { noteViewableAd } from '../ads/timeline-client.ts';
+import { ViewabilityTracker } from '../ads-sdk/index.ts';
 import { ADSENSE_INLINE_BOOTSTRAP } from '../adsense-bootstrap.js';
 import { t } from '../i18n.ts';
 import { nativeApiHref } from '../native-api.ts';
@@ -105,6 +107,27 @@ onMount(() => {
     { threshold: 0.5 },
   );
   observer.observe(root);
+});
+
+// Interest learning uses the SDK's viewability rule: >=50% visible for >=1s
+// while the tab is in the foreground. Legacy impression/click POSTs above are
+// untouched; this only nudges the encrypted on-device profile.
+$effect(() => {
+  const target = root;
+  if (!target || gated) return;
+
+  const tracker = new ViewabilityTracker({
+    threshold: 0.5,
+    durationMs: 1000,
+    onViewable: () => {
+      void noteViewableAd(ad);
+    },
+  });
+  tracker.observe(target);
+
+  return () => {
+    tracker.disconnect();
+  };
 });
 
 onDestroy(() => {

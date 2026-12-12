@@ -26,6 +26,7 @@ import CardHost from '../timeline/CardHost.svelte';
 import type { CardOptions } from '../timeline/cards.ts';
 import { setupPullToRefresh } from '../timeline/pull-to-refresh.ts';
 import { getRecommendationProfile, type RecommendationProfile } from '../vault/recommendation-profile.ts';
+import AdConsentBanner from './AdConsentBanner.svelte';
 import Composer from './Composer.svelte';
 
 interface Props {
@@ -67,6 +68,8 @@ let errorMessage = $state('');
 let hashtag = $state('');
 let forYouQueue: Post[] = [];
 let forYouProfile: RecommendationProfile | null = null;
+// Posts seen in this feed; purely local input to the on-device ad ranker.
+let viewedPosts: Post[] = [];
 let seenIds = new Set<string>();
 // New posts wait in a pill instead of interrupting the reader's scroll
 // position. Opening the pill is the completion cue; recomputing the feed
@@ -181,7 +184,8 @@ async function loadInitial(): Promise<void> {
           forYouProfile = profile;
           forYouQueue = batch.queue;
           const first = takePage(getTimelinePageSize());
-          items = injectAds(first, ads, everyN);
+          viewedPosts = [...viewedPosts, ...first];
+          items = injectAds(first, ads, { everyN, viewedPosts });
           cursor = batch.nextCursor;
           hasMore = forYouQueue.length > 0 || Boolean(batch.nextCursor);
           root?.dispatchEvent(new CustomEvent('timelineReady'));
@@ -196,7 +200,8 @@ async function loadInitial(): Promise<void> {
     if (destroyed || gen !== generation) return;
     const posts = (data.posts ?? []).filter((post) => !seenIds.has(post.id));
     for (const post of posts) seenIds.add(post.id);
-    items = injectAds(posts, ads, everyN);
+    viewedPosts = [...viewedPosts, ...posts];
+    items = injectAds(posts, ads, { everyN, viewedPosts });
     cursor = data.next_cursor;
     hasMore = Boolean(data.next_cursor) || posts.length >= getTimelinePageSize();
     root?.dispatchEvent(new CustomEvent('timelineReady'));
@@ -240,7 +245,10 @@ async function loadMore(): Promise<void> {
       for (const post of page) seenIds.add(post.id);
       cursor = data.next_cursor;
     }
-    if (page.length > 0) items = [...items, ...injectAds(page, ads, everyN)];
+    if (page.length > 0) {
+      viewedPosts = [...viewedPosts, ...page];
+      items = [...items, ...injectAds(page, ads, { everyN, viewedPosts })];
+    }
     hasMore = Boolean(cursor) || (mode === 'foryou' && forYouQueue.length > 0);
   } catch {
     // keep the existing feed on a failed page load
@@ -282,6 +290,7 @@ function resetAndLoad(): void {
   seenIds.clear();
   forYouQueue = [];
   forYouProfile = null;
+  viewedPosts = [];
   cursor = undefined;
   hasMore = true;
   void loadInitial();
@@ -482,6 +491,8 @@ function updateFab(): void {
       <button class="feed-toggle-btn feed-reload-btn" type="button" onclick={resetAndLoad}>{t('timeline.reload')}</button>
     </div>
   </div>
+
+  <AdConsentBanner />
 
   {#if currentUser}
     <Composer />
