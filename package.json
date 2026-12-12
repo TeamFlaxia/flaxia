@@ -88,6 +88,7 @@
     "build:xp-css": "node scripts/vendor-xp-css.mjs"
   },
   "dependencies": {
+    "@adret-maps/valhalla-wasm": "3.9.0-alpha.2",
     "@capacitor/android": "^8.3.4",
     "@capacitor/app": "^8.1.0",
     "@capacitor/app-launcher": "^8.0.1",
