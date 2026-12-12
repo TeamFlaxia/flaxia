@@ -167,6 +167,20 @@ export class ComputersRuntime {
     return this.#vm?.readFrame(out) ?? Promise.resolve(null);
   }
 
+  /** Counts frames the worker received with new pixels; undefined when it cannot tell. */
+  get frameSeq(): number | undefined {
+    const vm = this.#vm;
+    const mod = this.#mod;
+    return vm && mod && vm instanceof mod.WorkerKernel ? vm.frameSeq : undefined;
+  }
+
+  /** Ask the worker for a newer frame without converting the current one. */
+  requestFrame(): void {
+    const vm = this.#vm;
+    const mod = this.#mod;
+    if (vm && mod && vm instanceof mod.WorkerKernel) vm.requestFrame();
+  }
+
   async boot(): Promise<void> {
     if (this.#vm || this.#booting) return;
     this.#booting = true;
