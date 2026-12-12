@@ -81,12 +81,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isCryptoKey(value: unknown): value is CryptoKey {
-  return (
-    isRecord(value) &&
-    value['type'] === 'secret' &&
-    typeof value['algorithm'] === 'object' &&
-    value['algorithm'] !== null
-  );
+  return isRecord(value) && value.type === 'secret' && typeof value.algorithm === 'object' && value.algorithm !== null;
 }
 
 function encodeProfile(profile: LocalProfile, data: string): ArrayBuffer {
@@ -103,19 +98,19 @@ function decodeProfile(buffer: ArrayBuffer): LocalProfile {
   const parsed: unknown = JSON.parse(textDecoder.decode(buffer));
   if (
     !isRecord(parsed) ||
-    typeof parsed['version'] !== 'number' ||
-    typeof parsed['modelId'] !== 'string' ||
-    typeof parsed['scale'] !== 'number' ||
-    typeof parsed['data'] !== 'string'
+    typeof parsed.version !== 'number' ||
+    typeof parsed.modelId !== 'string' ||
+    typeof parsed.scale !== 'number' ||
+    typeof parsed.data !== 'string'
   ) {
     throw new Error('Malformed local profile payload');
   }
 
-  const bytes = base64ToBytes(parsed['data']);
+  const bytes = base64ToBytes(parsed.data);
   return {
-    version: parsed['version'],
-    modelId: parsed['modelId'],
-    scale: parsed['scale'],
+    version: parsed.version,
+    modelId: parsed.modelId,
+    scale: parsed.scale,
     data: new Int8Array(bytes),
   };
 }
@@ -246,20 +241,20 @@ export class LocalProfileStore {
     const parsed: unknown = typeof blob === 'string' ? JSON.parse(blob) : blob;
     if (
       !isRecord(parsed) ||
-      parsed['v'] !== 1 ||
-      parsed['kdf'] !== 'PBKDF2-SHA256' ||
-      typeof parsed['iterations'] !== 'number' ||
-      typeof parsed['salt'] !== 'string' ||
-      typeof parsed['iv'] !== 'string' ||
-      typeof parsed['ciphertext'] !== 'string'
+      parsed.v !== 1 ||
+      parsed.kdf !== 'PBKDF2-SHA256' ||
+      typeof parsed.iterations !== 'number' ||
+      typeof parsed.salt !== 'string' ||
+      typeof parsed.iv !== 'string' ||
+      typeof parsed.ciphertext !== 'string'
     ) {
       throw new Error('Malformed encrypted profile export');
     }
 
-    const key = await derivePassphraseKey(passphrase, base64ToBytes(parsed['salt']), parsed['iterations']);
+    const key = await derivePassphraseKey(passphrase, base64ToBytes(parsed.salt), parsed.iterations);
     const plaintext = await decryptBytes(key, {
-      iv: base64ToBytes(parsed['iv']),
-      ciphertext: toArrayBuffer(base64ToBytes(parsed['ciphertext'])),
+      iv: base64ToBytes(parsed.iv),
+      ciphertext: toArrayBuffer(base64ToBytes(parsed.ciphertext)),
     });
     const profile = decodeProfile(plaintext);
     await this.save(profile);
