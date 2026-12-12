@@ -7,7 +7,6 @@ import { executeFlash, type FlashPlayerHandle } from '../../components/FlashPlay
 import { adImpressionTracker } from '../ad-impression-tracker.js';
 import { noteViewableAd } from '../ads/timeline-client.ts';
 import { ViewabilityTracker } from '../ads-sdk/index.ts';
-import { ADSENSE_INLINE_BOOTSTRAP } from '../adsense-bootstrap.js';
 import { t } from '../i18n.ts';
 import { nativeApiHref } from '../native-api.ts';
 import { isDataSaverEnabled } from '../settings.js';
@@ -26,11 +25,13 @@ let zipHandle: UniversalZipExecutorHandle | null = null;
 let flashHandle: FlashPlayerHandle | null = null;
 let observer: IntersectionObserver | null = null;
 
-const hasStage = $derived(ad.ad_type === 'admax' || ad.payload_type !== null);
+// AdSense is retired. Ads with no payload (ad_type === 'admax') used to render
+// a Google AdSense iframe; the legacy ad system still allows the type server
+// side, but the client now renders nothing for them so a feed never shows an
+// empty "Sponsored" shell. Self-hosted gif/image/zip/swf ads are untouched.
+const hasStage = $derived(ad.payload_type !== null);
 const gated = $derived(dataSaver && hasStage && !stage);
 const aspectRatio = $derived(ad.payload_type === 'swf' ? '4 / 3' : '16 / 9');
-const scriptClose = '<' + '/script>';
-const admaxHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:0;width:300px;height:250px;overflow:hidden}</style></head><body><script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1628379583847546" crossorigin="anonymous">${scriptClose}<ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-1628379583847546" data-ad-slot="1386532572" data-ad-format="auto" data-full-width-responsive="true"></ins><script>${ADSENSE_INLINE_BOOTSTRAP}${scriptClose}</body></html>`;
 
 function destroyExecutors(): void {
   zipHandle?.destroy();
@@ -136,17 +137,10 @@ onDestroy(() => {
 });
 </script>
 
+{#if hasStage}
 <div
   class="ad-banner"
   bind:this={root}
-  role={ad.payload_type === null && ad.click_url ? 'link' : undefined}
-  tabindex={ad.payload_type === null && ad.click_url ? 0 : undefined}
-  onclick={() => {
-    if (ad.payload_type === null && ad.click_url) directClick();
-  }}
-  onkeydown={(event) => {
-    if (ad.payload_type === null && ad.click_url && (event.key === 'Enter' || event.key === ' ')) directClick();
-  }}
 >
   <div class="ad-content">
     <a
@@ -159,24 +153,12 @@ onDestroy(() => {
       {t('ad_card.sponsored')}
     </a>
 
-    <div
-      class="ad-placeholder"
-      class:ad-placeholder--admax={ad.ad_type === 'admax'}
-      style:aspect-ratio={ad.ad_type === 'admax' ? undefined : aspectRatio}
-      style:height={ad.ad_type === 'admax' ? '250px' : undefined}
-    >
+    <div class="ad-placeholder" style:aspect-ratio={aspectRatio}>
       {#if gated}
         <div class="ad-gate-hint">{t('media.data_saver_placeholder')}</div>
         <button type="button" class="ad-gate" onclick={reveal}>{t('media.data_saver_load_ad')}</button>
       {:else if stage}
-        {#if ad.ad_type === 'admax' || ad.payload_type === null}
-          <iframe
-            title={`Sponsored ad ${ad.id}`}
-            sandbox="allow-scripts allow-popups"
-            class="ad-admax"
-            srcdoc={admaxHtml}
-          ></iframe>
-        {:else if ad.payload_type === 'gif' || ad.payload_type === 'image'}
+        {#if ad.payload_type === 'gif' || ad.payload_type === 'image'}
           <img class="ad-image" src={nativeApiHref(`/api/ads/${ad.id}/payload`)} alt="" />
         {:else if ad.payload_type === 'zip' || ad.payload_type === 'swf'}
           <div bind:this={execHost} class="ad-exec-host"></div>
@@ -229,6 +211,7 @@ onDestroy(() => {
     </div>
   </div>
 </div>
+{/if}
 
 <style>
   .ad-placeholder {
@@ -236,22 +219,6 @@ onDestroy(() => {
     width: 100%;
     overflow: hidden;
     background: var(--bg-tertiary);
-  }
-
-  .ad-placeholder--admax {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-  }
-
-  .ad-admax {
-    display: block;
-    width: 100%;
-    height: 250px;
-    margin: 0 auto;
-    border: 0;
   }
 
   .ad-image {
