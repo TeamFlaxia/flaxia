@@ -7,6 +7,7 @@ import {
   RECOMMENDATION_VECTOR_DIM,
 } from '../../../shared/recommendation/vector-codec.ts';
 import { type Ad, isAd, type Post, type TimelineItem } from '../../../shared/types/post.ts';
+import { fetchAdCatalog, toAd } from '../ads/api.ts';
 import { getExperimentRanking } from '../experiment.ts';
 import { createFabButton as makeFabButton } from '../fab-button.ts';
 import { t } from '../i18n.ts';
@@ -257,26 +258,14 @@ async function loadMore(): Promise<void> {
   }
 }
 
-async function loadAdConfig(): Promise<void> {
-  try {
-    // The spacing config is an authenticated admin endpoint; guests would only
-    // get a 404, so skip it for them (matches the legacy timeline).
-    const fetches: Array<Promise<Response>> = [fetch('/api/ads/active')];
-    if (currentUser) fetches.push(fetch('/api/admin/ads/config'));
-    const [adsRes, configRes] = await Promise.all(fetches);
-    if (destroyed) return;
-    if (adsRes.ok) {
-      const data = (await adsRes.json()) as { ads?: Ad[] };
-      ads = Array.isArray(data.ads) ? data.ads : [];
-    }
-    if (configRes?.ok) {
-      const data = (await configRes.json()) as { every_n?: number };
-      const base = Number(data.every_n) || 8;
-      everyN = isDataSaverEnabled() ? Math.max(1, Math.round(base * DATA_SAVER_AD_SPACING_MULTIPLIER)) : base;
-    }
-  } catch {
-    // ads are optional
-  }
+async function loadAds(): Promise<void> {
+  // Ads are optional: the catalog comes from the separate Ads API and any
+  // failure (timeout, network, empty body) degrades to no ads.
+  const base = 8;
+  everyN = isDataSaverEnabled() ? Math.max(1, Math.round(base * DATA_SAVER_AD_SPACING_MULTIPLIER)) : base;
+  const entries = await fetchAdCatalog();
+  if (destroyed) return;
+  ads = entries.map(toAd);
 }
 
 function resetAndLoad(): void {
@@ -389,7 +378,7 @@ onMount(() => {
   });
 
   // Ads are optional: never hold the first feed request for a full second.
-  void Promise.race([loadAdConfig(), new Promise<void>((resolve) => setTimeout(resolve, 200))]).then(
+  void Promise.race([loadAds(), new Promise<void>((resolve) => setTimeout(resolve, 200))]).then(
     () => void loadInitial(),
   );
 

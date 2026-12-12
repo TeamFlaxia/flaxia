@@ -112,7 +112,7 @@ export class AdsSession {
 
   /**
    * Learn from any viewed ad text (used by the timeline, where ads come from
-   * `/api/ads/active` rather than the local text catalog).
+   * the `ads.flaxia.app` catalog rather than the local text catalog).
    */
   async recordViewText(text: string, weight: number = VIEW_LEARNING_WEIGHT): Promise<AdsSessionSnapshot> {
     this.impressions += 1;
