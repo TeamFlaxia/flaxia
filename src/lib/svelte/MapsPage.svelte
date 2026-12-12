@@ -3,7 +3,7 @@
 import type { GeoJSONSource, Map as MapLibreMap, Marker as MapLibreMarker } from 'maplibre-gl';
 import { onMount } from 'svelte';
 import { handleTileFetch, rewriteTileUrl, unwrapTileUrl } from '../maps/cache.js';
-import { createRouteClient, type RouteClient } from '../maps/route-client.js';
+import { openRouteClient, type RouteClient } from '../maps/route-client.js';
 import type { RouteMode, RouteResultPayload } from '../maps/route-protocol.js';
 import { updateMetaTags } from '../seo-meta.js';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -485,7 +485,7 @@ async function submitRoute(event: SubmitEvent): Promise<void> {
       return;
     }
 
-    routeClient ??= createRouteClient();
+    routeClient ??= openRouteClient();
     const result = await routeClient.route(
       {
         packUrl: `/api/maps/packs/${city.id}/valhalla`,

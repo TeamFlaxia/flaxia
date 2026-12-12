@@ -19,7 +19,7 @@ interface PendingRequest {
 }
 
 /** Lazily spawn the module worker; only valid in the browser. */
-export function createRouteClient(): RouteClient {
+export function openRouteClient(): RouteClient {
   let worker: Worker | null = null;
   let nextId = 1;
   const pending = new Map<number, PendingRequest>();
