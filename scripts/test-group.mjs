@@ -15,6 +15,7 @@ const groups = {
     'ads-consent',
     'ads-ranking',
     'ads-viewability',
+    'computers-config',
     'csp-hashes',
     'deploy-targets',
     'design-language',
