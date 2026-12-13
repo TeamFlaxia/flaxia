@@ -10,6 +10,11 @@ const groups = {
   // Repository guardrails. These need no dev server.
   guardrails: [
     'architecture',
+    // Pure unit tests for the Flaxia Ads SDK and catalog client (no dev server required).
+    'ads-client',
+    'ads-consent',
+    'ads-ranking',
+    'ads-viewability',
     'csp-hashes',
     'deploy-targets',
     'design-language',

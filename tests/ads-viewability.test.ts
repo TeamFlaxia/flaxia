@@ -6,7 +6,7 @@ import {
   type IntersectionObserverLike,
   ViewabilityTracker,
   type VisibilityDocument,
-} from '../packages/ads-sdk/src/index.ts';
+} from '../src/lib/ads-sdk/index.ts';
 
 interface Harness {
   tracker: ViewabilityTracker;
