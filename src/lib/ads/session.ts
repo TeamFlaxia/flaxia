@@ -70,13 +70,15 @@ export class AdsSession {
   private impressions = 0;
 
   async init(): Promise<AdsSessionSnapshot> {
+    let db: FlaxiaDatabase;
     try {
-      this.db = await openFlaxiaDB();
+      db = (await openFlaxiaDB()) ?? createMemoryDatabase();
     } catch {
-      this.db = createMemoryDatabase();
+      db = createMemoryDatabase();
     }
+    this.db = db;
 
-    const dbPromise = Promise.resolve(this.db);
+    const dbPromise = Promise.resolve(db);
     this.profileStore = new LocalProfileStore(dbPromise);
     this.consentStore = new ConsentStore(dbPromise);
 
