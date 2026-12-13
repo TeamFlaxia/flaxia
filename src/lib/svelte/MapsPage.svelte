@@ -613,6 +613,14 @@ function clearRouteLine(): void {
   }
 }
 
+// The destination is set by the search selection, so the route panel only
+// offers a way to drop it again instead of a second search input.
+function clearDestination(): void {
+  routeEnd = '';
+  routeStatus = '';
+  clearRouteLine();
+}
+
 function drawRoute(result: RouteResultPayload): void {
   if (!map || !maplibre) return;
   const feature = routeFeature(result);
@@ -764,63 +772,128 @@ onMount(() => {
       <span class="maps-static-marker" aria-hidden="true"></span>
       <p class="maps-static-note">{fallbackNote}</p>
     </div>
-    <div class="maps-place-search" data-testid="maps-place-search">
-      <div class="maps-place-search-card">
-        <span class="maps-place-search-icon" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"></circle>
-            <path d="m16.5 16.5 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-          </svg>
-        </span>
-        <input
-          class="maps-place-search-input"
-          type="search"
-          value={searchQuery}
-          oninput={onSearchInput}
-          onkeydown={onSearchKeydown}
-          placeholder="場所を検索"
-          aria-label="場所を検索"
-          autocomplete="off"
-          data-testid="maps-place-search-input"
-        />
-        {#if searchQuery}
-          <button
-            class="maps-place-search-clear"
-            type="button"
-            aria-label="検索をクリア"
-            onclick={() => closeSearch(true)}
-          >
-            ×
-          </button>
+    <div class="maps-control-stack" data-testid="maps-control-stack">
+      <div class="maps-place-search" data-testid="maps-place-search">
+        <div class="maps-place-search-card">
+          <span class="maps-place-search-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"></circle>
+              <path d="m16.5 16.5 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+            </svg>
+          </span>
+          <input
+            class="maps-place-search-input"
+            type="search"
+            value={searchQuery}
+            oninput={onSearchInput}
+            onkeydown={onSearchKeydown}
+            placeholder="場所を検索"
+            aria-label="場所を検索"
+            autocomplete="off"
+            data-testid="maps-place-search-input"
+          />
+          {#if searchQuery}
+            <button
+              class="maps-place-search-clear"
+              type="button"
+              aria-label="検索をクリア"
+              onclick={() => closeSearch(true)}
+            >
+              ×
+            </button>
+          {/if}
+        </div>
+        {#if searchOpen}
+          <div class="maps-place-search-results" data-testid="maps-place-search-results">
+            {#each searchResults as place, index (place.id ?? `${place.name}-${place.lat}-${place.lon}`)}
+              <button
+                class="maps-place-result"
+                class:maps-place-result--active={index === searchActiveIndex}
+                type="button"
+                onclick={() => selectSearchResult(place)}
+                onmouseenter={() => (searchActiveIndex = index)}
+              >
+                <span class="maps-place-result-name">{place.name}</span>
+                <span class="maps-place-result-kind">{placeKindLabel(place.kind)}</span>
+              </button>
+            {/each}
+          </div>
+        {:else if searchBusy}
+          <div class="maps-place-search-results">
+            <p class="maps-place-search-empty">検索中…</p>
+          </div>
         {/if}
       </div>
-      {#if searchOpen}
-        <div class="maps-place-search-results" data-testid="maps-place-search-results">
-          {#each searchResults as place, index (place.id ?? `${place.name}-${place.lat}-${place.lon}`)}
-            <button
-              class="maps-place-result"
-              class:maps-place-result--active={index === searchActiveIndex}
-              type="button"
-              onclick={() => selectSearchResult(place)}
-              onmouseenter={() => (searchActiveIndex = index)}
-            >
-              <span class="maps-place-result-name">{place.name}</span>
-              <span class="maps-place-result-kind">{placeKindLabel(place.kind)}</span>
-            </button>
-          {/each}
+      <div
+        class="maps-cache-indicator"
+        data-testid="maps-cache-indicator"
+        data-state={cacheState === 'live' ? undefined : cacheState}
+      >
+        {cacheLabel}
+      </div>
+      <form class="maps-route-panel" data-testid="maps-route-panel" onsubmit={submitRoute}>
+        <h2 class="maps-panel-title">ルート検索</h2>
+        <div class="maps-route-row">
+          <label for="maps-route-start">出発</label>
+          <input
+            id="maps-route-start"
+            class="maps-route-input"
+            bind:value={routeStart}
+            placeholder="例: 東京駅"
+            autocomplete="off"
+          />
         </div>
-      {:else if searchBusy}
-        <div class="maps-place-search-results">
-          <p class="maps-place-search-empty">検索中…</p>
+        <div class="maps-route-row">
+          <span class="maps-route-label">到着</span>
+          {#if routeEnd}
+            <div class="maps-route-destination" data-testid="maps-route-destination">
+              <span class="maps-route-destination-name" title={routeEnd}>{routeEnd}</span>
+              <button
+                class="maps-route-destination-clear"
+                type="button"
+                aria-label="目的地をクリア"
+                onclick={clearDestination}
+              >
+                ×
+              </button>
+            </div>
+          {:else}
+            <span class="maps-route-destination-empty">場所を検索して目的地を選択</span>
+          {/if}
         </div>
-      {/if}
-    </div>
-    <div
-      class="maps-cache-indicator"
-      data-testid="maps-cache-indicator"
-      data-state={cacheState === 'live' ? undefined : cacheState}
-    >
-      {cacheLabel}
+        <div class="maps-route-row">
+          <label for="maps-route-mode">移動手段</label>
+          <select id="maps-route-mode" class="maps-route-mode" bind:value={routeMode}>
+            <option value="auto">自動車</option>
+            <option value="pedestrian">徒歩</option>
+            <option value="bicycle">自転車</option>
+          </select>
+        </div>
+        <div class="maps-cache-actions">
+          <button class="maps-btn" type="submit" disabled={routeBusy}>
+            {routeBusy ? '計算中…' : 'ルートを検索'}
+          </button>
+          <button class="maps-btn maps-btn--ghost" type="button" onclick={clearRouteLine}>クリア</button>
+        </div>
+        {#if routeStatus}
+          <p class="maps-pack-status" data-testid="maps-route-status">{routeStatus}</p>
+        {/if}
+        {#if routeSummary}
+          <p class="maps-pack-status" data-testid="maps-route-summary">{routeSummary}</p>
+        {/if}
+        {#if routeInstructions.length > 0}
+          <ol class="maps-route-instructions" data-testid="maps-route-instructions">
+            {#each routeInstructions as step, index (index)}
+              <li class="maps-route-step">
+                <span class="maps-route-step-text">{step.text}</span>
+                {#if formatInstructionMeta(step)}
+                  <span class="maps-route-step-meta">{formatInstructionMeta(step)}</span>
+                {/if}
+              </li>
+            {/each}
+          </ol>
+        {/if}
+      </form>
     </div>
     <div class="maps-weather-overlay" data-testid="maps-weather-overlay">
       {#if weather.status === 'loading'}
@@ -836,61 +909,6 @@ onMount(() => {
         {/if}
       {/if}
     </div>
-    <form class="maps-route-panel" data-testid="maps-route-panel" onsubmit={submitRoute}>
-      <h2 class="maps-panel-title">ルート検索</h2>
-      <div class="maps-route-row">
-        <label for="maps-route-start">出発</label>
-        <input
-          id="maps-route-start"
-          class="maps-route-input"
-          bind:value={routeStart}
-          placeholder="例: 東京駅"
-          autocomplete="off"
-        />
-      </div>
-      <div class="maps-route-row">
-        <label for="maps-route-end">到着</label>
-        <input
-          id="maps-route-end"
-          class="maps-route-input"
-          bind:value={routeEnd}
-          placeholder="例: 新宿"
-          autocomplete="off"
-        />
-      </div>
-      <div class="maps-route-row">
-        <label for="maps-route-mode">移動手段</label>
-        <select id="maps-route-mode" class="maps-route-mode" bind:value={routeMode}>
-          <option value="auto">自動車</option>
-          <option value="pedestrian">徒歩</option>
-          <option value="bicycle">自転車</option>
-        </select>
-      </div>
-      <div class="maps-cache-actions">
-        <button class="maps-btn" type="submit" disabled={routeBusy}>
-          {routeBusy ? '計算中…' : 'ルートを検索'}
-        </button>
-        <button class="maps-btn maps-btn--ghost" type="button" onclick={clearRouteLine}>クリア</button>
-      </div>
-      {#if routeStatus}
-        <p class="maps-pack-status" data-testid="maps-route-status">{routeStatus}</p>
-      {/if}
-      {#if routeSummary}
-        <p class="maps-pack-status" data-testid="maps-route-summary">{routeSummary}</p>
-      {/if}
-      {#if routeInstructions.length > 0}
-        <ol class="maps-route-instructions" data-testid="maps-route-instructions">
-          {#each routeInstructions as step, index (index)}
-            <li class="maps-route-step">
-              <span class="maps-route-step-text">{step.text}</span>
-              {#if formatInstructionMeta(step)}
-                <span class="maps-route-step-meta">{formatInstructionMeta(step)}</span>
-              {/if}
-            </li>
-          {/each}
-        </ol>
-      {/if}
-    </form>
     <div class="maps-attribution">
       © OpenFreeMap © OpenMapTiles Data from OpenStreetMap / © MET Norway / © GeoNames
     </div>

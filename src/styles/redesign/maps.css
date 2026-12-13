@@ -166,11 +166,25 @@
   font-size: 13px;
 }
 
-.maps-cache-indicator {
+/* Single top-left control stack (search + route) like Google Maps. It grows
+   downwards, never upwards, and scrolls internally so long route instruction
+   lists cannot cover the map. */
+.maps-control-stack {
   position: absolute;
+  top: 10px;
   left: 10px;
-  top: 64px;
-  z-index: 1;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(320px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.maps-cache-indicator {
+  align-self: flex-start;
   font-size: 11px;
   line-height: 1.2;
   padding: 4px 8px;
@@ -334,6 +348,53 @@
   color: var(--text-primary);
 }
 
+/* Read-only destination: set by the place search, cleared from here. */
+.maps-route-destination {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+}
+
+.maps-route-destination-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.maps-route-destination-empty {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.maps-route-destination-clear {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.maps-route-destination-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 .maps-route-mode {
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -343,11 +404,7 @@
 }
 
 .maps-route-panel {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  z-index: 2;
-  width: min(320px, calc(100% - 20px));
+  width: 100%;
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -379,13 +436,11 @@
   margin-top: 8px;
 }
 
-/* Floating place search, top-left over the map like Google Maps. */
+/* Floating place search, top of the top-left control stack. */
 .maps-place-search {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 5;
-  width: min(320px, calc(100% - 20px));
+  position: relative;
+  z-index: 1;
+  width: 100%;
 }
 
 .maps-place-search-card {
@@ -532,4 +587,13 @@
   flex: none;
   color: var(--text-secondary);
   font-size: 11px;
+}
+
+/* On narrow viewports the stack uses the full width but keeps the same
+   viewport-bounded height and internal scrolling. */
+@media (max-width: 480px) {
+  .maps-control-stack {
+    width: calc(100% - 20px);
+    max-height: calc(100% - 20px);
+  }
 }
