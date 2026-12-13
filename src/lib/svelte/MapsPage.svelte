@@ -70,7 +70,7 @@ const FALLBACK_CITIES: City[] = [
     nameEn: 'Tokyo',
     centerLat: 35.6762,
     centerLon: 139.6503,
-    bbox: [139.25, 35.45, 140.05, 35.85],
+    bbox: [139.25, 35.45, 139.95, 35.85],
     zoom: 13,
     pmtilesPublished: false,
     valhallaPublished: false,
