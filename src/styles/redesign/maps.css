@@ -1,9 +1,19 @@
+/* Fill the content area like Arcade: no page padding, the map viewport owns
+   the whole column and the full viewport height. */
 .maps-page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  min-height: 100%;
+  gap: 0;
+  padding: 0;
+  height: 100dvh;
+  min-height: 0;
+}
+
+@media (max-width: 768px) {
+  /* The mobile bottom nav is fixed: leave its height out of the map box. */
+  .maps-page {
+    height: calc(100dvh - var(--bottom-nav-h, 0px));
+  }
 }
 
 .maps-controls {
@@ -83,10 +93,10 @@
 .maps-viewport {
   position: relative;
   flex: 1 1 auto;
-  min-height: 480px;
-  height: calc(100vh - 140px);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
   overflow: hidden;
   background: var(--bg-secondary);
 }
