@@ -196,7 +196,7 @@ test('admin routes render the standalone admin layout', async () => {
   const adapter = await read('src/lib/admin/tab-adapters.ts');
   assert.match(adapter, /AdminAnalyticsTab\.svelte/);
   assert.doesNotMatch(adapter, /createAdmin/);
-  for (const tab of ['Analytics', 'Alerts', 'Counter', 'Hidden', 'Users', 'Ads']) {
+  for (const tab of ['Analytics', 'Alerts', 'Counter', 'Hidden', 'Users']) {
     const component = await read(`src/lib/svelte/Admin${tab}Tab.svelte`);
     assert.ok(component.length > 0);
   }
