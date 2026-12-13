@@ -29,6 +29,7 @@ const OWN_META_ROUTES: ReadonlySet<string> = new Set([
   '/docs',
   '/docs/[slug]',
   '/about',
+  '/aboutus',
   '/terms',
   '/privacy',
   '/child-safety',

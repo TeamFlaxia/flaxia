@@ -345,6 +345,7 @@ const popupItems = [
     <div class="nav-legal-links">
       {#each [
         { href: '/about', label: t('legal.footer_about') },
+        { href: '/aboutus', label: t('aboutus.eyebrow') },
         { href: '/terms', label: t('legal.footer_terms') },
         { href: '/privacy', label: t('legal.footer_privacy') },
         { href: '/child-safety', label: t('legal.footer_child_safety') },
