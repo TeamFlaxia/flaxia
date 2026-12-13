@@ -410,7 +410,16 @@ async function openApp(browser, url, stubs, viewport = { width: 1400, height: 10
     }
     // The Flaxia Ads API is served from ads.flaxia.app; its catalog is stubbed
     // like any other JSON endpoint below.
-    if (requestUrl.hostname !== '127.0.0.1' && requestUrl.hostname !== 'ads.flaxia.app') return route.abort();
+    if (requestUrl.hostname === 'ads.flaxia.app') {
+      // Flaxia Ads API: catalog and creative payloads are stubbed by pathname.
+      const stub = stubs[requestUrl.pathname];
+      return route.fulfill({
+        status: stub?.status ?? 200,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify(stub?.body ?? {}),
+      });
+    }
+    if (requestUrl.hostname !== '127.0.0.1') return route.abort();
     // WebSocket upgrades are handled by page.routeWebSocket, not the JSON stub.
     if (requestUrl.pathname.startsWith('/api/ws/')) return route.continue();
 
