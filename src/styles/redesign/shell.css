@@ -1403,7 +1403,7 @@
     padding-right: 0;
   }
 
-  .left-nav {
+  #app .main-container > .left-nav {
     width: 72px;
     padding: 10px 8px;
     align-items: center;
@@ -1529,7 +1529,7 @@
    7. Mobile sidebar drawer
    ------------------------------------------------------------ */
 @media (max-width: 768px) {
-  .left-nav {
+  #app .main-container > .left-nav {
     position: fixed;
     top: 0;
     left: 0;
