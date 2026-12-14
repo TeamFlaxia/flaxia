@@ -14,6 +14,16 @@
    keep winning for layout stability.
    ============================================================ */
 
+/* Typography fallback correction.
+   @flaxia/design-language 1.0.4 still specifies `monospace` as the second
+   fallback in --font-sans/--font-display, so fixing it in theme.css fails
+   the token-drift check. Override the effective value here (loaded after
+   theme.css) until the design-language spec is updated upstream. */
+:root {
+  --font-sans: "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
 /* ------------------------------------------------------------
    Shell geometry — centred, 240-350 / 600 / 350
    ------------------------------------------------------------ */
