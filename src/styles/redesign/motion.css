@@ -195,10 +195,12 @@
 }
 
 /* --- 4. Controls that report a state toggle -------------------------- */
-/* The reaction chips and bookmark use .is-popping already; give them the
-   same language as the like press instead of a silent swap. */
+/* Reaction chips, bookmark, and reload use .is-popping; give them the
+   same language as the like press instead of a silent swap. (Fresh already
+   has its 120ms scale-only pop in timeline.css.) */
 .timeline .post-list > .post-card .post-reaction-chip.is-popping .post-reaction-count,
-.timeline .post-list > .post-card .action-button--bookmark.is-popping .action-icon {
+.timeline .post-list > .post-card .action-button--bookmark.is-popping .action-icon,
+.timeline .post-list > .post-card .action-button--reload.is-popping .action-icon {
   animation: icon-lift 260ms var(--ease-out) both;
 }
 
@@ -239,20 +241,6 @@
 
 .timeline .post-list > .post-card:nth-child(n + 5) {
   animation-delay: 88ms;
-}
-
-/* A post the user just wrote lands with a single warm edge, then settles. */
-@keyframes post-land {
-  0% {
-    background-color: var(--accent-soft);
-  }
-  100% {
-    background-color: transparent;
-  }
-}
-
-.timeline .post-list > .post-card.is-newly-created {
-  animation: post-land 900ms var(--ease-out) both;
 }
 
 /* --- 6. Loading, transitions, and the palette ------------------------ */
@@ -349,7 +337,6 @@ html.is-theme-switching *::after {
 /* --- 7. Reduced motion: keep the meaning, drop the movement ---------- */
 @media (prefers-reduced-motion: reduce) {
   .timeline .post-list > .post-card,
-  .timeline .post-list > .post-card.is-newly-created,
   .modal-dialog,
   .post-modal-dialog,
   .action-button--fresh.action-button--active .action-icon,

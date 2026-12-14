@@ -4555,27 +4555,6 @@ emoji-picker {
 }
 
 /* Skeleton Loading Animations */
-@keyframes skeleton-shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-
-@keyframes skeleton-pulse {
-  0% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.8;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
 .skeleton-card {
   pointer-events: none;
   contain: layout style paint;
@@ -4620,15 +4599,6 @@ emoji-picker {
   border-radius: 50%;
   animation: spin 1s linear infinite;
   contain: layout style paint;
-}
-
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
 }
 
 /* Optimized image loading */
@@ -5893,16 +5863,6 @@ html {
 .post-modal-draft-del:hover {
   color: var(--danger-text, #b91c1c);
   background: var(--bg-hover, rgba(0, 0, 0, 0.04));
-}
-
-@keyframes spotlight-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.6;
-  }
 }
 
 @keyframes arcade-spin {
