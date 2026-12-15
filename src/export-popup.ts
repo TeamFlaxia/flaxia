@@ -30,7 +30,10 @@ function post(message: PopupToMain): void {
 
 function applyLabels(): void {
   if (titleEl) titleEl.textContent = t('editor.title');
-  if (cancelEl) cancelEl.textContent = t('editor.cancel');
+  if (cancelEl) {
+    cancelEl.textContent = t('editor.cancel');
+    cancelEl.setAttribute('aria-label', t('editor.cancel'));
+  }
   if (noteEl) noteEl.textContent = crossOriginIsolated ? t('editor.export_note') : '';
   fileEl && (fileEl.textContent = currentFile);
   idleStatus();

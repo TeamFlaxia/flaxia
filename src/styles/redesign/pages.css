@@ -2816,29 +2816,33 @@ body:has(.computers-page) {
 
 /* Arcade is an immersive game view: hide the right rail and let the game
    viewport fill every available pixel. */
-.main-container:has(.arcade-page) {
+#app .main-container:has(.arcade-page) {
   max-width: 100%;
 }
 
-.main-container:has(.arcade-page) .right-panel {
+#app .main-container:has(.arcade-page) .right-panel {
   display: none;
 }
 
-.main-container:has(.arcade-page) .arcade-page {
+#app .main-container:has(.arcade-page) .arcade-page {
   flex: 1;
   max-width: 100%;
   width: 100%;
   border-right: none;
-  background: radial-gradient(ellipse 90% 80% at 50% 45%, rgba(42, 50, 70, 0.45) 0%, var(--bg-primary) 100%) !important;
+  background: radial-gradient(
+    ellipse 90% 80% at 50% 45%,
+    color-mix(in srgb, var(--backdrop-ink) 82%, transparent) 0%,
+    var(--bg-primary) 100%
+  ) !important;
 }
 
-.main-container:has(.arcade-page) .arcade-header {
+#app .main-container:has(.arcade-page) .arcade-header {
   padding: 10px 16px;
   background: var(--bg-primary);
   border-bottom: 1px solid var(--border);
 }
 
-.main-container:has(.arcade-page) .arcade-game-container {
+#app .main-container:has(.arcade-page) .arcade-game-container {
   flex: 1;
   min-height: 0;
   max-width: none;
@@ -2852,7 +2856,7 @@ body:has(.computers-page) {
   overflow: hidden;
 }
 
-.main-container:has(.arcade-page) .arcade-header-title svg {
+#app .main-container:has(.arcade-page) .arcade-header-title svg {
   color: var(--accent-text);
 }
 

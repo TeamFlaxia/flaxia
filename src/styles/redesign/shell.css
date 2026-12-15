@@ -1403,7 +1403,7 @@
     padding-right: 0;
   }
 
-  .left-nav {
+  #app .main-container > .left-nav {
     width: 72px;
     padding: 10px 8px;
     align-items: center;
@@ -1529,7 +1529,7 @@
    7. Mobile sidebar drawer
    ------------------------------------------------------------ */
 @media (max-width: 768px) {
-  .left-nav {
+  #app .main-container > .left-nav {
     position: fixed;
     top: 0;
     left: 0;
@@ -1544,6 +1544,9 @@
     will-change: transform;
   }
 
+  /* Must outrank the closed drawer's `#app .main-container > .left-nav`
+     transform above, or the drawer stays off-canvas when open. */
+  #app .main-container > .left-nav.left-nav--open,
   .left-nav--open {
     transform: translateX(0);
     box-shadow: var(--shadow-lg);
