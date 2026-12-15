@@ -122,10 +122,4 @@ describe('public cache headers', () => {
     assert.equal(res.status, 200);
     assert.match(res.headers.get('cache-control') ?? '', /public/);
   });
-
-  it('active ads are edge-cacheable', async () => {
-    const res = await fetch(`${BASE_URL}/api/ads/active`);
-    assert.equal(res.status, 200);
-    assert.match(res.headers.get('cache-control') ?? '', /public/);
-  });
 });

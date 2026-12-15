@@ -134,7 +134,6 @@ fixed file count. Major areas include:
 - `shares`, `bookmarks`
 - `notifications`
 - `reports`, `ng_words`, `hidden_posts`
-- `ads`, `ad_interactions`, `ad_config`
 - `mentions`, `polls`, `post_thumbnails`
 - ActivityPub: `actor_keys`, `ap_actors`, `ap_followers`, `ap_following`,
   `ap_blocks`, `ap_activities`

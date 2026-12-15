@@ -46,6 +46,10 @@ publish. Distribution is two things only:
 | `@flaxia/node` 0.11.7 | `flaxia/vendor/flaxia-node-0.11.7.tgz` | `https://github.com/TeamFlaxia/flaxia-crowd/releases/download/node-v0.11.7/flaxia-node-0.11.7.tgz` |
 | `@flaxia/sdk` 0.9.1 | `flaxia/vendor/flaxia-sdk-0.9.1.tgz` | `https://github.com/TeamFlaxia/flaxia-crowd/releases/download/sdk-v0.9.1/flaxia-sdk-0.9.1.tgz` |
 | `@flaxia/mail-contract` 0.1.1 | `flaxia/vendor/flaxia-mail-contract-0.1.1.tgz` | `https://github.com/TeamFlaxia/flaxia-mail/releases/download/contract-v0.1.1/flaxia-mail-contract-0.1.1.tgz` |
+| `@flaxia/ads-sdk` 0.1.0 | `flaxia/vendor/flaxia-ads-sdk-0.1.0.tgz` | 未発行（`TeamFlaxia/flaxia-ads` の `packages/client-sdk` を `pnpm --filter @flaxia/ads-sdk pack` して取得） |
+
+All distributed packages are **AGPL-3.0-only**, matching this repository
+(`LICENSE`) and the Flaxia Ads project.
 
 Upgrading a package means bumping the tarball in `vendor/`, updating the `file:`
 path, and re-running the install; there is no semver range to resolve. For

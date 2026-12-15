@@ -234,25 +234,6 @@ async function serveWvfsFile(
       }
     }
 
-    if (!zipKey && c.env.DB) {
-      try {
-        const adResult = (await c.env.DB.prepare(
-          "SELECT payload_key FROM ads WHERE id = ? AND payload_type = 'zip' AND active = 1",
-        )
-          .bind(postId)
-          .first()) as { payload_key: string } | null;
-        if (adResult?.payload_key) {
-          const obj = await c.env.BUCKET.head(adResult.payload_key);
-          if (obj) {
-            zipKey = adResult.payload_key;
-            payloadEtag = obj.etag;
-          }
-        }
-      } catch {
-        // proceed without ad lookup on DB failure
-      }
-    }
-
     if (!zipKey && versionedPost) {
       // The current release could not be resolved. Serving the original
       // archive here would silently roll the player back to v1.

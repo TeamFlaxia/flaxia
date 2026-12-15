@@ -169,22 +169,15 @@ const AD_STUBS = {
   ...MEDIA_STUBS,
   '/api/posts': { body: { posts: AD_POSTS, nextCursor: null } },
   '/api/posts/recommended': { body: { posts: AD_POSTS, nextCursor: null } },
-  '/api/ads/active': {
+  '/v1/catalog': {
     body: {
       ads: [
         {
           id: 'ad-test-1',
-          title: 'Test ad',
-          body_text: 'Sponsored test',
-          ad_type: 'self_hosted',
-          payload_type: 'image',
-          payload_key: 'ad/payload/test',
-          thumbnail_key: null,
-          click_url: 'https://example.com/ad',
-          impressions: 1,
-          clicks: 0,
-          active: 1,
-          created_at: '2026-11-22T00:00:00.000Z',
+          text: 'Sponsored test',
+          payloadType: 'image',
+          thumbnailUrl: null,
+          clickUrl: 'https://example.com/ad',
         },
       ],
     },
@@ -391,8 +384,8 @@ async function launchBrowser() {
 /**
  * Boots one page against the built app.
  *
- * Third-party requests (fonts, AdSense, the crowd node bundle) are aborted: the
- * app must render without them.
+ * Third-party requests (fonts, the crowd node bundle) are aborted: the app
+ * must render without them.
  */
 async function openApp(browser, url, stubs, viewport = { width: 1400, height: 1000 }, options = {}) {
   const page = await browser.newPage({ viewport });
@@ -413,6 +406,17 @@ async function openApp(browser, url, stubs, viewport = { width: 1400, height: 10
         status: 200,
         contentType: 'text/html; charset=utf-8',
         body: options.sandboxHtml(requestUrl),
+      });
+    }
+    // The Flaxia Ads API is served from ads.flaxia.app; its catalog is stubbed
+    // like any other JSON endpoint below.
+    if (requestUrl.hostname === 'ads.flaxia.app') {
+      // Flaxia Ads API: catalog and creative payloads are stubbed by pathname.
+      const stub = stubs[requestUrl.pathname];
+      return route.fulfill({
+        status: stub?.status ?? 200,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify(stub?.body ?? {}),
       });
     }
     if (requestUrl.hostname !== '127.0.0.1') return route.abort();

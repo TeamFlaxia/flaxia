@@ -154,8 +154,6 @@ export function renderHtmlShell(content: string, options: HtmlShellOptions): str
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&display=optional" rel="stylesheet">
 
-  <meta name="google-adsense-account" content="ca-pub-8703789531673358">
-
   <style>
     :root {
       color-scheme: light;
@@ -529,7 +527,6 @@ export function renderHtmlShell(content: string, options: HtmlShellOptions): str
       </div>
     </div>
   </div>
-  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8703789531673358" crossorigin="anonymous"></script>
 </body>
 </html>`;
 

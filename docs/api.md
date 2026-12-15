@@ -326,14 +326,6 @@ search) include the badge and title fields described in
 
 ## Advertisements
 
-### Public
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/ads/active` | Active ads (randomized) |
-| POST | `/api/ads/:id/impression` | Record impression |
-| POST | `/api/ads/:id/click` | Record click |
-| POST | `/api/ads/:id/interaction` | Record interaction duration |
-
 ### Admin
 | Method | Endpoint | Description |
 |---|---|---|

@@ -6,7 +6,7 @@
  * boundary until the tab bodies are rewritten in Svelte.
  */
 
-export type AdminTab = 'analytics' | 'alerts' | 'hidden' | 'users' | 'ads' | 'counter';
+export type AdminTab = 'analytics' | 'alerts' | 'hidden' | 'users' | 'counter';
 
 export interface AdminTabHost {
   appendChild(node: HTMLElement): void;
@@ -57,16 +57,6 @@ export async function mountAdminTab(
         import('svelte'),
       ]);
       const component = mount(AdminUsersTab, { target: host as SvelteTabHost });
-      return () => {
-        void unmount(component);
-      };
-    }
-    case 'ads': {
-      const [{ default: AdminAdsTab }, { mount, unmount }] = await Promise.all([
-        import('../svelte/AdminAdsTab.svelte'),
-        import('svelte'),
-      ]);
-      const component = mount(AdminAdsTab, { target: host as SvelteTabHost });
       return () => {
         void unmount(component);
       };

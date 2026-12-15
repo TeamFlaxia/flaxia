@@ -5,7 +5,6 @@ import { resolveMultiplayerTicket } from '../lib/multiplayer-ticket.ts';
 import { authMiddleware, csrfProtection, isAllowedOrigin } from './helpers';
 import activitypubRouter from './routes/activitypub';
 import adminRouter from './routes/admin';
-import adsRouter from './routes/ads';
 import authRouter from './routes/auth';
 import bugReportsRouter from './routes/bug-reports';
 import topicRouter from './routes/current-topic';
@@ -143,9 +142,6 @@ app.route('/api', meRouter);
 
 // Flaxia Maps & Weathers routes
 app.route('/api', mapsRouter);
-
-// Ad routes (extracted to routes/ads.ts)
-app.route('/api', adsRouter);
 
 // Multiplayer routes (extracted to routes/multiplayer.ts)
 app.route('/api/multiplayer', multiplayerRouter);

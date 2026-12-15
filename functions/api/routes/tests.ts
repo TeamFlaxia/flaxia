@@ -122,9 +122,7 @@ app.post('/api/test/reset', requireTestEnvironment, async (c) => {
       'push_subscriptions',
       'device_tokens',
       'sessions',
-      'ad_interactions',
       'admin_alerts',
-      'ads',
       'users',
     ];
     const existing = new Set(

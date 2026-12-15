@@ -36,11 +36,9 @@ export async function getPubliclyVisiblePost<T>(db: D1Database, postId: string, 
 /**
  * `GET /api/wvfs-zip/:postId/*` on the main origin: the sandbox origin
  * resolves keys without a session, so this same-origin alias must not forward
- * private/direct, hidden or draft posts either. Ads resolve on the sandbox
- * origin independently (`active = 1`), so they keep the alias alive. On a D1
- * outage the alias keeps the legacy fail-open redirect (no availability
- * regression); the sandbox origin applies the same gate as a second line of
- * defense.
+ * private/direct, hidden or draft posts either. On a D1 outage the alias keeps
+ * the legacy fail-open redirect (no availability regression); the sandbox
+ * origin applies the same gate as a second line of defense.
  */
 export async function serveWvfsZipAlias<E extends { Bindings: { DB: D1Database } }>(c: Context<E>): Promise<Response> {
   const postId = c.req.param('postId');
@@ -48,12 +46,7 @@ export async function serveWvfsZipAlias<E extends { Bindings: { DB: D1Database }
     try {
       const visible = await getPubliclyVisiblePost(c.env.DB, postId, '1');
       if (!visible) {
-        const ad = await c.env.DB.prepare("SELECT 1 FROM ads WHERE id = ? AND payload_type = 'zip' AND active = 1")
-          .bind(postId)
-          .first();
-        if (!ad) {
-          return c.json({ error: 'Not found' }, 404);
-        }
+        return c.json({ error: 'Not found' }, 404);
       }
     } catch {
       // Proceed with the redirect on DB failure (legacy fail-open).

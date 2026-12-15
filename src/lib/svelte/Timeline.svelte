@@ -7,6 +7,7 @@ import {
   RECOMMENDATION_VECTOR_DIM,
 } from '../../../shared/recommendation/vector-codec.ts';
 import { type Ad, isAd, type Post, type TimelineItem } from '../../../shared/types/post.ts';
+import { fetchAdCatalog, toAd } from '../ads/api.ts';
 import { getExperimentRanking } from '../experiment.ts';
 import { createFabButton as makeFabButton } from '../fab-button.ts';
 import { t } from '../i18n.ts';
@@ -26,6 +27,7 @@ import CardHost from '../timeline/CardHost.svelte';
 import type { CardOptions } from '../timeline/cards.ts';
 import { setupPullToRefresh } from '../timeline/pull-to-refresh.ts';
 import { getRecommendationProfile, type RecommendationProfile } from '../vault/recommendation-profile.ts';
+import AdConsentBanner from './AdConsentBanner.svelte';
 import Composer from './Composer.svelte';
 
 interface Props {
@@ -67,6 +69,8 @@ let errorMessage = $state('');
 let hashtag = $state('');
 let forYouQueue: Post[] = [];
 let forYouProfile: RecommendationProfile | null = null;
+// Posts seen in this feed; purely local input to the on-device ad ranker.
+let viewedPosts: Post[] = [];
 let seenIds = new Set<string>();
 // New posts wait in a pill instead of interrupting the reader's scroll
 // position. Opening the pill is the completion cue; recomputing the feed
@@ -181,7 +185,8 @@ async function loadInitial(): Promise<void> {
           forYouProfile = profile;
           forYouQueue = batch.queue;
           const first = takePage(getTimelinePageSize());
-          items = injectAds(first, ads, everyN);
+          viewedPosts = [...viewedPosts, ...first];
+          items = injectAds(first, ads, { everyN, viewedPosts });
           cursor = batch.nextCursor;
           hasMore = forYouQueue.length > 0 || Boolean(batch.nextCursor);
           root?.dispatchEvent(new CustomEvent('timelineReady'));
@@ -196,7 +201,8 @@ async function loadInitial(): Promise<void> {
     if (destroyed || gen !== generation) return;
     const posts = (data.posts ?? []).filter((post) => !seenIds.has(post.id));
     for (const post of posts) seenIds.add(post.id);
-    items = injectAds(posts, ads, everyN);
+    viewedPosts = [...viewedPosts, ...posts];
+    items = injectAds(posts, ads, { everyN, viewedPosts });
     cursor = data.next_cursor;
     hasMore = Boolean(data.next_cursor) || posts.length >= getTimelinePageSize();
     root?.dispatchEvent(new CustomEvent('timelineReady'));
@@ -240,7 +246,10 @@ async function loadMore(): Promise<void> {
       for (const post of page) seenIds.add(post.id);
       cursor = data.next_cursor;
     }
-    if (page.length > 0) items = [...items, ...injectAds(page, ads, everyN)];
+    if (page.length > 0) {
+      viewedPosts = [...viewedPosts, ...page];
+      items = [...items, ...injectAds(page, ads, { everyN, viewedPosts })];
+    }
     hasMore = Boolean(cursor) || (mode === 'foryou' && forYouQueue.length > 0);
   } catch {
     // keep the existing feed on a failed page load
@@ -249,26 +258,14 @@ async function loadMore(): Promise<void> {
   }
 }
 
-async function loadAdConfig(): Promise<void> {
-  try {
-    // The spacing config is an authenticated admin endpoint; guests would only
-    // get a 404, so skip it for them (matches the legacy timeline).
-    const fetches: Array<Promise<Response>> = [fetch('/api/ads/active')];
-    if (currentUser) fetches.push(fetch('/api/admin/ads/config'));
-    const [adsRes, configRes] = await Promise.all(fetches);
-    if (destroyed) return;
-    if (adsRes.ok) {
-      const data = (await adsRes.json()) as { ads?: Ad[] };
-      ads = Array.isArray(data.ads) ? data.ads : [];
-    }
-    if (configRes?.ok) {
-      const data = (await configRes.json()) as { every_n?: number };
-      const base = Number(data.every_n) || 8;
-      everyN = isDataSaverEnabled() ? Math.max(1, Math.round(base * DATA_SAVER_AD_SPACING_MULTIPLIER)) : base;
-    }
-  } catch {
-    // ads are optional
-  }
+async function loadAds(): Promise<void> {
+  // Ads are optional: the catalog comes from the separate Ads API and any
+  // failure (timeout, network, empty body) degrades to no ads.
+  const base = 8;
+  everyN = isDataSaverEnabled() ? Math.max(1, Math.round(base * DATA_SAVER_AD_SPACING_MULTIPLIER)) : base;
+  const entries = await fetchAdCatalog();
+  if (destroyed) return;
+  ads = entries.map(toAd);
 }
 
 function resetAndLoad(): void {
@@ -282,6 +279,7 @@ function resetAndLoad(): void {
   seenIds.clear();
   forYouQueue = [];
   forYouProfile = null;
+  viewedPosts = [];
   cursor = undefined;
   hasMore = true;
   void loadInitial();
@@ -380,7 +378,7 @@ onMount(() => {
   });
 
   // Ads are optional: never hold the first feed request for a full second.
-  void Promise.race([loadAdConfig(), new Promise<void>((resolve) => setTimeout(resolve, 200))]).then(
+  void Promise.race([loadAds(), new Promise<void>((resolve) => setTimeout(resolve, 200))]).then(
     () => void loadInitial(),
   );
 
@@ -482,6 +480,8 @@ function updateFab(): void {
       <button class="feed-toggle-btn feed-reload-btn" type="button" onclick={resetAndLoad}>{t('timeline.reload')}</button>
     </div>
   </div>
+
+  <AdConsentBanner />
 
   {#if currentUser}
     <Composer />

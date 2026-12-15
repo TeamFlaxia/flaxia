@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { getAdminAnalytics, parseAnalyticsDays } from '../../lib/admin-analytics';
 import { requireAdmin, requireAuth } from '../helpers';
 import type { Bindings, Variables } from '../types';
-import { ads } from './admin/ads.ts';
 import { maintenance } from './admin/maintenance.ts';
 import { moderation } from './admin/moderation.ts';
 import { users } from './admin/users.ts';
@@ -31,6 +30,5 @@ admin.get('/analytics', requireAuth, requireAdmin, async (c) => {
 admin.route('/', moderation);
 admin.route('/', users);
 admin.route('/', maintenance);
-admin.route('/', ads);
 
 export default admin;

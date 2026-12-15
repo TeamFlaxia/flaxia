@@ -34,11 +34,7 @@ const scanCache = { get: async () => null } as unknown as KVNamespace;
  * against the prepared SQL and the row answers simulate what D1 would return
  * for that filtered query.
  */
-function envWithDb(
-  postAnswer: Record<string, unknown> | null,
-  adRow: Record<string, unknown> | null,
-  options?: { throwOnPosts?: boolean },
-) {
+function envWithDb(postAnswer: Record<string, unknown> | null, options?: { throwOnPosts?: boolean }) {
   const statements: string[] = [];
   const bucket = {
     async head(key: string) {
@@ -62,7 +58,6 @@ function envWithDb(
             async first() {
               if (options?.throwOnPosts && sql.includes('FROM posts')) throw new Error('d1 unavailable');
               if (sql.includes('FROM posts')) return postAnswer;
-              if (sql.includes('FROM ads')) return adRow;
               return null;
             },
           };
@@ -84,7 +79,7 @@ async function run(env: { BUCKET: R2Bucket; DB: D1Database; CACHE: KVNamespace }
 }
 
 test('the posts lookup filters on visibility, hidden and published status', async () => {
-  const { env, statements } = envWithDb({ payload_key: 'zip/visibility-game.zip', visibility: 'public' }, null);
+  const { env, statements } = envWithDb({ payload_key: 'zip/visibility-game.zip', visibility: 'public' });
   await run(env);
   const postsSql = statements.find((sql) => sql.includes('FROM posts'));
   assert.ok(postsSql, 'posts query must be prepared');
@@ -95,39 +90,39 @@ test('the posts lookup filters on visibility, hidden and published status', asyn
 
 test('private, hidden and draft posts resolve to no row and are not served', async () => {
   // Simulate D1 answering "no row" for the filtered posts query.
-  const { env } = envWithDb(null, null);
+  const { env } = envWithDb(null);
   const response = await run(env);
   assert.equal(response.status, 404);
 });
 
 test('public and unlisted posts still resolve through payload_key', async () => {
   for (const visibility of ['public', 'unlisted']) {
-    const { env } = envWithDb({ payload_key: 'zip/visibility-game.zip', visibility }, null);
+    const { env } = envWithDb({ payload_key: 'zip/visibility-game.zip', visibility });
     const response = await run(env);
     assert.equal(response.status, 200, visibility);
   }
 });
 
 test('explicit version requests are gated on post visibility too', async () => {
-  const { env } = envWithDb(null, null);
+  const { env } = envWithDb(null);
   const response = await run(env, 'abc123');
   assert.equal(response.status, 404);
 });
 
-test('active ad payloads keep resolving when the posts row is private or missing', async () => {
-  const { env } = envWithDb(null, { payload_key: 'zip/visibility-game.zip' });
+test('a private or missing post no longer falls back to an ad payload', async () => {
+  const { env } = envWithDb(null);
   const response = await run(env);
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 404);
 });
 
 test('a D1 outage preserves the legacy fail-open resolution', async () => {
-  const { env } = envWithDb(null, null, { throwOnPosts: true });
+  const { env } = envWithDb(null, { throwOnPosts: true });
   const response = await run(env);
   assert.equal(response.status, 200);
 });
 
 test('no DB binding preserves the legacy fallback behavior', async () => {
-  const { env } = envWithDb(null, null);
+  const { env } = envWithDb(null);
   const response = await worker.fetch(
     new Request('https://sandbox.example/api/wvfs-zip/visibility-game/index.html', {
       headers: { Referer: 'https://sandbox.example/api/wvfs-zip/visibility-game/' },
@@ -155,7 +150,7 @@ async function runAlias(db: D1Database | undefined, path = '/api/wvfs-zip/visibi
   return response;
 }
 
-function aliasDb(postRow: unknown, adRow: unknown): D1Database {
+function aliasDb(postRow: unknown): D1Database {
   return {
     prepare(sql: string) {
       return {
@@ -163,7 +158,6 @@ function aliasDb(postRow: unknown, adRow: unknown): D1Database {
           return {
             async first() {
               if (sql.includes('FROM posts')) return postRow;
-              if (sql.includes('FROM ads')) return adRow;
               return null;
             },
           };
@@ -174,19 +168,19 @@ function aliasDb(postRow: unknown, adRow: unknown): D1Database {
 }
 
 test('the main-origin alias redirects visible posts with a 302', async () => {
-  const response = await runAlias(aliasDb({ 1: 1 }, null));
+  const response = await runAlias(aliasDb({ 1: 1 }));
   assert.equal(response.status, 302);
   assert.equal(response.headers.get('Location'), 'https://sandbox.flaxia.app/api/wvfs-zip/visibility-game/index.html');
 });
 
-test('the main-origin alias 404s private posts that are not active zip ads', async () => {
-  const response = await runAlias(aliasDb(null, null));
+test('the main-origin alias 404s private posts', async () => {
+  const response = await runAlias(aliasDb(null));
   assert.equal(response.status, 404);
 });
 
-test('the main-origin alias stays a redirect for active zip ad ids', async () => {
-  const response = await runAlias(aliasDb(null, { 1: 1 }));
-  assert.equal(response.status, 302);
+test('the main-origin alias has no ad fallback for ids that are not visible posts', async () => {
+  const response = await runAlias(aliasDb(null));
+  assert.equal(response.status, 404);
 });
 
 test('a D1 outage keeps the legacy fail-open redirect on the alias', async () => {

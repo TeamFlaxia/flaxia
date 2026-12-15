@@ -89,7 +89,7 @@ discovery.get('/posts/:id/similar', async (c) => {
   }
 });
 
-// GET /api/ads/active - get active ads (public endpoint)
+// POST /api/posts/:id/impression - record a single post impression (public)
 discovery.post('/posts/:id/impression', async (c) => {
   try {
     // Unauthenticated counter endpoint: throttle per IP so it cannot be

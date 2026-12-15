@@ -52,19 +52,3 @@
 
 /assets/*.js
   Content-Type: application/javascript
-
-# Ad network MIME type fixes
-/AdServer/js/*.js
-  Content-Type: application/javascript
-
-/AdServer/*.js
-  Content-Type: application/javascript
-
-/usync.js
-  Content-Type: application/javascript
-
-/async_usersync
-  Content-Type: application/javascript
-
-/showad.js
-  Content-Type: application/javascript

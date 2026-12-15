@@ -500,29 +500,19 @@ media.get('/thumbnail/:id', async (c) => {
       return c.json({ error: 'Storage not available' }, 500);
     }
 
-    // First try to get from posts table
-    let post = (await c.env.DB.prepare('SELECT thumbnail_key, user_id, hidden, status FROM posts WHERE id = ?')
+    // Thumbnails are post-owned. Ad creative thumbnails are served by the Ads
+    // API, so an unknown id is a 404.
+    const post = (await c.env.DB.prepare('SELECT thumbnail_key, user_id, hidden, status FROM posts WHERE id = ?')
       .bind(postId)
       .first()) as Record<string, unknown> | null;
-    const isPostRow = Boolean(post && post.thumbnail_key);
 
-    // If not found in posts, try ads table
     if (!post || !post.thumbnail_key) {
-      const ad = (await c.env.DB.prepare('SELECT thumbnail_key FROM ads WHERE id = ?').bind(postId).first()) as Record<
-        string,
-        unknown
-      > | null;
-
-      if (!ad || !ad.thumbnail_key) {
-        return c.json({ error: 'Thumbnail not found' }, 404);
-      }
-
-      post = ad;
+      return c.json({ error: 'Thumbnail not found' }, 404);
     }
 
     // Hidden, unpublished and non-public posts keep their thumbnail for the
     // owner/admins (plus followers or mentioned users) only.
-    const thumbnailAccess = isPostRow ? await postMediaAllowed(c, postId) : { allowed: true, public: true };
+    const thumbnailAccess = await postMediaAllowed(c, postId);
     if (!thumbnailAccess.allowed) {
       return c.json({ error: 'Thumbnail not found' }, 404);
     }
