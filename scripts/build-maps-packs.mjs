@@ -7,7 +7,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '..');
 
 const DEFAULT_CITIES = [
-  { id: 'tokyo', bbox: '139.25,35.45,140.05,35.85', maxZoom: 15 },
+  { id: 'tokyo', bbox: '139.25,35.45,139.95,35.85', maxZoom: 15 },
   { id: 'osaka', bbox: '135.15,34.45,135.85,34.85', maxZoom: 15 },
   { id: 'nagoya', bbox: '136.55,35.0,137.25,35.35', maxZoom: 15 },
   { id: 'world', bbox: '-180,-90,180,90', maxZoom: 10 },
