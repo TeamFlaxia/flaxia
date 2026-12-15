@@ -110,9 +110,12 @@ export default defineConfig({
           'base-uri': ['self'],
           // Flaxia Computers runs unkernel in a blob: worker (the SDK inlines
           // its kernel/CPU/WASI workers) and fetches the guest image and
-          // desktop disk from this origin. Keep blob: here and in script-src,
-          // and 'self' in connect-src (tests/csp-hashes.test.ts pins all of it).
-          'worker-src': ['self', 'blob:', 'https://flaxia.app'],
+          // desktop disk from this origin. omt-router builds its route workers
+          // from data: URLs. Keep blob:/data: here and in script-src, and
+          // 'self' in connect-src (tests/csp-hashes.test.ts pins all of it).
+          // connect-src 'https:' already covers tiles.openfreemap.org, which
+          // both MapLibre and omt-router fetch.
+          'worker-src': ['self', 'blob:', 'data:', 'https://flaxia.app'],
           'connect-src': ['self', 'https:', 'wss:', 'blob:', 'data:'],
           'img-src': ['*', 'blob:', 'data:'],
           'style-src': ['self', "'unsafe-inline'", 'https://fonts.googleapis.com', 'blob:'],
