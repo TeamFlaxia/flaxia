@@ -139,14 +139,26 @@ jobs:
           npx wrangler dev src/sandbox-worker.ts --config wrangler.sandbox.toml --port 3000 \
             --local --persist-to "$PERSIST_DIR" --infer-origin-from-routes=false > /tmp/wvfs-real-sandbox.log 2>&1 &
           SANDBOX_PID=$!
-          kill_services() { kill "$SANDBOX_PID" "$APP_PID" "$MP_PID" "$DO_PID" 2>/dev/null || true; }
+          kill_services() {
+            local status=$?
+            # Dump service logs on failure: without these a startup timeout
+            # is just an opaque curl error with no clue which worker died.
+            if [ "$status" -ne 0 ]; then
+              echo "--- sandbox worker log (tail) ---"; tail -n 100 /tmp/wvfs-real-sandbox.log 2>/dev/null || true
+              echo "--- app log (tail) ---"; tail -n 100 /tmp/wvfs-real-app.log 2>/dev/null || true
+              echo "--- multiplayer log (tail) ---"; tail -n 50 /tmp/wvfs-real-mp.log 2>/dev/null || true
+              echo "--- durable objects log (tail) ---"; tail -n 50 /tmp/wvfs-real-do.log 2>/dev/null || true
+            fi
+            kill "$SANDBOX_PID" "$APP_PID" "$MP_PID" "$DO_PID" 2>/dev/null || true
+            exit "$status"
+          }
           trap kill_services EXIT
           for i in $(seq 1 90); do
             if curl -fsS "$BASE_URL/home" >/dev/null 2>&1 && curl -fsS "$SANDBOX_ORIGIN/" >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          curl -fsS "$BASE_URL/home" >/dev/null
-          curl -fsS "$SANDBOX_ORIGIN/" >/dev/null
+          curl -fsS "$BASE_URL/home" >/dev/null || { echo "app server never came up on $BASE_URL"; exit 1; }
+          curl -fsS "$SANDBOX_ORIGIN/" >/dev/null || { echo "sandbox worker never came up on $SANDBOX_ORIGIN"; exit 1; }
           # seed paid user (Flaxia+) via the flaxia test API
           node --experimental-strip-types scripts/seed-paid-user.mjs wvfs-ci-paid
           # run the real-sandbox-worker WVFS test for this matrix browser
