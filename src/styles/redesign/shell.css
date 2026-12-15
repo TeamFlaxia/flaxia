@@ -1544,6 +1544,9 @@
     will-change: transform;
   }
 
+  /* Must outrank the closed drawer's `#app .main-container > .left-nav`
+     transform above, or the drawer stays off-canvas when open. */
+  #app .main-container > .left-nav.left-nav--open,
   .left-nav--open {
     transform: translateX(0);
     box-shadow: var(--shadow-lg);
