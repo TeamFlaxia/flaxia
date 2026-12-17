@@ -513,7 +513,8 @@ test('post card display is owned by Svelte', async () => {
   assert.match(component, /CardHost|mountStage/);
   assert.match(component, /PostHeader/);
   const adapters = await read('src/lib/post/card-adapters.ts');
-  assert.match(adapters, /createPostActions/);
+  assert.doesNotMatch(adapters, /mountActions/, 'the action row is rendered by PostCard, not remounted');
+  assert.match(component, /<PostActions/, 'PostCard must render PostActions declaratively');
   const bridge = await read('src/components/PostCard.ts');
   assert.match(bridge, /mount\(PostCardView/);
 });
