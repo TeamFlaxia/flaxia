@@ -14,7 +14,7 @@ import { mailBack } from '../mail/navigation.ts';
 import { type DecryptedMessage, MailReader } from '../mail/reader.ts';
 import { sendCompose } from '../mail/send.ts';
 import { downloadMailAttachment, mountMailHtml } from '../mail/thread-media.ts';
-import { formatBytes, formatMailDate, mailErrorKey, mailInitials, securityLabel } from '../mail/ui.ts';
+import { formatBytes, formatMailDate, mailErrorKey, mailInitials, securityLabel, triggerPop } from '../mail/ui.ts';
 import { mountVaultUnlock } from '../mail/vault-unlock.ts';
 import { iconHtml } from '../post/icon-html.ts';
 import { isVaultUnlocked, tryDeviceUnlock } from '../vault/session.ts';
@@ -144,8 +144,10 @@ async function init(): Promise<void> {
   await loadThread();
 }
 
-function toggleStar(): void {
+function toggleStar(event?: MouseEvent): void {
+  const turningOn = !starred;
   starred = !starred;
+  if (turningOn && event) triggerPop(event.currentTarget as HTMLElement);
   if (!thread) return;
   void applyMessageAction(
     starred ? 'star' : 'unstar',

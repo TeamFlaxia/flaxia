@@ -14,7 +14,7 @@ import {
 } from '../mail/api.ts';
 import { goToMailCompose, goToMailSettings, goToMailThread } from '../mail/navigation.ts';
 import { MailReader } from '../mail/reader.ts';
-import { formatMailDate } from '../mail/ui.ts';
+import { formatMailDate, triggerPop } from '../mail/ui.ts';
 import { mountVaultUnlock } from '../mail/vault-unlock.ts';
 import { iconHtml } from '../post/icon-html.ts';
 import { uniqueBy } from '../unique.ts';
@@ -124,8 +124,9 @@ function markRead(thread: MailRow): void {
   if (folder === 'inbox') counts = { ...counts, inbox: Math.max(0, unreadTotal) };
 }
 
-function toggleStar(thread: MailRow): void {
+function toggleStar(thread: MailRow, starEl?: HTMLElement): void {
   thread.starred = !thread.starred;
+  if (thread.starred && starEl) triggerPop(starEl);
   void applyMessageAction(thread.starred ? 'star' : 'unstar', [thread.messageId ?? thread.id]).catch(() => undefined);
 }
 
@@ -289,7 +290,7 @@ onDestroy(() => {
                 class="mail-row-action mail-star"
                 class:mail-star--active={thread.starred}
                 aria-label={thread.starred ? (t('mail.unstar') || 'Unstar') : (t('mail.star') || 'Star')}
-                onclick={(e) => { e.stopPropagation(); toggleStar(thread); }}
+                onclick={(e) => { e.stopPropagation(); toggleStar(thread, e.currentTarget); }}
               >{@html iconHtml('star', 16)}</button>
             </div>
           </div>
