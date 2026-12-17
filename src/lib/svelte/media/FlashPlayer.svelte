@@ -70,10 +70,12 @@ onMount(() => {
       if (disposed) return;
       iframe?.contentWindow?.postMessage({ type: 'SWF_DATA', data }, '*', [data]);
       iframeVisible = true;
+      // The overlay fades over 0.3s; unmount slightly later so the last frame
+      // is not dropped by a same-instant timer.
       removeTimer = setTimeout(() => {
         if (disposed) return;
         loadingVisible = false;
-      }, 300);
+      }, 350);
       settle();
     })
     .catch((error: unknown) => {

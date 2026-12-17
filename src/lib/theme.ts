@@ -34,13 +34,17 @@ function updateThemeColor(resolved: 'light' | 'dark'): void {
  * animated. Without this the theme change is an instant flash of every
  * border and panel on the page at once (motion.css: html.is-theme-switching).
  */
+let themeSwitchTimer = 0;
+
 function transitionTheme(resolved: 'light' | 'dark'): void {
   const root = document.documentElement;
   if (root.dataset.theme === resolved) return;
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
   root.classList.add('is-theme-switching');
-  window.setTimeout(() => root.classList.remove('is-theme-switching'), 220);
+  // A rapid second switch must not be cut short by the first timer.
+  window.clearTimeout(themeSwitchTimer);
+  themeSwitchTimer = window.setTimeout(() => root.classList.remove('is-theme-switching'), 220);
 }
 
 export function applyTheme(): void {
