@@ -186,12 +186,6 @@ body {
   box-shadow: none;
 }
 
-/* The legacy feed had no staggered entry animation. */
-#app .post-list > .post-card,
-#app .timeline .post-card {
-  animation: none;
-}
-
 /* ------------------------------------------------------------
    Redesign-only shell chrome, mapped to the legacy rail
    ------------------------------------------------------------ */

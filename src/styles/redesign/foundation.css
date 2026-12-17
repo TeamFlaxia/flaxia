@@ -248,15 +248,6 @@ img {
   }
 }
 
-@keyframes fx-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
-}
-
 @keyframes fx-pulse {
   0%,
   100% {
@@ -331,20 +322,6 @@ img {
 }
 
 /* Interactive helpers (opt-in via class so we never restyle buttons blindly). */
-.fx-lift {
-  transition:
-    transform var(--duration-base) var(--ease-out),
-    box-shadow var(--duration-base) var(--ease-out);
-  will-change: transform;
-}
-
-@media (hover: hover) {
-  .fx-lift:hover {
-    transform: translate3d(0, -2px, 0);
-    box-shadow: var(--shadow-md);
-  }
-}
-
 .fx-lift:active {
   transform: translate3d(0, 0, 0) scale(0.985);
   transition-duration: var(--duration-fast);
@@ -382,70 +359,9 @@ img {
 /* ------------------------------------------------------------
    4. Page / list entrance choreography
    These containers are recreated on SPA navigation, so the
-   animation doubles as a soft page transition.
+   animation doubles as a soft page transition. Feed cards get
+   their own entrance in motion.css.
    ------------------------------------------------------------ */
-@keyframes fx-page-in {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-.timeline,
-.profile-page,
-.settings-page,
-.notifications-page,
-.bookmarks-page,
-.explore-page,
-.search-page,
-.thread-page,
-.arcade-page,
-.docs-page,
-.legal-page,
-.admin-layout,
-.mail-page,
-.mail-thread-page,
-.mail-compose-page,
-.mail-settings-page {
-  /* backwards (not both): a persistent transform would turn position:fixed
-     descendants (FAB, bottom sheet) into absolutely-positioned ones. */
-  animation: fx-page-in var(--duration-slow) var(--ease-out) backwards;
-}
-
-/* Cards enter one by one, but only the first screenful is delayed. */
-.post-list > .post-card,
-.timeline .post-card {
-  animation: fx-fade-up 380ms var(--ease-out) both;
-}
-
-.post-list > .post-card:nth-child(2),
-.timeline .post-card:nth-child(2) {
-  animation-delay: 30ms;
-}
-.post-list > .post-card:nth-child(3),
-.timeline .post-card:nth-child(3) {
-  animation-delay: 60ms;
-}
-.post-list > .post-card:nth-child(4),
-.timeline .post-card:nth-child(4) {
-  animation-delay: 90ms;
-}
-.post-list > .post-card:nth-child(5),
-.timeline .post-card:nth-child(5) {
-  animation-delay: 120ms;
-}
-.post-list > .post-card:nth-child(6),
-.timeline .post-card:nth-child(6) {
-  animation-delay: 150ms;
-}
-.post-list > .post-card:nth-child(n + 7),
-.timeline .post-card:nth-child(n + 7) {
-  animation-delay: 0ms;
-}
 
 /* Images fade in when they finish decoding instead of popping. */
 .post-media img,
@@ -460,19 +376,6 @@ img {
    ------------------------------------------------------------ */
 .initial-loader {
   background: var(--bg-primary);
-}
-
-.initial-loader-spinner {
-  /* A square registration mark, not a glossy conic spinner. */
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--border-strong);
-  border-top-color: transparent;
-  border-radius: 0;
-  background: none;
-  mask: none;
-  -webkit-mask: none;
-  animation: fx-spin 800ms linear infinite;
 }
 
 .initial-loader-content {
@@ -678,37 +581,6 @@ img {
 .mail-compose-page,
 .mail-settings-page {
   animation: fx-fade-in 160ms var(--ease-out) backwards;
-}
-
-/* Posts fade in with a short stagger; no spring, no movement. */
-.post-list > .post-card,
-.timeline .post-card {
-  animation: fx-fade-in 180ms var(--ease-out) backwards;
-}
-
-.post-list > .post-card:nth-child(2),
-.timeline .post-card:nth-child(2) {
-  animation-delay: 15ms;
-}
-.post-list > .post-card:nth-child(3),
-.timeline .post-card:nth-child(3) {
-  animation-delay: 30ms;
-}
-.post-list > .post-card:nth-child(4),
-.timeline .post-card:nth-child(4) {
-  animation-delay: 45ms;
-}
-.post-list > .post-card:nth-child(5),
-.timeline .post-card:nth-child(5) {
-  animation-delay: 60ms;
-}
-.post-list > .post-card:nth-child(6),
-.timeline .post-card:nth-child(6) {
-  animation-delay: 75ms;
-}
-.post-list > .post-card:nth-child(n + 7),
-.timeline .post-card:nth-child(n + 7) {
-  animation-delay: 0ms;
 }
 
 /* Tactile lift: content rises, shadow deepens. */

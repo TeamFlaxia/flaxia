@@ -5,7 +5,6 @@ import { mount, unmount } from 'svelte';
 import type { Post, PostCardMode, PostTextProps } from '../../../shared/types/post.ts';
 import { openCounterNoticeModal } from '../../components/CounterNoticeModal.js';
 import { openGameUpdateModal } from '../../components/GameUpdateModal.js';
-import { createPostActions } from '../../components/PostActions.js';
 import { createMenuButton, createPostMenuDropdown, setupMenuCloseHandler } from '../../components/PostMenu.js';
 import { createPostStage, destroyPostStage, updatePostStage } from '../../components/PostStage.js';
 import { createReplyComposer, type ReplyComposer } from '../../components/ReplyComposer.js';
@@ -61,22 +60,6 @@ export function unmountPostText(host: HTMLElement | undefined): void {
 }
 
 const actionDestroyers = new WeakMap<HTMLElement, () => void>();
-
-export function mountActions(host: HTMLElement, options: Parameters<typeof createPostActions>[0]): void {
-  unmountActions(host);
-  const element = createPostActions(options) as Destroyable;
-  const destroy = element.destroy;
-  if (destroy) actionDestroyers.set(host, destroy);
-  host.replaceChildren(element);
-}
-
-export function unmountActions(host: HTMLElement | undefined): void {
-  if (!host) return;
-  const destroy = actionDestroyers.get(host);
-  if (!destroy) return;
-  actionDestroyers.delete(host);
-  destroy();
-}
 
 export function mountReply(host: HTMLElement, options: Parameters<typeof createReplyComposer>[0]): ReplyComposer {
   const composer = createReplyComposer(options);

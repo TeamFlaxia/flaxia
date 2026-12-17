@@ -14,16 +14,6 @@
    states are gated by @media (hover: hover).
    ============================================================ */
 
-/* The only keyframe this module needs: a 120ms scale-only like pop. */
-@keyframes like-pop {
-  from {
-    transform: scale(0.9);
-  }
-  to {
-    transform: scale(1);
-  }
-}
-
 /* Calm skeleton pulse for loading media (shadcn animate-pulse-like). */
 @keyframes quiet-pulse {
   0%,
@@ -437,10 +427,6 @@
 
 .action-button--fresh.action-button--active .action-icon svg {
   fill: currentColor;
-}
-
-.action-button--fresh.is-popping .action-icon {
-  animation: like-pop 120ms var(--ease-out) both;
 }
 
 /* Bookmark: warm amber glow */
