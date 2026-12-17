@@ -369,9 +369,26 @@ async function blockUser(): Promise<void> {
     }
     showToast(t('post.blocked', { username }));
     if (root) {
-      root.style.transition = 'opacity 0.3s, transform 0.3s';
-      root.style.opacity = '0';
-      root.style.transform = 'translateX(-100%)';
+      const card = root;
+      card.style.transition = 'opacity 0.3s, transform 0.3s';
+      card.style.opacity = '0';
+      card.style.transform = 'translateX(-100%)';
+      // Let the exit play before onDelete unmounts the card.
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          card.removeEventListener('transitionend', onEnd);
+          window.clearTimeout(fallback);
+          resolve();
+        };
+        const onEnd = (event: TransitionEvent) => {
+          if (event.target === card) finish();
+        };
+        card.addEventListener('transitionend', onEnd);
+        const fallback = window.setTimeout(finish, 400);
+      });
     }
     props.onDelete?.(props.post.id);
   } catch (error) {
