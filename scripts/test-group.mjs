@@ -161,6 +161,7 @@ const groups = {
     'link-preview',
     'link-preview-integration',
     'linucb',
+    'media-comments',
     'notifications',
     'notifications-api',
     'pagination',
