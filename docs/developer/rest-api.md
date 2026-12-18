@@ -182,6 +182,7 @@ SRP-6a を採用し、パスワードはサーバーに送信されません。
 | GET | `/api/posts/:id` | 任意 | 投稿詳細 |
 | GET | `/api/posts/:id/thread` | 任意 | スレッド |
 | GET | `/api/posts/:id/replies` | 任意 | 返信一覧 |
+| GET | `/api/posts/:id/media-comments` | 任意 | 動画コメント（アンカー付き返信。`key`, `after`, `limit`） |
 | GET | `/api/posts/:id/similar` | 任意 | 類似投稿 |
 | POST | `/api/posts` | 必須 | 投稿作成（multipart） |
 | PUT | `/api/posts/:id` | 必須 | 投稿編集 |
@@ -208,7 +209,30 @@ SRP-6a を採用し、パスワードはサーバーに送信されません。
 | POST | `/api/posts/:id/prepare-media` | 公開投稿への添付追加 |
 | POST | `/api/posts/:id/prepare-attachment` | 添付準備（旧） |
 | POST | `/api/posts/:id/replies/prepare` | 返信の添付準備 |
-| POST | `/api/posts/:id/replies/commit` | 返信確定 |
+| POST | `/api/posts/:id/replies/commit` | 返信確定（任意の `media` で動画コメント） |
+
+### 動画コメント（タイムスタンプ付き返信）
+
+返信は通常の投稿のまま（スレッド・通知・`reply_count`・削除・通報・ブロック・可視性）で、
+`media` を付けたときだけ再生位置が `post_media_anchors` に保存される。
+
+```json
+{
+  "replyId": "uuid",
+  "text": "ここ好き",
+  "hashtags": [],
+  "media": {
+    "attachmentKey": "video/<postId>/1.mp4",
+    "timeMs": 12340,
+    "position": "danmaku",
+    "color": "red"
+  }
+}
+```
+
+- `attachmentKey` は親投稿の video 添付（`post_attachments.r2_key`）または旧 `gif_key`
+- `timeMs` は 0〜3時間、`position` は `danmaku` / `top` / `bottom`、`color` は任意
+- `GET /api/posts/:id/media-comments` は `key`（動画キー）で絞り、`after` カーソルで差分取得する
 
 ### 投稿バージョン
 

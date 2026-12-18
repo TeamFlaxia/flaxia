@@ -1,17 +1,14 @@
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
+import { isVideoMediaKey, type MediaAnchor, normalizeMediaAnchor } from '../../../../shared/media-anchors.ts';
 import type { PostVisibility } from '../../../../shared/types/post.ts';
 import { extractMentionHandles } from '../../../lib/activitypub/text.ts';
-import { embedPost, screenPostImages } from '../../../lib/crowd';
-import { sendPushToAll, waitUntil } from '../../../lib/notify';
-import { clampLimit } from '../../../lib/pagination';
+import { screenPostImages } from '../../../lib/crowd';
+import { sendPushToAll } from '../../../lib/notify';
 import type { Db } from '../../../lib/ports/index.ts';
-import { EXACT_DUPLICATE_FILTER } from '../../../lib/post-visibility';
 import { quoteNotificationDecision } from '../../../lib/quote-notification';
-import { runInBackground } from '../../../lib/scan/index';
-import { enrichPostsForFeed } from '../../feed-enrichment';
-import { requireAuth, resolveMentions, resolveRequestUser } from '../../helpers';
-import type { Bindings, PostRow, Variables } from '../../types';
+import { requireAuth, resolveMentions } from '../../helpers';
+import type { Bindings, Variables } from '../../types';
 import { colorEntitlementError, isValidPostId, visibilityFilter } from './helpers.ts';
 
 export const replies = new Hono<{ Bindings: Bindings; Variables: Variables }>();
@@ -23,6 +20,7 @@ type ParentRow = {
   user_id: string;
   username: string;
   text: string;
+  gif_key?: string | null;
   depth: number;
   root_id: string | null;
   visibility?: unknown;
@@ -40,6 +38,41 @@ function parseMentionEntries(json: unknown): MentionEntry[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * A media anchor must point at a video the parent post actually owns: a
+ * post_attachments video row, or the legacy single-media gif_key.
+ */
+async function isVideoAttachmentOfPost(
+  db: D1Database,
+  postId: string,
+  key: string,
+  legacyGifKey: string | null | undefined,
+): Promise<boolean> {
+  if (typeof legacyGifKey === 'string' && legacyGifKey === key && isVideoMediaKey(key)) return true;
+  const row = await db
+    .prepare("SELECT 1 FROM post_attachments WHERE post_id = ? AND r2_key = ? AND kind = 'video'")
+    .bind(postId, key)
+    .first();
+  return Boolean(row);
+}
+
+function anchorInsertStatement(db: D1Database, postId: string, anchor: MediaAnchor): D1PreparedStatement {
+  return db
+    .prepare(
+      'INSERT INTO post_media_anchors (post_id, attachment_key, time_ms, position, color) VALUES (?, ?, ?, ?, ?)',
+    )
+    .bind(postId, anchor.attachmentKey, anchor.timeMs, anchor.position, anchor.color);
+}
+
+function mediaAnchorJson(anchor: MediaAnchor): Record<string, unknown> {
+  return {
+    attachmentKey: anchor.attachmentKey,
+    timeMs: anchor.timeMs,
+    position: anchor.position,
+    color: anchor.color,
+  };
 }
 
 /** Replies inherit the parent audience; a legacy/unknown value fails closed to public. */
@@ -102,202 +135,6 @@ function replyMentionsJson(parent: ParentRow, resolvedTextMentions: string): str
   }
   return JSON.stringify(merged);
 }
-
-replies.get('/posts/:id/replies', async (c) => {
-  try {
-    const postId = c.req.param('id');
-    const cursor = c.req.query('cursor');
-    const limit = clampLimit(c.req.query('limit'), 20, 50);
-
-    // Reuse the user authMiddleware already resolved; session is optional here.
-    const user = await resolveRequestUser(c, c.get('user'));
-    const currentUserId = user?.id ?? null;
-    const visibility = visibilityFilter(currentUserId);
-
-    if (!c.env.DB) {
-      return c.json({ error: 'Database not available' }, 500);
-    }
-
-    // Verify parent post exists, is published, and is visible to this viewer
-    const parentPost = await c.env.DB.prepare(
-      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, fresh_count, COALESCE(reload_count, 0) as reload_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, visibility FROM posts p WHERE p.id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 " +
-        visibility.sql,
-    )
-      .bind(postId, ...visibility.params)
-      .first();
-
-    if (!parentPost) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-
-    let query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
-       u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
-       FROM posts p
-       LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.parent_id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
-       ORDER BY p.created_at ASC LIMIT ?`;
-    const params: Array<unknown> = [postId, ...visibility.params, limit];
-
-    if (cursor) {
-      query = `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
-       u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
-       FROM posts p
-       LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.parent_id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 ${EXACT_DUPLICATE_FILTER} ${visibility.sql} AND p.created_at < ?
-       ORDER BY p.created_at ASC LIMIT ?`;
-      params.splice(1 + visibility.params.length, 0, cursor);
-    }
-
-    const result = await c.env.DB.prepare(query)
-      .bind(...params)
-      .all();
-
-    if (!result.success) {
-      return c.json({ error: 'Failed to fetch replies' }, 500);
-    }
-
-    const replies = result.results || [];
-    const _nextCursor = replies.length === limit ? replies[replies.length - 1].created_at : null;
-
-    // Enrich parent and replies in a single batch. The old code ran the same
-    // four enrichment queries twice (once on replies, then again on both the
-    // parent and replies) before responding.
-    const allPosts: Array<Record<string, unknown>> = [
-      parentPost as Record<string, unknown>,
-      ...(replies as Array<Record<string, unknown>>),
-    ];
-    await enrichPostsForFeed(allPosts as PostRow[], c.env.DB, currentUserId, c.env);
-
-    // Trigger vector embedding for unprocessed posts in background.
-    const toEmbed = allPosts.filter((p) => p.text).map((p) => ({ id: p.id, preview: p.text }));
-    if (toEmbed.length > 0) {
-      const existingRows = await c.env.DB.prepare(
-        `SELECT post_id FROM post_embeddings WHERE post_id IN (${toEmbed.map(() => '?').join(',')})`,
-      )
-        .bind(...toEmbed.map((p) => p.id as string))
-        .all<{ post_id: string }>();
-      const existingIds = new Set((existingRows.results || []).map((r) => r.post_id));
-      for (const p of toEmbed) {
-        if (!existingIds.has(p.id as string)) {
-          runInBackground(
-            c,
-            () => embedPost(c.env.DB, c.env, p.id as string, p.preview as string),
-            'Background embed failed',
-          );
-        }
-      }
-    }
-
-    return c.json({ root: parentPost, replies });
-  } catch (error: unknown) {
-    console.error('Thread fetch error:', error);
-    return c.json({ error: 'Internal server error' }, 500);
-  }
-});
-
-// GET /api/posts/:id/thread - get full thread
-replies.get('/posts/:id/thread', async (c) => {
-  try {
-    const postId = c.req.param('id');
-
-    const user = await resolveRequestUser(c, c.get('user'));
-    const currentUserId = user?.id ?? null;
-    const visibility = visibilityFilter(currentUserId);
-
-    if (!c.env.DB) {
-      return c.json({ error: 'Database not available' }, 500);
-    }
-
-    const post = await c.env.DB.prepare(
-      "SELECT id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, thumbnail_key, game_description, game_title, fresh_count, COALESCE(reply_count, 0) as reply_count, parent_id, root_id, COALESCE(depth, 0) as depth, COALESCE(status, 'published') as status, created_at, visibility FROM posts p WHERE p.id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 " +
-        visibility.sql,
-    )
-      .bind(postId, ...visibility.params)
-      .first();
-
-    if (!post) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-
-    const rootId = (post as Record<string, unknown>).root_id || (post as Record<string, unknown>).id;
-
-    const rootPost = await c.env.DB.prepare(
-      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
-       u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
-       FROM posts p
-       LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 ${visibility.sql}`,
-    )
-      .bind(rootId, ...visibility.params)
-      .first();
-
-    if (!rootPost) {
-      return c.json({ error: 'Thread not found' }, 404);
-    }
-
-    const repliesResult = await c.env.DB.prepare(
-      `SELECT p.id, p.user_id, p.username, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility,
-       u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language
-       FROM posts p
-       LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id
-       WHERE p.root_id = ? AND p.actor_id IS NULL AND p.status = 'published' AND p.hidden = 0 AND p.id != ? ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
-       ORDER BY p.created_at ASC LIMIT 200`,
-    )
-      .bind(rootId, rootId, ...visibility.params)
-      .all();
-
-    if (!repliesResult.success) {
-      return c.json({ error: 'Failed to fetch thread' }, 500);
-    }
-
-    const replies = repliesResult.results || [];
-
-    // Root and replies were fetched in one pass. Enrich the merged array once:
-    // the shared feed helper runs polls + quotes + attachments + reactions +
-    // viewer flags in a single Promise.all instead of eight serial awaits.
-    const allPosts: Array<Record<string, unknown>> = [
-      rootPost as Record<string, unknown>,
-      ...(replies as Array<Record<string, unknown>>),
-    ];
-    const embedPreviews = allPosts.filter((p) => p.text).map((p) => ({ id: p.id, preview: p.text }));
-    await enrichPostsForFeed(allPosts as PostRow[], c.env.DB, currentUserId, c.env);
-
-    // Vector embedding is background work. Neither the existence query nor the
-    // embedPost dispatch may hold up the thread response.
-    waitUntil(
-      c,
-      async () => {
-        const toEmbed = embedPreviews;
-        if (toEmbed.length === 0) return;
-        const existingRows = await c.env.DB.prepare(
-          `SELECT post_id FROM post_embeddings WHERE post_id IN (${toEmbed.map(() => '?').join(',')})`,
-        )
-          .bind(...toEmbed.map((p) => p.id as string))
-          .all<{ post_id: string }>();
-        const existingIds = new Set((existingRows.results || []).map((r) => r.post_id));
-        for (const p of toEmbed) {
-          if (!existingIds.has(p.id as string)) {
-            runInBackground(
-              c,
-              () => embedPost(c.env.DB, c.env, p.id as string, p.preview as string),
-              'Background embed failed',
-            );
-          }
-        }
-      },
-      'thread-embed',
-    );
-
-    return c.json({ root: rootPost, replies });
-  } catch (error: unknown) {
-    console.error('Thread fetch error:', error);
-    return c.json({ error: 'Internal server error' }, 500);
-  }
-});
 
 // Step 1 — POST /api/posts/:id/replies/prepare (protected)
 replies.post('/posts/:id/replies/prepare', requireAuth, async (c) => {
@@ -424,7 +261,7 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
   const postId = c.req.param('id');
 
   try {
-    const { replyId, gifKey, text, hashtags } = await c.req.json();
+    const { replyId, gifKey, text, hashtags, media } = await c.req.json();
 
     if (!isValidPostId(replyId)) {
       return c.json({ error: 'Invalid reply ID format' }, 422);
@@ -471,6 +308,18 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
 
     if (!parentPost) {
       return c.json({ error: 'Parent post no longer available' }, 422);
+    }
+
+    // Optional playback anchor: the reply then doubles as a timed video
+    // comment. Validation is shared with the composer (shared/media-anchors).
+    let mediaAnchor: MediaAnchor | null = null;
+    if (media !== undefined && media !== null) {
+      const normalized = normalizeMediaAnchor(media);
+      if (!normalized.ok) return c.json({ error: normalized.error }, 422);
+      mediaAnchor = normalized.anchor;
+      if (!(await isVideoAttachmentOfPost(c.env.DB, parentPost.id, mediaAnchor.attachmentKey, parentPost.gif_key))) {
+        return c.json({ error: 'media.attachmentKey is not a video of this post' }, 422);
+      }
     }
 
     const replyVisibility = inheritedVisibility(parentPost);
@@ -529,6 +378,15 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
 
       if (updateResult.meta.changes === 0) return c.json({ error: 'Reply preparation has expired' }, 409);
 
+      if (mediaAnchor) {
+        try {
+          await anchorInsertStatement(c.env.DB, replyId, mediaAnchor).run();
+        } catch (anchorError) {
+          // The reply is already published; keep it and only lose the cue.
+          console.error('Failed to store media anchor:', anchorError);
+        }
+      }
+
       // Return the updated reply
       reply =
         (await c.env.DB.prepare(`
@@ -550,29 +408,34 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
       const rootId = parentPost.root_id || parentPost.id;
 
       try {
-        const result = await c.env.DB.prepare(`
+        const insertStatement = c.env.DB.prepare(`
           INSERT INTO posts (id, user_id, username, text, hashtags, mentions, gif_key, payload_key, swf_key, fresh_count, engagement_hotness, status, parent_id, root_id, depth, reply_count, visibility, visibility_root_author_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1.0, 'published', ?, ?, ?, 0, ?, ?)
-        `)
-          .bind(
-            replyId,
-            c.get('user')?.id || '',
-            replyUsername,
-            text,
-            JSON.stringify(hashtags),
-            mentionsJson,
-            '',
-            '',
-            '',
-            postId,
-            rootId,
-            depth,
-            replyVisibility,
-            inheritedVisibilityRootAuthorId(parentPost),
-          )
-          .run();
+        `).bind(
+          replyId,
+          c.get('user')?.id || '',
+          replyUsername,
+          text,
+          JSON.stringify(hashtags),
+          mentionsJson,
+          '',
+          '',
+          '',
+          postId,
+          rootId,
+          depth,
+          replyVisibility,
+          inheritedVisibilityRootAuthorId(parentPost),
+        );
 
-        if (!result.success) {
+        // One batch = one transaction: a reply never exists without its
+        // requested anchor, and a failed anchor insert rolls the reply back.
+        const results = mediaAnchor
+          ? await c.env.DB.batch([insertStatement, anchorInsertStatement(c.env.DB, replyId, mediaAnchor)])
+          : [await insertStatement.run()];
+        const result = results[0];
+
+        if (!result?.success) {
           console.error('Failed to create reply:', result.error);
           return c.json({ error: 'Failed to create reply' }, 500);
         }
@@ -597,6 +460,8 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
         return c.json({ error: 'Database error' }, 500);
       }
     }
+
+    if (mediaAnchor && reply) reply.media_anchor = mediaAnchorJson(mediaAnchor);
 
     // Increment parent's reply count and engagement hotness
     const incrementResult = await c.env.DB.prepare(`
