@@ -19,13 +19,16 @@ const SEEK_JUMP_MS = 1000;
 const LANE_HEIGHT = 30;
 const TOP_OFFSET_PX = 12;
 const BOTTOM_OFFSET_PX = 56; // above the control bar
+/** A comment arriving just behind the playhead still shows once. */
+const LATE_CUE_GRACE_MS = 5000;
 
 interface ActiveCue {
   id: number;
-  cueIndex: number;
+  cueKey: string;
   kind: MediaCue['kind'];
   text: string;
   html: string | null;
+  color: string | null;
   out: boolean;
   top: string;
   bottom: string;
@@ -34,9 +37,10 @@ interface ActiveCue {
 
 let root = $state<HTMLDivElement>();
 let active = $state<ActiveCue[]>([]);
+let srcCues = $state<MediaCue[]>(cues ?? []);
 
-const srcCues: MediaCue[] = cues ?? [];
-const richHtml: (string | null)[] = srcCues.map(() => null);
+const richHtml = new Map<string, string>();
+const pendingHtml = new Set<string>();
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -46,6 +50,29 @@ let bottomCount = 0;
 let prevMs: number | null = null;
 let nextId = 0;
 let destroyed = false;
+
+function cueKey(cue: MediaCue, index: number): string {
+  return cue.id ?? `cue:${cue.timeMs}:${cue.text}:${index}`;
+}
+
+/**
+ * Replace the cue list. Used by the video comment overlay when polling
+ * delivers new viewer comments; in-flight cues are left alone.
+ */
+export function setCues(next: MediaCue[] | null | undefined): void {
+  const previous = new Set(srcCues.map((cue, index) => cueKey(cue, index)));
+  srcCues = next ?? [];
+  const now = prevMs;
+  if (now === null) return;
+  for (let i = 0; i < srcCues.length; i++) {
+    const key = cueKey(srcCues[i], i);
+    if (previous.has(key)) continue;
+    const at = srcCues[i].timeMs;
+    // A comment posted at the current position can be fetched after the
+    // playhead passed it; show it instead of dropping it forever.
+    if (at <= now && now - at <= LATE_CUE_GRACE_MS) spawn(srcCues[i], i);
+  }
+}
 
 function setTimer(id: number, timer: ReturnType<typeof setTimeout>): void {
   timers.set(id, timer);
@@ -71,27 +98,30 @@ function destroyActive(): void {
   bottomCount = 0;
 }
 
-function prefetch(index: number): void {
-  const cue = srcCues[index];
-  if (!cue) return;
+function prefetch(cue: MediaCue, key: string): void {
+  if (richHtml.has(key) || pendingHtml.has(key)) return;
+  pendingHtml.add(key);
   renderCueInlineHtml(cue.text)
     .then((html) => {
-      richHtml[index] = html;
-      const target = active.find((item) => item.cueIndex === index);
+      richHtml.set(key, html);
+      const target = active.find((item) => item.cueKey === key);
       if (target) target.html = html;
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => pendingHtml.delete(key));
 }
 
 function spawn(cue: MediaCue, cueIndex: number): void {
   if (destroyed) return;
+  const key = cueKey(cue, cueIndex);
   const id = nextId++;
   const item: ActiveCue = {
     id,
-    cueIndex,
+    cueKey: key,
     kind: cue.kind,
     text: cue.text,
-    html: richHtml[cueIndex],
+    html: richHtml.get(key) ?? null,
+    color: cue.color ?? null,
     out: false,
     top: '',
     bottom: '',
@@ -104,7 +134,7 @@ function spawn(cue: MediaCue, cueIndex: number): void {
       id,
       setTimeout(() => release(item), STILL_DURATION_MS),
     );
-    if (richHtml[cueIndex] === null) prefetch(cueIndex);
+    prefetch(cue, key);
     return;
   }
 
@@ -117,7 +147,7 @@ function spawn(cue: MediaCue, cueIndex: number): void {
   }
 
   active = [...active, item];
-  if (richHtml[cueIndex] === null) prefetch(cueIndex);
+  prefetch(cue, key);
 
   if (cue.kind !== 'danmaku') {
     setTimer(
@@ -134,6 +164,11 @@ function spawn(cue: MediaCue, cueIndex: number): void {
       }, SUBTITLE_DURATION_MS),
     );
   }
+}
+
+function cueClass(cue: ActiveCue): string {
+  const color = cue.color && cue.color !== 'white' ? ` post-color--${cue.color}` : '';
+  return `media-cue media-cue--${cue.kind}${color}`;
 }
 
 // Svelte action: runs once after the cue node is in the DOM, when it can be
@@ -220,7 +255,7 @@ onDestroy(() => {
 <div bind:this={root} class="media-cues" aria-hidden="true">
   {#each active as cue (cue.id)}
     <div
-      class="media-cue media-cue--{cue.kind}"
+      class={cueClass(cue)}
       class:media-cue--out={cue.out}
       class:media-cue--still={cue.kind === 'danmaku' && cue.reduced}
       data-cue-id={cue.id}

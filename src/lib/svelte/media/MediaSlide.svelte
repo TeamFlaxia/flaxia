@@ -5,6 +5,7 @@ import { onDestroy } from 'svelte';
 import type { MediaCue } from '../../../../shared/post-cues.ts';
 import { attachDocumentViewer } from '../../../components/DocumentViewer.js';
 import { type MediaCueOverlay, mountMediaCueOverlay } from '../../../components/MediaCues.js';
+import { mountVideoComments, type VideoCommentsHandle } from '../../../components/VideoComments.js';
 import { t } from '../../../lib/i18n.ts';
 import { isAbsoluteMediaUrl, mediaBaseName } from '../../../lib/media/attachments.ts';
 import { openImageLightbox } from '../../../lib/media/image-lightbox.ts';
@@ -44,8 +45,29 @@ let mediaUrl = $derived(
 );
 let gated = $derived(dataSaver && !confirmed && (kind === 'video' || !src));
 
-const cueOverlay: MediaCueOverlay | null = kind === 'audio' || kind === 'video' ? mountMediaCueOverlay(cues) : null;
+const cueOverlay: MediaCueOverlay | null = kind === 'audio' ? mountMediaCueOverlay(cues) : null;
 onDestroy(() => cueOverlay?.destroy());
+
+// The video overlay (author cues + viewer comments + composer) is mounted only
+// once the data-saver placeholder is confirmed: it fetches comments on mount.
+let cueHostElement = $state<HTMLElement | null>(null);
+let videoComments: VideoCommentsHandle | null = null;
+
+$effect(() => {
+  if (kind !== 'video' || gated) return;
+  const handle = mountVideoComments({
+    postId,
+    attachmentKey: gifKey ?? src ?? '',
+    authorCues: cues ?? [],
+  });
+  videoComments = handle;
+  cueHostElement = handle.element;
+  return () => {
+    handle.destroy();
+    videoComments = null;
+    cueHostElement = null;
+  };
+});
 
 function documentHost(
   node: HTMLElement,
@@ -70,6 +92,7 @@ function openOverlay(): void {
 
 function onCueTime(time: number): void {
   cueOverlay?.update(time);
+  videoComments?.update(time);
 }
 </script>
 
@@ -109,7 +132,13 @@ function onCueTime(time: number): void {
       onLoad={() => (confirmed = true)}
     />
   {:else}
-    <VideoPlayer videoUrl={mediaUrl} cueElement={cueOverlay?.element ?? null} onCueTime={onCueTime} />
+    <VideoPlayer
+      videoUrl={mediaUrl}
+      cueElement={cueHostElement}
+      onCueTime={onCueTime}
+      positionKey={`${postId}:${gifKey ?? mediaUrl}`}
+      commentsAction={commentsAction}
+    />
   {/if}
 {:else if kind === 'document'}
   {#if !remote && (gifKey ?? '').toLowerCase().endsWith('.pdf')}
@@ -128,3 +157,19 @@ function onCueTime(time: number): void {
     </a>
   {/if}
 {/if}
+
+{#snippet commentsAction()}
+  <button
+    class="video-player-btn video-player-comment-btn"
+    type="button"
+    aria-label={t('media_comments.comment')}
+    onclick={(e) => {
+      e.stopPropagation();
+      videoComments?.open();
+    }}
+  >
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  </button>
+{/snippet}

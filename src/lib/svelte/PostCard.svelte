@@ -2,6 +2,7 @@
 import { onDestroy, onMount } from 'svelte';
 import { canUsePostColors } from '../../../shared/entitlements.ts';
 import { stripPostColors } from '../../../shared/post-colors.ts';
+import { formatMediaTime } from '../../../shared/media-anchors.ts';
 import { stripMediaCues } from '../../../shared/post-cues.ts';
 import { type Post, PostCardMode, type QuotedPost, type ReactionSummary } from '../../../shared/types/post.ts';
 import { showSignInPrompt } from '../../components/SignInPrompt.ts';
@@ -732,6 +733,24 @@ onDestroy(() => {
       <div bind:this={menuHost}></div>
     </div>
   </div>
+
+  {#if props.post.media_anchor}
+    <button
+      type="button"
+      class="post-media-anchor"
+      aria-label={t('media_comments.jump_to_time', { time: formatMediaTime(props.post.media_anchor.timeMs) })}
+      onclick={(e) => {
+        e.stopPropagation();
+        const anchor = props.post.media_anchor;
+        if (!anchor) return;
+        window.dispatchEvent(
+          new CustomEvent('flaxia:seek-media', {
+            detail: { postId: props.post.parent_id, attachmentKey: anchor.attachmentKey, timeMs: anchor.timeMs },
+          }),
+        );
+      }}
+    >▶ {formatMediaTime(props.post.media_anchor.timeMs)}</button>
+  {/if}
 
   {#if editing}
     <div class="edit-container">

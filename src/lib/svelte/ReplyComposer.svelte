@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy, onMount } from 'svelte';
+import { formatMediaTime, type MediaAnchor } from '../../../shared/media-anchors.ts';
 import type { Post } from '../../../shared/types/post.ts';
 import { maxUploadBytesForUser } from '../../../shared/upload-limits.ts';
 import { showSignInPrompt } from '../../components/SignInPrompt.ts';
@@ -46,9 +47,18 @@ interface Props {
   onCancel: () => void;
   prefillText?: string;
   currentUser?: CurrentUser | null;
+  /** When set, the reply is also a timed comment on this video. */
+  mediaAnchor?: MediaAnchor | null;
 }
 
-let { postId, onReplyCreated, onCancel, prefillText = '', currentUser = null }: Props = $props();
+let {
+  postId,
+  onReplyCreated,
+  onCancel,
+  prefillText = '',
+  currentUser = null,
+  mediaAnchor = $bindable(null),
+}: Props = $props();
 
 // Called only from deferred callbacks (onMount/$effect/handlers): reading the
 // client-only session during SSR render would break hydration.
@@ -349,7 +359,7 @@ async function submit(): Promise<void> {
   if (!value) return;
   submitting = true;
   try {
-    const reply = await submitReply(postId, selectedFile, value);
+    const reply = await submitReply(postId, selectedFile, value, mediaAnchor ?? undefined);
     markRecommendationProfileDirty();
     text = '';
     if (textarea) textarea.value = '';
@@ -409,6 +419,17 @@ export function insertText(value: string): void {
   role="group"
 >
   <div class="reply-composer-body">
+    {#if mediaAnchor}
+      <div class="reply-composer-media-anchor">
+        <span class="reply-composer-media-anchor-time">▶ {formatMediaTime(mediaAnchor.timeMs)}</span>
+        <button
+          type="button"
+          class="reply-composer-media-anchor-clear"
+          aria-label={t('common.close')}
+          onclick={() => (mediaAnchor = null)}
+        >×</button>
+      </div>
+    {/if}
     <div class="reply-composer-header" style="position: relative;">
       <div
         bind:this={avatarEl}
