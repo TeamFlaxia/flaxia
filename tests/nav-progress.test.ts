@@ -36,7 +36,7 @@ describe('navigation progress bar', () => {
     assert.equal(bars[0]?.parentNode, document.body);
   });
 
-  it('ignores cleanup from a stale navigation generation', () => {
+  it('ignores cleanup from a stale navigation generation', async () => {
     const stale = beginNavigation();
     const current = beginNavigation();
 
@@ -44,6 +44,10 @@ describe('navigation progress bar', () => {
     assert.ok(document.querySelector('#nav-progress'), 'a stale end must not remove the current bar');
 
     endNavigation(current);
+    const bar = document.querySelector('#nav-progress');
+    assert.ok(bar, 'the bar stays mounted while it finishes');
+    assert.ok(bar.classList.contains('is-complete'), 'the finished bar is marked complete');
+    await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(document.querySelector('#nav-progress'), null);
   });
 
@@ -53,6 +57,8 @@ describe('navigation progress bar', () => {
     assert.ok(document.querySelector('#nav-progress'));
 
     mock.timers.tick(6000);
+    assert.ok(document.querySelector('#nav-progress')?.classList.contains('is-complete'));
+    mock.timers.tick(240);
     assert.equal(document.querySelector('#nav-progress'), null, 'a cancelled navigation must not leave a bar');
   });
 
