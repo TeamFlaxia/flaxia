@@ -127,18 +127,7 @@ jobs:
           set -euo pipefail
           PERSIST_DIR="$PWD/.wrangler/wvfs-shared"
           mkdir -p "$PERSIST_DIR"
-          # shared local D1 + R2 persist for the app AND the real sandbox-worker
-          npx wrangler d1 migrations apply flaxia --local --persist-to "$PERSIST_DIR"
-          npm run dev:do -- --persist-to "$PERSIST_DIR" > /tmp/wvfs-real-do.log 2>&1 &
-          DO_PID=$!
-          npm run dev:multiplayer -- --persist-to "$PERSIST_DIR" > /tmp/wvfs-real-mp.log 2>&1 &
-          MP_PID=$!
-          npm run dev:test -- --persist-to "$PERSIST_DIR" --binding SANDBOX_ORIGIN="$SANDBOX_ORIGIN" > /tmp/wvfs-real-app.log 2>&1 &
-          APP_PID=$!
-          # real sandbox-worker on :3000 sharing local D1 + R2 persist + ASSETS + CACHE
-          npx wrangler dev src/sandbox-worker.ts --config wrangler.sandbox.toml --port 3000 \
-            --local --persist-to "$PERSIST_DIR" --infer-origin-from-routes=false > /tmp/wvfs-real-sandbox.log 2>&1 &
-          SANDBOX_PID=$!
+          DO_PID=""; MP_PID=""; APP_PID=""; SANDBOX_PID=""
           kill_services() {
             local status=$?
             # Dump service logs on failure: without these a startup timeout
@@ -149,14 +138,42 @@ jobs:
               echo "--- multiplayer log (tail) ---"; tail -n 50 /tmp/wvfs-real-mp.log 2>/dev/null || true
               echo "--- durable objects log (tail) ---"; tail -n 50 /tmp/wvfs-real-do.log 2>/dev/null || true
             fi
-            kill "$SANDBOX_PID" "$APP_PID" "$MP_PID" "$DO_PID" 2>/dev/null || true
+            local pids=()
+            for pid in "$SANDBOX_PID" "$APP_PID" "$MP_PID" "$DO_PID"; do
+              [ -n "$pid" ] && pids+=("$pid")
+            done
+            if [ ${#pids[@]} -gt 0 ]; then kill "${pids[@]}" 2>/dev/null || true; fi
             exit "$status"
           }
           trap kill_services EXIT
-          for i in $(seq 1 90); do
-            if curl -fsS "$BASE_URL/home" >/dev/null 2>&1 && curl -fsS "$SANDBOX_ORIGIN/" >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
+          wait_for_url() {
+            local url="$1" name="$2"
+            for i in $(seq 1 120); do
+              if curl -s -o /dev/null --max-time 2 "$url"; then return 0; fi
+              sleep 1
+            done
+            echo "$name never came up at $url"
+            return 1
+          }
+          # shared local D1 + R2 persist for the app AND the real sandbox-worker
+          npx wrangler d1 migrations apply flaxia --local --persist-to "$PERSIST_DIR"
+          # Start one worker at a time. Four workerd processes opening the same
+          # local D1/DO SQLite files at once intermittently fails with
+          # SQLITE_BUSY ("database is locked"), which killed the sandbox worker.
+          npm run dev:do -- --persist-to "$PERSIST_DIR" > /tmp/wvfs-real-do.log 2>&1 &
+          DO_PID=$!
+          wait_for_url http://localhost:8789/ "durable objects worker"
+          npm run dev:multiplayer -- --persist-to "$PERSIST_DIR" > /tmp/wvfs-real-mp.log 2>&1 &
+          MP_PID=$!
+          wait_for_url http://localhost:8790/ "multiplayer worker"
+          npm run dev:test -- --persist-to "$PERSIST_DIR" --binding SANDBOX_ORIGIN="$SANDBOX_ORIGIN" > /tmp/wvfs-real-app.log 2>&1 &
+          APP_PID=$!
+          wait_for_url "$BASE_URL/home" "app server"
+          # real sandbox-worker on :3000 sharing local D1 + R2 persist + ASSETS + CACHE
+          npx wrangler dev src/sandbox-worker.ts --config wrangler.sandbox.toml --port 3000 \
+            --local --persist-to "$PERSIST_DIR" --infer-origin-from-routes=false > /tmp/wvfs-real-sandbox.log 2>&1 &
+          SANDBOX_PID=$!
+          wait_for_url "$SANDBOX_ORIGIN/" "sandbox worker"
           curl -fsS "$BASE_URL/home" >/dev/null || { echo "app server never came up on $BASE_URL"; exit 1; }
           curl -fsS "$SANDBOX_ORIGIN/" >/dev/null || { echo "sandbox worker never came up on $SANDBOX_ORIGIN"; exit 1; }
           # seed paid user (Flaxia+) via the flaxia test API
