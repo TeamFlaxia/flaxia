@@ -229,6 +229,11 @@
   animation-delay: 60ms;
 }
 
+/* The new-posts pill drops in when polling finds something. */
+.new-posts-pill {
+  animation: fx-fade-down var(--duration-slow) var(--ease-out) both;
+}
+
 /* --- 6. Loading, transitions, and the palette ------------------------ */
 /* Dialog and menu entries lean in from where they came from. */
 @keyframes overlay-in {
@@ -240,6 +245,10 @@
 
 .post-modal-dialog {
   animation: overlay-in 180ms var(--ease-out) backwards;
+}
+
+.post-modal-overlay.is-closing .post-modal-dialog {
+  animation: fx-dialog-out 100ms var(--ease-in) both;
 }
 
 /* The theme swap is a cross-fade of the surface, not a flash. */
@@ -282,6 +291,17 @@ html.is-theme-switching *::after {
   transform-origin: left center;
   opacity: 0;
   animation: nav-progress-sweep 1.4s var(--ease-out, ease-out) infinite;
+}
+
+/* The bar completes to full width, then fades, instead of disappearing
+   mid-sweep when the navigation ends (nav-loading.ts adds the class). */
+.nav-progress.is-complete {
+  animation: none;
+  transform: scaleX(1);
+  opacity: 0;
+  transition:
+    transform 140ms var(--ease-out),
+    opacity 180ms ease 40ms;
 }
 
 /* --- 7. Reduced motion: keep the meaning, drop the movement ---------- */

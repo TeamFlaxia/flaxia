@@ -209,6 +209,11 @@
   animation: fx-toast-progress 3s linear forwards;
 }
 
+/* Hovering the toast pauses both its lifetime (toast.ts) and this line. */
+.fx-toast:hover .fx-toast__progress {
+  animation-play-state: paused;
+}
+
 .fx-toast[data-variant="error"] .fx-toast__progress {
   background: var(--danger);
 }
