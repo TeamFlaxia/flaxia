@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 
 const HOT_ROUTES = [
   'functions/api/routes/posts/feed.ts',
-  'functions/api/routes/posts/replies.ts',
+  'functions/api/routes/posts/thread.ts',
   'functions/api/routes/users/profiles.ts',
   'functions/api/routes/games.ts',
 ];

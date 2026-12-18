@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { embedPost } from '../../../lib/crowd';
 import { waitUntil } from '../../../lib/notify';
 import { clampLimit } from '../../../lib/pagination';
+import type { Db } from '../../../lib/ports/index.ts';
 import { EXACT_DUPLICATE_FILTER } from '../../../lib/post-visibility';
 import { runInBackground } from '../../../lib/scan/index';
 import { enrichPostsForFeed } from '../../feed-enrichment';
@@ -27,7 +28,7 @@ type MediaAnchorRow = {
  * Attach anchor metadata to already-fetched replies. Rows without an anchor
  * stay untouched so existing response shapes do not change.
  */
-async function attachMediaAnchors(db: D1Database, posts: Array<Record<string, unknown>>): Promise<void> {
+async function attachMediaAnchors(db: Db, posts: Array<Record<string, unknown>>): Promise<void> {
   const ids = posts.map((post) => post.id).filter((id): id is string => typeof id === 'string');
   if (ids.length === 0) return;
   const rows = await db

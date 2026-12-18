@@ -18,9 +18,10 @@ function handler(src: string, from: string, to: string): string {
   return src.slice(start, end);
 }
 
-const repliesSrc = source('../functions/api/routes/posts/replies.ts');
-const repliesIndex = handler(repliesSrc, "replies.get('/posts/:id/replies'", "replies.get('/posts/:id/thread'");
-const threadSrc = handler(repliesSrc, "replies.get('/posts/:id/thread'", "replies.post('/posts/:id/replies/prepare'");
+// The read paths live in thread.ts; replies.ts only writes replies.
+const threadFileSrc = source('../functions/api/routes/posts/thread.ts');
+const repliesIndex = handler(threadFileSrc, "thread.get('/posts/:id/replies'", "thread.get('/posts/:id/thread'");
+const threadSrc = handler(threadFileSrc, "thread.get('/posts/:id/thread'", "thread.get('/posts/:id/media-comments'");
 
 /** Blank out comments and string literals while preserving character offsets. */
 function blankNonCode(src: string): string {
@@ -156,7 +157,7 @@ describe('thread enrichment is batched and off the critical path', () => {
 
   it('/thread schedules the embedding existence check and dispatch via waitUntil', () => {
     assertSource(
-      repliesSrc,
+      threadFileSrc,
       /import\s*\{[^}]*\bwaitUntil\b[^}]*\}\s*from\s*['"][^'"]*(?:background-task|notify)['"]/,
       'waitUntil must be imported from background-task.ts (directly or via notify)',
     );

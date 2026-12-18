@@ -45,7 +45,7 @@ function parseMentionEntries(json: unknown): MentionEntry[] {
  * post_attachments video row, or the legacy single-media gif_key.
  */
 async function isVideoAttachmentOfPost(
-  db: D1Database,
+  db: Db,
   postId: string,
   key: string,
   legacyGifKey: string | null | undefined,
@@ -58,12 +58,11 @@ async function isVideoAttachmentOfPost(
   return Boolean(row);
 }
 
-function anchorInsertStatement(db: D1Database, postId: string, anchor: MediaAnchor): D1PreparedStatement {
-  return db
-    .prepare(
-      'INSERT INTO post_media_anchors (post_id, attachment_key, time_ms, position, color) VALUES (?, ?, ?, ?, ?)',
-    )
-    .bind(postId, anchor.attachmentKey, anchor.timeMs, anchor.position, anchor.color);
+const MEDIA_ANCHOR_INSERT_SQL =
+  'INSERT INTO post_media_anchors (post_id, attachment_key, time_ms, position, color) VALUES (?, ?, ?, ?, ?)';
+
+function mediaAnchorParams(postId: string, anchor: MediaAnchor): Array<unknown> {
+  return [postId, anchor.attachmentKey, anchor.timeMs, anchor.position, anchor.color];
 }
 
 function mediaAnchorJson(anchor: MediaAnchor): Record<string, unknown> {
@@ -380,7 +379,9 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
 
       if (mediaAnchor) {
         try {
-          await anchorInsertStatement(c.env.DB, replyId, mediaAnchor).run();
+          await c.env.DB.prepare(MEDIA_ANCHOR_INSERT_SQL)
+            .bind(...mediaAnchorParams(replyId, mediaAnchor))
+            .run();
         } catch (anchorError) {
           // The reply is already published; keep it and only lose the cue.
           console.error('Failed to store media anchor:', anchorError);
@@ -431,7 +432,10 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
         // One batch = one transaction: a reply never exists without its
         // requested anchor, and a failed anchor insert rolls the reply back.
         const results = mediaAnchor
-          ? await c.env.DB.batch([insertStatement, anchorInsertStatement(c.env.DB, replyId, mediaAnchor)])
+          ? await c.env.DB.batch([
+              insertStatement,
+              c.env.DB.prepare(MEDIA_ANCHOR_INSERT_SQL).bind(...mediaAnchorParams(replyId, mediaAnchor)),
+            ])
           : [await insertStatement.run()];
         const result = results[0];
 
