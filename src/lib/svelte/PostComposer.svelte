@@ -731,7 +731,23 @@ export function deleteAllDraftsPublic(): void {
 }
 </script>
 
-<div bind:this={root} class="post-composer" class:post-composer--dragover={dragOver} data-meter-state={char.state} style="--fx-progress: {progress};">
+<div
+  bind:this={root}
+  class="post-composer"
+  class:post-composer--dragover={dragOver}
+  data-meter-state={char.state}
+  style="--fx-progress: {progress};"
+  ondragover={(e) => {
+    e.preventDefault();
+    dragOver = true;
+  }}
+  ondragleave={(e) => {
+    // Ignore the leave events fired when crossing into a child element.
+    const next = e.relatedTarget;
+    if (!(next instanceof Node) || !e.currentTarget.contains(next)) dragOver = false;
+  }}
+  ondrop={onDrop}
+>
   <div class="composer-body">
     <div class="composer-header">
       <div class="composer-avatar">

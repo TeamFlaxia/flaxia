@@ -328,11 +328,17 @@ test('the mobile nav drawer closes on every client navigation', async () => {
 });
 
 test('icon-only nav rails narrow the sidebar too', async () => {
-  const overrides = await read('src/styles/legacy/overrides.css');
+  // The tablet rail lives in shell.css now: overrides.css (`#app .left-nav`)
+  // loads later, so the shell rule needs the container scope to win the width.
+  const shell = await read('src/styles/redesign/shell.css');
   assert.match(
-    overrides,
-    /@media \(min-width: 769px\) and \(max-width: 1024px\)[\s\S]*#app \.left-nav \{\s*width: 72px/,
+    shell,
+    /@media \(min-width: 769px\) and \(max-width: 1024px\)[\s\S]*#app \.main-container > \.left-nav \{\s*width: 72px/,
   );
+  // The open drawer must outrank the closed drawer's transform, or the
+  // high-specificity closed rule keeps it off-canvas when it opens.
+  assert.match(shell, /#app \.main-container > \.left-nav\.left-nav--open[^{]*\{\s*transform: translateX\(0\)/);
+  const overrides = await read('src/styles/legacy/overrides.css');
   assert.match(overrides, /#app \.left-nav\.left-nav--icons \{\s*width: 72px/);
 });
 
@@ -507,7 +513,8 @@ test('post card display is owned by Svelte', async () => {
   assert.match(component, /CardHost|mountStage/);
   assert.match(component, /PostHeader/);
   const adapters = await read('src/lib/post/card-adapters.ts');
-  assert.match(adapters, /createPostActions/);
+  assert.doesNotMatch(adapters, /mountActions/, 'the action row is rendered by PostCard, not remounted');
+  assert.match(component, /<PostActions/, 'PostCard must render PostActions declaratively');
   const bridge = await read('src/components/PostCard.ts');
   assert.match(bridge, /mount\(PostCardView/);
 });

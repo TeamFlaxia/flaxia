@@ -42,7 +42,7 @@
   transform: scale(0.965);
 }
 
-/* --- 3. Micro-animations for action states (Like, Reload, Bookmark) --- */
+/* --- 3. Action answers: one pop per press, driven by .is-popping ----- */
 @keyframes like-burst {
   0% {
     transform: scale(1);
@@ -58,10 +58,6 @@
   }
 }
 
-.action-button--fresh.action-button--active .action-icon {
-  animation: like-burst 280ms cubic-bezier(0.175, 0.885, 0.32, 1.275) both;
-}
-
 @keyframes reload-spin {
   0% {
     transform: rotate(0deg) scale(1);
@@ -72,10 +68,6 @@
   100% {
     transform: rotate(360deg) scale(1);
   }
-}
-
-.action-button--reload.action-button--active .action-icon {
-  animation: reload-spin 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 @keyframes bookmark-hop {
@@ -90,27 +82,35 @@
   }
 }
 
-.action-button--bookmark.action-button--active .action-icon {
-  animation: bookmark-hop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+@keyframes reaction-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.3) translateY(-2px);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.action-button--fresh.is-popping .action-icon {
+  animation: like-burst 200ms var(--ease-spring) both;
+}
+
+.action-button--reload.is-popping .action-icon {
+  animation: reload-spin 240ms var(--ease-out) both;
+}
+
+.action-button--bookmark.is-popping .action-icon {
+  animation: bookmark-hop 200ms var(--ease-spring) both;
+}
+
+.post-reaction-chip.is-popping .post-reaction-emoji {
+  animation: reaction-pop 220ms var(--ease-spring) both;
 }
 
 /* --- 3.5. Subtle indicator & entrance animations -------------------- */
-@keyframes bar-expand {
-  from {
-    transform: scaleY(0);
-    opacity: 0;
-  }
-  to {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-}
-
-.nav-item--active::before {
-  animation: bar-expand 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  transform-origin: center;
-}
-
 @keyframes tab-indicator-in {
   from {
     transform: scaleX(0.4);
@@ -138,11 +138,28 @@
   }
 }
 
+@keyframes menu-pop-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
 .nav-user-popup--open,
 .nav-tools-popup--open,
 .post-menu-dropdown {
   animation: menu-pop 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
   transform-origin: top;
+}
+
+.post-menu-dropdown.is-closing,
+.post-action-dropdown-menu.is-closing {
+  animation: menu-pop-out 100ms var(--ease-in) both;
+  pointer-events: none;
 }
 
 /* Arcade navigation micro-float on hover */
@@ -160,21 +177,8 @@
 }
 
 /* --- 4. Icons answer with a small lift, not a bounce ----------------- */
-@keyframes icon-lift {
-  0% {
-    transform: translateY(0);
-  }
-  38% {
-    transform: translateY(-1.5px);
-  }
-  100% {
-    transform: translateY(0);
-  }
-}
-
 .nav-item .nav-item-icon,
-.timeline .post-list > .post-card .action-icon,
-.composer-icon-btn svg,
+.post-card .action-icon,
 .bottom-nav-item .bottom-nav-icon {
   transition: transform var(--duration-base) var(--ease-out);
 }
@@ -185,21 +189,9 @@
     transform: translateX(1px);
   }
 
-  .timeline .post-list > .post-card .action-button:hover .action-icon {
+  .post-card .action-button:hover .action-icon {
     transform: translateY(-1px);
   }
-
-  .composer-icon-btn:hover svg {
-    transform: translateY(-1px);
-  }
-}
-
-/* --- 4. Controls that report a state toggle -------------------------- */
-/* The reaction chips and bookmark use .is-popping already; give them the
-   same language as the like press instead of a silent swap. */
-.timeline .post-list > .post-card .post-reaction-chip.is-popping .post-reaction-count,
-.timeline .post-list > .post-card .action-button--bookmark.is-popping .action-icon {
-  animation: icon-lift 260ms var(--ease-out) both;
 }
 
 /* --- 5. Feed arrivals: one authored entrance, not per-item effects --- */
@@ -207,66 +199,42 @@
   from {
     opacity: 0;
     transform: translateY(6px);
-    filter: blur(2px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 }
 
-.timeline .post-list > .post-card:not(.post-card--static) {
-  animation: post-arrive 300ms var(--ease-out) backwards;
+/* The card is mounted into .timeline-item-host, so the host is the
+   direct child of .post-list (the old direct-child selector never matched). */
+.timeline .post-list > .timeline-item-host > .post-card:not(.post-card--static) {
+  animation: post-arrive var(--duration-slow) var(--ease-out) backwards;
 }
 
 /* Only the first screenful staggers; later cards use the boundary. */
-.timeline .post-list > .post-card:nth-child(1) {
-  animation-delay: 0ms;
+.timeline .post-list > .timeline-item-host:nth-child(2) > .post-card {
+  animation-delay: 20ms;
 }
 
-.timeline .post-list > .post-card:nth-child(2) {
-  animation-delay: 28ms;
+.timeline .post-list > .timeline-item-host:nth-child(3) > .post-card {
+  animation-delay: 40ms;
 }
 
-.timeline .post-list > .post-card:nth-child(3) {
-  animation-delay: 56ms;
+.timeline .post-list > .timeline-item-host:nth-child(4) > .post-card {
+  animation-delay: 60ms;
 }
 
-.timeline .post-list > .post-card:nth-child(4) {
-  animation-delay: 74ms;
+.timeline .post-list > .timeline-item-host:nth-child(n + 5) > .post-card {
+  animation-delay: 60ms;
 }
 
-.timeline .post-list > .post-card:nth-child(n + 5) {
-  animation-delay: 88ms;
-}
-
-/* A post the user just wrote lands with a single warm edge, then settles. */
-@keyframes post-land {
-  0% {
-    background-color: var(--accent-soft);
-  }
-  100% {
-    background-color: transparent;
-  }
-}
-
-.timeline .post-list > .post-card.is-newly-created {
-  animation: post-land 900ms var(--ease-out) both;
+/* The new-posts pill drops in when polling finds something. */
+.new-posts-pill {
+  animation: fx-fade-down var(--duration-slow) var(--ease-out) both;
 }
 
 /* --- 6. Loading, transitions, and the palette ------------------------ */
-.timeline .load-more-container svg,
-.loading-spinner svg {
-  animation: ring-spin 900ms linear infinite;
-}
-
-@keyframes ring-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* Dialog and menu entries lean in from where they came from. */
 @keyframes overlay-in {
   from {
@@ -275,33 +243,12 @@
   }
 }
 
-.modal-dialog,
 .post-modal-dialog {
   animation: overlay-in 180ms var(--ease-out) backwards;
 }
 
-/* Skeleton shimmer */
-@keyframes skeleton-shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-
-.skeleton-card,
-.skeleton-box,
-.skeleton-line,
-.skeleton-avatar {
-  background: linear-gradient(
-    90deg,
-    var(--bg-secondary) 25%,
-    var(--bg-tertiary) 50%,
-    var(--bg-secondary) 75%
-  ) !important;
-  background-size: 200% 100% !important;
-  animation: skeleton-shimmer 1.8s infinite ease-in-out !important;
+.post-modal-overlay.is-closing .post-modal-dialog {
+  animation: fx-dialog-out 100ms var(--ease-in) both;
 }
 
 /* The theme swap is a cross-fade of the surface, not a flash. */
@@ -346,24 +293,29 @@ html.is-theme-switching *::after {
   animation: nav-progress-sweep 1.4s var(--ease-out, ease-out) infinite;
 }
 
+/* The bar completes to full width, then fades, instead of disappearing
+   mid-sweep when the navigation ends (nav-loading.ts adds the class). */
+.nav-progress.is-complete {
+  animation: none;
+  transform: scaleX(1);
+  opacity: 0;
+  transition:
+    transform 140ms var(--ease-out),
+    opacity 180ms ease 40ms;
+}
+
 /* --- 7. Reduced motion: keep the meaning, drop the movement ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .timeline .post-list > .post-card,
-  .timeline .post-list > .post-card.is-newly-created,
-  .modal-dialog,
+  .timeline .post-list > .timeline-item-host > .post-card,
   .post-modal-dialog,
-  .action-button--fresh.action-button--active .action-icon,
-  .action-button--reload.action-button--active .action-icon,
-  .action-button--bookmark.action-button--active .action-icon,
-  .nav-item--active::before,
+  .action-button--fresh.is-popping .action-icon,
+  .action-button--reload.is-popping .action-icon,
+  .action-button--bookmark.is-popping .action-icon,
+  .post-reaction-chip.is-popping .post-reaction-emoji,
   .feed-toggle-btn.active::after,
   .nav-user-popup--open,
   .nav-tools-popup--open,
   .post-menu-dropdown,
-  .skeleton-card,
-  .skeleton-box,
-  .skeleton-line,
-  .skeleton-avatar,
   .mail-page,
   .mail-thread-page,
   .mail-compose-page,
@@ -383,9 +335,8 @@ html.is-theme-switching *::after {
     animation: none !important;
   }
 
-  .timeline .post-list > .post-card .action-icon,
+  .post-card .action-icon,
   .nav-item .nav-item-icon,
-  .composer-icon-btn svg,
   .arcade-nav {
     transform: none !important;
   }
@@ -397,10 +348,6 @@ html.is-theme-switching *::after {
     animation: none;
     transform: scaleX(0.6);
     opacity: 1;
-  }
-
-  .timeline .load-more-container svg {
-    animation-duration: 2s;
   }
 }
 

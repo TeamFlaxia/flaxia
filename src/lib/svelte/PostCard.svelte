@@ -13,7 +13,6 @@ import { pauseMediaIn } from '../media-mute.ts';
 import { navigate, prefetchThread } from '../navigation.ts';
 import {
   confirmDelete,
-  mountActions,
   mountLinkPreview,
   mountMenu,
   mountMenuButton,
@@ -26,7 +25,6 @@ import {
   openShare,
   openVersionHistory,
   type StageHandle,
-  unmountActions,
   unmountMenu,
   unmountPostText,
 } from '../post/card-adapters.ts';
@@ -36,6 +34,7 @@ import { rememberPost } from '../thread/optimistic-thread.ts';
 import { showToast } from '../toast.ts';
 import { markRecommendationProfileDirty } from '../vault/recommendation-profile.ts';
 import PollWidget from './PollWidget.svelte';
+import PostActions from './PostActions.svelte';
 import PostHeader from './PostHeader.svelte';
 import QuotedPostCard from './QuotedPostCard.svelte';
 import { getSessionUser } from './session.ts';
@@ -74,7 +73,6 @@ let root: HTMLDivElement;
 let textHost: HTMLDivElement;
 let linkHost: HTMLDivElement;
 let stageHost: HTMLDivElement;
-let actionsHost: HTMLDivElement;
 let replyHost: HTMLDivElement;
 let headerSlot: HTMLDivElement;
 let menuHost: HTMLDivElement;
@@ -171,23 +169,11 @@ function actionConfig() {
   };
 }
 
+// Rendered declaratively so a toggle updates the existing buttons instead of
+// remounting the row: remounting restarted animations and dropped focus.
+const actionProps = $derived(actionConfig());
+
 let cardDestroyed = false;
-let actionsRefreshQueued = false;
-
-function refreshActionsNow(): void {
-  if (cardDestroyed || !actionsHost) return;
-  mountActions(actionsHost, actionConfig() as never);
-}
-
-/** Coalesce the several state updates one toggle causes into one remount. */
-function refreshActions(): void {
-  if (cardDestroyed || actionsRefreshQueued) return;
-  actionsRefreshQueued = true;
-  queueMicrotask(() => {
-    actionsRefreshQueued = false;
-    refreshActionsNow();
-  });
-}
 
 function requireAuth(action: 'reply' | 'post' | 'fresh'): boolean {
   // Imperatively mounted cards can keep a stale null prop. The session
@@ -228,7 +214,6 @@ async function toggleFresh(): Promise<void> {
   const beforeCount = freshCount;
   freshed = !freshed;
   freshCount = Math.max(0, freshCount + (freshed ? 1 : -1));
-  refreshActions();
   try {
     const res = await fetch(`/api/posts/${props.post.id}/fresh`, { method: 'POST', credentials: 'include' });
     // The counts were already moved optimistically; revert through catch().
@@ -238,12 +223,10 @@ async function toggleFresh(): Promise<void> {
     freshed = data.is_freshed ?? data.freshed ?? freshed;
     if (freshed) engagementTracker.track('like', props.post.id);
     markRecommendationProfileDirty();
-    refreshActions();
     broadcast({ is_freshed: freshed, fresh_count: freshCount });
   } catch (e) {
     freshed = beforeFreshed;
     freshCount = beforeCount;
-    refreshActions();
     console.error('fresh failed', e);
   }
 }
@@ -256,7 +239,6 @@ async function toggleReload(): Promise<void> {
   // reconcile with the server response (or roll back) later.
   reloaded = !reloaded;
   reloadCount = Math.max(0, reloadCount + (reloaded ? 1 : -1));
-  refreshActions();
   try {
     const res = await fetch(`/api/posts/${props.post.id}/reload`, { method: 'POST', credentials: 'include' });
     if (!res.ok) throw new Error(`reload failed: ${res.status}`);
@@ -265,12 +247,10 @@ async function toggleReload(): Promise<void> {
     reloaded = data.is_reloaded ?? data.reloaded ?? reloaded;
     if (reloaded) engagementTracker.track('reload', props.post.id);
     markRecommendationProfileDirty();
-    refreshActions();
     broadcast({ is_reloaded: reloaded, reload_count: reloadCount });
   } catch (e) {
     reloaded = beforeReloaded;
     reloadCount = beforeCount;
-    refreshActions();
     console.error('reload failed', e);
   }
 }
@@ -281,19 +261,16 @@ async function toggleBookmark(): Promise<void> {
   const beforeCount = bookmarkCount;
   bookmarked = !bookmarked;
   bookmarkCount = Math.max(0, bookmarkCount + (bookmarked ? 1 : -1));
-  refreshActions();
   try {
     const res = await fetch(`/api/posts/${props.post.id}/bookmark`, { method: 'POST', credentials: 'include' });
     if (!res.ok) throw new Error(`bookmark failed: ${res.status}`);
     const data = (await res.json()) as { bookmark_count: number; is_bookmarked?: boolean; bookmarked?: boolean };
     bookmarkCount = data.bookmark_count;
     bookmarked = data.is_bookmarked ?? data.bookmarked ?? bookmarked;
-    refreshActions();
     broadcast({ is_bookmarked: bookmarked, bookmark_count: bookmarkCount });
   } catch (e) {
     bookmarked = beforeBookmarked;
     bookmarkCount = beforeCount;
-    refreshActions();
     console.error('bookmark failed', e);
   }
 }
@@ -312,7 +289,6 @@ async function toggleReaction(emoji: string): Promise<void> {
     optimistic.push({ emoji, count: 1, reacted: true });
   }
   reactions = optimistic;
-  refreshActions();
   try {
     const res = await fetch(`/api/posts/${props.post.id}/reactions`, {
       method: 'POST',
@@ -323,11 +299,9 @@ async function toggleReaction(emoji: string): Promise<void> {
     if (!res.ok) throw new Error(`reaction failed: ${res.status}`);
     const data = (await res.json()) as { reactions?: ReactionSummary[] };
     if (data.reactions) reactions = data.reactions;
-    refreshActions();
     broadcast({ reactions });
   } catch (e) {
     reactions = previous;
-    refreshActions();
     console.error('reaction failed', e);
   }
 }
@@ -396,9 +370,26 @@ async function blockUser(): Promise<void> {
     }
     showToast(t('post.blocked', { username }));
     if (root) {
-      root.style.transition = 'opacity 0.3s, transform 0.3s';
-      root.style.opacity = '0';
-      root.style.transform = 'translateX(-100%)';
+      const card = root;
+      card.style.transition = 'opacity 0.3s, transform 0.3s';
+      card.style.opacity = '0';
+      card.style.transform = 'translateX(-100%)';
+      // Let the exit play before onDelete unmounts the card.
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          card.removeEventListener('transitionend', onEnd);
+          window.clearTimeout(fallback);
+          resolve();
+        };
+        const onEnd = (event: TransitionEvent) => {
+          if (event.target === card) finish();
+        };
+        card.addEventListener('transitionend', onEnd);
+        const fallback = window.setTimeout(finish, 400);
+      });
     }
     props.onDelete?.(props.post.id);
   } catch (error) {
@@ -426,7 +417,6 @@ function onPostClick(e: MouseEvent): void {
 function handleReplyCreated(reply: Post): void {
   replyCount += 1;
   replyOpen = false;
-  refreshActions();
   broadcast({ reply_count: replyCount });
   props.onReplyCreated?.(reply);
 }
@@ -461,12 +451,15 @@ function toggleMenu(): void {
       onReport: () => openReport(props.post),
     },
   };
-  mountMenu(menuHost, options as never, () => {
+  mountMenu(menuHost, options as never, (restoreFocus) => {
     menuOpen = false;
     // mountMenu clears the host on close, so restore the trigger button.
     mountMenuButton(menuHost, toggleMenu);
+    if (restoreFocus) menuHost.querySelector<HTMLButtonElement>('button')?.focus();
   });
   menuOpen = true;
+  // Move focus into the menu so Escape/arrows land on the items, not the page.
+  menuHost.querySelector<HTMLButtonElement>('.fx-menu-item')?.focus({ preventScroll: true });
 }
 
 async function deletePost(): Promise<void> {
@@ -590,18 +583,6 @@ export function updatePost(next: Partial<Post>): void {
   if (next.is_reloaded !== undefined) reloaded = next.is_reloaded;
   if (next.is_bookmarked !== undefined) bookmarked = next.is_bookmarked;
   if (next.reactions !== undefined) reactions = next.reactions;
-  const ACTION_KEYS = [
-    'reply_count',
-    'fresh_count',
-    'reload_count',
-    'bookmark_count',
-    'impressions',
-    'is_freshed',
-    'is_reloaded',
-    'is_bookmarked',
-    'reactions',
-  ] as const;
-  if (ACTION_KEYS.some((key) => key in next)) refreshActions();
 }
 
 export function handleReplyTogglePublic(): void {
@@ -627,7 +608,6 @@ onMount(() => {
     });
   // The reply composer is lazy: a feed page used to mount one hidden composer
   // (and load an avatar) for every card before the user clicked Reply.
-  refreshActions();
   mountMenuButton(menuHost, toggleMenu);
 
   // Every mounted card listens for the same event, so a card in the feed and
@@ -692,7 +672,6 @@ onDestroy(() => {
   cardDestroyed = true;
   stage?.destroy();
   replyComposer?.destroy();
-  unmountActions(actionsHost);
   unmountMenu(menuHost);
   unmountPostText(textHost);
   pauseMediaIn(root);
@@ -785,7 +764,7 @@ onDestroy(() => {
   {/if}
 
   {#if hasMedia}<div bind:this={stageHost}></div>{/if}
-  {#if !props.disableReply}<div bind:this={actionsHost}></div>{/if}
+  {#if !props.disableReply}<PostActions {...actionProps} />{/if}
   <div bind:this={replyHost} style="display:{replyOpen ? 'block' : 'none'};"></div>
 
   {#if hideNsfw}

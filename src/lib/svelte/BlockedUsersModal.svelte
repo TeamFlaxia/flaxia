@@ -85,12 +85,13 @@ async function unblock(user: BlockedUser): Promise<void> {
     messageKind = 'success';
     removing = { ...removing, [user.username]: true };
     onUnblock?.(user.username);
+    // The row transition is 0.3s; remove after it finishes, not on the same frame.
     window.setTimeout(() => {
       users = removeBlockedUser(users, user.username);
       const nextRemoving = { ...removing };
       delete nextRemoving[user.username];
       removing = nextRemoving;
-    }, 300);
+    }, 350);
   } catch {
     message = t('settings.blocked_unblock_failed');
     messageKind = 'danger';
@@ -103,7 +104,7 @@ onMount(() => {
     overlay: overlayEl,
     dialog: dialogEl,
     onClose,
-    animated: false,
+    animated: true,
   });
   void load();
   return () => controller?.destroy();

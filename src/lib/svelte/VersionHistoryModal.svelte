@@ -58,7 +58,7 @@ onMount(() => {
     overlay: overlayEl,
     dialog: dialogEl,
     onClose,
-    animated: false,
+    animated: true,
   });
   void load();
   return () => controller?.destroy();

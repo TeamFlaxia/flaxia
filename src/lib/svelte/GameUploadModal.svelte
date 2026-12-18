@@ -131,7 +131,7 @@ onMount(() => {
     overlay: overlayEl,
     dialog: dialogEl,
     onClose,
-    animated: false,
+    animated: true,
     canClose: () => !submitting,
   });
   return () => controller?.destroy();

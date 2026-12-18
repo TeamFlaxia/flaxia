@@ -64,8 +64,12 @@ function finishNavigation(token: number): void {
   if (token !== generation) return; // stale cleanup from an older navigation
   generation += 1; // later duplicates and stale tokens are now ignored too
   clearWatchdog();
-  progress?.remove();
+  const bar = progress;
   progress = null;
+  if (!bar) return;
+  // Finish the sweep instead of vanishing mid-animation.
+  bar.classList.add('is-complete');
+  setTimeout(() => bar.remove(), 240);
 }
 
 /**

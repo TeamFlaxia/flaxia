@@ -5,7 +5,6 @@ import { mount, unmount } from 'svelte';
 import type { Post, PostCardMode, PostTextProps } from '../../../shared/types/post.ts';
 import { openCounterNoticeModal } from '../../components/CounterNoticeModal.js';
 import { openGameUpdateModal } from '../../components/GameUpdateModal.js';
-import { createPostActions } from '../../components/PostActions.js';
 import { createMenuButton, createPostMenuDropdown, setupMenuCloseHandler } from '../../components/PostMenu.js';
 import { createPostStage, destroyPostStage, updatePostStage } from '../../components/PostStage.js';
 import { createReplyComposer, type ReplyComposer } from '../../components/ReplyComposer.js';
@@ -61,22 +60,6 @@ export function unmountPostText(host: HTMLElement | undefined): void {
 }
 
 const actionDestroyers = new WeakMap<HTMLElement, () => void>();
-
-export function mountActions(host: HTMLElement, options: Parameters<typeof createPostActions>[0]): void {
-  unmountActions(host);
-  const element = createPostActions(options) as Destroyable;
-  const destroy = element.destroy;
-  if (destroy) actionDestroyers.set(host, destroy);
-  host.replaceChildren(element);
-}
-
-export function unmountActions(host: HTMLElement | undefined): void {
-  if (!host) return;
-  const destroy = actionDestroyers.get(host);
-  if (!destroy) return;
-  actionDestroyers.delete(host);
-  destroy();
-}
 
 export function mountReply(host: HTMLElement, options: Parameters<typeof createReplyComposer>[0]): ReplyComposer {
   const composer = createReplyComposer(options);
@@ -134,24 +117,35 @@ export function unmountMenu(host: HTMLElement | undefined): void {
   host.replaceChildren();
 }
 
+const MENU_EXIT_MS = 100;
+
 export function mountMenu(
   host: HTMLElement,
   options: Parameters<typeof createPostMenuDropdown>[0],
-  onClose: () => void,
+  onClose: (restoreFocus?: boolean) => void,
 ): void {
   unmountMenu(host);
 
+  const dropdown = createPostMenuDropdown(options) as Destroyable;
   let closed = false;
-  const closeMenu = () => {
-    if (closed) return;
-    closed = true;
+  const finishClose = (restoreFocus: boolean) => {
     destroyMenuInstances(host);
     host.replaceChildren();
-    onClose();
+    onClose(restoreFocus);
+  };
+  const closeMenu = (restoreFocus = false) => {
+    if (closed) return;
+    closed = true;
+    // Let the exit animation play before the host is cleared.
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      dropdown.classList.add('is-closing');
+      window.setTimeout(() => finishClose(restoreFocus), MENU_EXIT_MS);
+      return;
+    }
+    finishClose(restoreFocus);
   };
 
-  const button = createMenuButton(closeMenu) as Destroyable;
-  const dropdown = createPostMenuDropdown(options) as Destroyable;
+  const button = createMenuButton(() => closeMenu(true), true) as Destroyable;
   const destroyers: Array<() => void> = [];
   if (button.destroy) destroyers.push(button.destroy);
   if (dropdown.destroy) destroyers.push(dropdown.destroy);

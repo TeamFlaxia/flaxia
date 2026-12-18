@@ -14,6 +14,16 @@
    keep winning for layout stability.
    ============================================================ */
 
+/* Typography fallback correction.
+   @flaxia/design-language 1.0.4 still specifies `monospace` as the second
+   fallback in --font-sans/--font-display, so fixing it in theme.css fails
+   the token-drift check. Override the effective value here (loaded after
+   theme.css) until the design-language spec is updated upstream. */
+:root {
+  --font-sans: "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
 /* ------------------------------------------------------------
    Shell geometry — centred, 240-350 / 600 / 350
    ------------------------------------------------------------ */
@@ -174,12 +184,6 @@ body {
 #app .post-list > .post-card:focus-within {
   border-color: var(--border);
   box-shadow: none;
-}
-
-/* The legacy feed had no staggered entry animation. */
-#app .post-list > .post-card,
-#app .timeline .post-card {
-  animation: none;
 }
 
 /* ------------------------------------------------------------
@@ -532,36 +536,23 @@ body {
   color: var(--accent);
 }
 
-/* Tablet icon rail: `#app .left-nav` sets the width with an ID selector, so a
-   plain `.left-nav { width: 72px }` media rule in shell.css never wins. */
-@media (min-width: 769px) and (max-width: 1024px) {
-  #app .left-nav {
-    width: 72px;
-    padding: 10px 8px;
-    align-items: center;
-  }
-}
-
 /* The dragged compact rail is icon-only: keep its width in sync even if the
    CSS variable was overridden by a page. */
 #app .left-nav.left-nav--icons {
   width: 72px;
 }
 
-/* Mobile drawer keeps the legacy 280px width (same ID-specificity trap). */
-@media (max-width: 768px) {
-  #app .left-nav {
-    width: 280px;
-  }
-}
+/* Tablet compact rail (72px) and the mobile drawer geometry live in
+   redesign/shell.css, scoped as `#app .main-container > .left-nav` so they
+   beat the base `#app .left-nav` width above without duplicating values here. */
 
 /* ============================================================
    Arcade QoL — full-width game area + bottom-nav clearance
    ------------------------------------------------------------
    The legacy shell caps `.main-container`/`.main-content`/`.arcade-page`
-   at 600px with high-specificity `#app` selectors; redesign's
-   `.main-container:has(.arcade-page)` loses on specificity. Scope a
-   full-width, flexible override to the Arcade route only.
+   at 600px with high-specificity `#app` selectors; the arcade rules in
+   redesign/pages.css use the same `#app` scope so they compete on equal
+   ground, and these overrides keep the legacy-restored values winning.
    ============================================================ */
 #app .main-container:has(.arcade-page) {
   max-width: 100%;
@@ -589,7 +580,7 @@ body {
   border-right: 0;
 }
 
-.main-container:has(.arcade-page) .arcade-game-container {
+#app .main-container:has(.arcade-page) .arcade-game-container {
   flex: 1 1 auto;
   min-width: 0;
   max-width: none;

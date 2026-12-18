@@ -7,7 +7,7 @@ export function nextPostActionsDropdownId(): number {
 </script>
 
 <script lang="ts">
-import { tick } from 'svelte';
+import { onDestroy, tick } from 'svelte';
 import type { PostActionsProps } from '../../../shared/types/post.ts';
 import { openStampPicker } from '../../components/StampPicker.ts';
 import { formatCount } from '../format.ts';
@@ -19,56 +19,63 @@ type ActionPop = 'fresh' | 'bookmark' | 'reload';
 
 type ActionButtonType = 'fresh' | 'bookmark' | 'reply' | 'reload' | 'share' | 'impressions' | 'quote';
 
-interface Props extends PostActionsProps {
-  /** Which toggle just turned ON — plays a 160ms spring pop once. */
-  popAction?: ActionPop;
-  /** Emoji of the reaction that just turned ON — pops that chip. */
-  popReaction?: string;
-}
+let props: PostActionsProps = $props();
 
-let props: Props = $props();
-
-const POP_DURATION_MS = 160;
+/**
+ * Fallback for clearing the pop classes. The longest pop animation is
+ * reload-spin at 240ms, so 300ms always outlives it even when
+ * prefers-reduced-motion collapses the animation.
+ */
+const POP_FALLBACK_MS = 300;
 
 let triggerEl = $state<HTMLButtonElement>();
 let menuEl = $state<HTMLDivElement>();
 let dropdownOpen = $state(false);
+let dropdownClosing = $state(false);
 let menuLeft = $state(0);
 let menuTop = $state(0);
 let poppingAction = $state<ActionPop | null>(null);
 let poppingReaction = $state<string | null>(null);
+let poppingActionTimer = 0;
+let poppingReactionTimer = 0;
+
+function popAction(action: ActionPop): void {
+  poppingAction = action;
+  window.clearTimeout(poppingActionTimer);
+  poppingActionTimer = window.setTimeout(() => {
+    if (poppingAction === action) poppingAction = null;
+  }, POP_FALLBACK_MS);
+}
+
+function popReaction(emoji: string): void {
+  poppingReaction = emoji;
+  window.clearTimeout(poppingReactionTimer);
+  poppingReactionTimer = window.setTimeout(() => {
+    if (poppingReaction === emoji) poppingReaction = null;
+  }, POP_FALLBACK_MS);
+}
+
+onDestroy(() => {
+  if (typeof window === 'undefined') return;
+  window.clearTimeout(poppingActionTimer);
+  window.clearTimeout(poppingReactionTimer);
+});
 
 const dropdownId = `post-action-dropdown-${nextPostActionsDropdownId()}`;
 
 const menuActions = $derived<Array<{ key: string; label: string; iconName: IconName; onClick: () => void }>>([
-  { key: 'reload', label: t('post_actions.reload'), iconName: 'reload', onClick: props.onReloadToggle },
+  {
+    key: 'reload',
+    label: t('post_actions.reload'),
+    iconName: 'reload',
+    onClick: () => {
+      if (!props.isReloaded) popAction('reload');
+      props.onReloadToggle();
+    },
+  },
   { key: 'quote', label: t('post_actions.quote'), iconName: 'quote', onClick: () => props.onQuote?.() },
   { key: 'share', label: t('post_actions.share'), iconName: 'share', onClick: () => props.onShare?.() },
 ]);
-
-$effect(() => {
-  const action = props.popAction;
-  if (!action) return;
-  poppingAction = action;
-  const timer = window.setTimeout(() => {
-    if (poppingAction === action) poppingAction = null;
-  }, POP_DURATION_MS);
-  return () => {
-    window.clearTimeout(timer);
-  };
-});
-
-$effect(() => {
-  const reaction = props.popReaction;
-  if (!reaction) return;
-  poppingReaction = reaction;
-  const timer = window.setTimeout(() => {
-    if (poppingReaction === reaction) poppingReaction = null;
-  }, POP_DURATION_MS);
-  return () => {
-    window.clearTimeout(timer);
-  };
-});
 
 function getIconNameForType(type: ActionButtonType): IconName {
   switch (type) {
@@ -139,17 +146,29 @@ function positionDropdown(): void {
 async function toggleDropdown(event: MouseEvent): Promise<void> {
   event.stopPropagation();
   if (dropdownOpen) {
-    dropdownOpen = false;
+    closeDropdown();
     return;
   }
   dropdownOpen = true;
   await tick();
   positionDropdown();
+  menuEl?.querySelector<HTMLButtonElement>('.post-action-dropdown-item')?.focus({ preventScroll: true });
 }
 
 function closeDropdown(focusTrigger = false): void {
-  dropdownOpen = false;
-  if (focusTrigger) triggerEl?.focus();
+  if (!dropdownOpen || dropdownClosing) return;
+  const finish = () => {
+    dropdownOpen = false;
+    dropdownClosing = false;
+    if (focusTrigger) triggerEl?.focus();
+  };
+  // Let the exit animation play before the menu leaves the DOM.
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    dropdownClosing = true;
+    window.setTimeout(finish, 100);
+    return;
+  }
+  finish();
 }
 
 function runMenuAction(action: { onClick: () => void }): void {
@@ -197,7 +216,10 @@ $effect(() => {
       aria-label={buttonLabel('fresh')}
       title={buttonLabel('fresh')}
       aria-pressed={String(props.isFreshed)}
-      onclick={() => props.onFreshToggle()}
+      onclick={() => {
+        if (!props.isFreshed) popAction('fresh');
+        props.onFreshToggle();
+      }}
     >
       <span class="action-icon">{@html iconHtml(getIconNameForType('fresh'))}</span>
       <span class="action-count">{formatCount(props.freshCount)}</span>
@@ -235,6 +257,7 @@ $effect(() => {
           use:portalToBody
           id={dropdownId}
           class="post-action-dropdown-menu"
+          class:is-closing={dropdownClosing}
           role="group"
           aria-label={t('post_actions.more_actions')}
           style="left: {menuLeft}px; top: {menuTop}px;"
@@ -265,7 +288,10 @@ $effect(() => {
       aria-label={buttonLabel('bookmark')}
       title={buttonLabel('bookmark')}
       aria-pressed={String(props.isBookmarked)}
-      onclick={() => props.onBookmarkToggle()}
+      onclick={() => {
+        if (!props.isBookmarked) popAction('bookmark');
+        props.onBookmarkToggle();
+      }}
     >
       <span class="action-icon">{@html iconHtml(getIconNameForType('bookmark'))}</span>
     </button>
@@ -293,6 +319,7 @@ $effect(() => {
         aria-pressed={String(reaction.reacted)}
         onclick={(event) => {
           event.stopPropagation();
+          if (!reaction.reacted) popReaction(reaction.emoji);
           toggleReaction(reaction.emoji);
         }}
       >

@@ -3,6 +3,7 @@
 import type { GeoJSONSource, Map as MapLibreMap, Marker as MapLibreMarker } from 'maplibre-gl';
 import { onMount } from 'svelte';
 import { handleTileFetch, rewriteTileUrl, unwrapTileUrl } from '../maps/cache.js';
+import { omtRouteWith } from '../maps/omt-route.js';
 import { openRouteClient, type RouteClient } from '../maps/route-client.js';
 import {
   chooseRouteStart,
@@ -70,7 +71,7 @@ const FALLBACK_CITIES: City[] = [
     nameEn: 'Tokyo',
     centerLat: 35.6762,
     centerLon: 139.6503,
-    bbox: [139.25, 35.45, 140.05, 35.85],
+    bbox: [139.25, 35.45, 139.95, 35.85],
     zoom: 13,
     pmtilesPublished: false,
     valhallaPublished: false,
@@ -650,6 +651,27 @@ async function resolveRouteEndpoint(input: RouteEndpoint | string): Promise<Rout
   return place ? { name: place.name, lat: place.lat, lon: place.lon } : null;
 }
 
+// Global fallback: omt-router over OpenFreeMap vector tiles. Used for cities
+// without a published Valhalla pack, and once if the packed engine fails.
+async function routeWithOmt(startPlace: RouteEndpoint, endPlace: RouteEndpoint): Promise<RouteResultPayload> {
+  const result = await omtRouteWith({
+    start: [startPlace.lon, startPlace.lat],
+    end: [endPlace.lon, endPlace.lat],
+    mode: routeMode,
+    onProgress: (message) => {
+      if (!destroyed) routeStatus = message;
+    },
+  });
+  return {
+    geometry: result.geometry,
+    distanceKm: result.distanceKm,
+    durationSec: result.durationSec,
+    mode: result.mode,
+    // omt-router has no turn-by-turn maneuvers.
+    instructions: [],
+  };
+}
+
 async function executeRoute(startInput: RouteEndpoint | string, endInput: RouteEndpoint | string): Promise<void> {
   if (routeBusy) return;
   if (!map) {
@@ -674,28 +696,38 @@ async function executeRoute(startInput: RouteEndpoint | string, endInput: RouteE
     }
 
     const city = cityForPoint((startPlace.lat + endPlace.lat) / 2, (startPlace.lon + endPlace.lon) / 2);
-    if (!city.valhallaPublished) {
-      routeStatus = 'ルーティングデータは未配信です';
-      return;
-    }
+    activeCity = city;
 
-    routeClient ??= openRouteClient();
-    const result = await routeClient.route(
-      {
-        packUrl: `/api/maps/packs/${city.id}/valhalla`,
-        start: [startPlace.lon, startPlace.lat],
-        end: [endPlace.lon, endPlace.lat],
-        costing: routeMode,
-      },
-      (message) => {
-        if (!destroyed) routeStatus = message;
-      },
-    );
+    let result: RouteResultPayload;
+    let usedFallbackEngine = false;
+    if (city.valhallaPublished) {
+      try {
+        routeClient ??= openRouteClient();
+        result = await routeClient.route(
+          {
+            packUrl: `/api/maps/packs/${city.id}/valhalla`,
+            start: [startPlace.lon, startPlace.lat],
+            end: [endPlace.lon, endPlace.lat],
+            costing: routeMode,
+          },
+          (message) => {
+            if (!destroyed) routeStatus = message;
+          },
+        );
+      } catch {
+        if (destroyed) return;
+        // A published pack can still fail (version mismatch, missing tiles).
+        // The global engine over the live vector tiles gets one more chance.
+        result = await routeWithOmt(startPlace, endPlace);
+        usedFallbackEngine = true;
+      }
+    } else {
+      result = await routeWithOmt(startPlace, endPlace);
+    }
     if (destroyed) return;
 
-    activeCity = city;
     drawRoute(result);
-    routeStatus = '';
+    routeStatus = usedFallbackEngine ? '代替エンジンで計算しました' : '';
     routeInstructions = result.instructions ?? [];
     const minutes = Math.max(1, Math.round(result.durationSec / 60));
     routeSummary = `距離 ${result.distanceKm.toFixed(1)} km・所要時間 約 ${minutes} 分（${modeLabel(result.mode)}）`;
