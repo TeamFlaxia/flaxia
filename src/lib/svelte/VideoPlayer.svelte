@@ -145,15 +145,12 @@ onMount(() => {
   }
   if (!canBoost) volume = Math.min(1, volume);
 
-  pipSupported =
-    document.pictureInPictureEnabled === true && typeof videoEl.requestPictureInPicture === 'function';
-  previewEnabled =
-    window.matchMedia('(hover: hover) and (pointer: fine)').matches && !isDataSaverEnabled();
+  pipSupported = document.pictureInPictureEnabled === true && typeof videoEl.requestPictureInPicture === 'function';
+  previewEnabled = window.matchMedia('(hover: hover) and (pointer: fine)').matches && !isDataSaverEnabled();
   if (previewEnabled && previewVideo) {
     previewVideo.src = videoUrl;
     previewVideo.preload = 'metadata';
   }
-
 
   videoEl.src = videoUrl;
   videoEl.load();
@@ -274,8 +271,7 @@ function ensureAudioGraph(): void {
   if (!canBoost || audioCtx || !videoEl) return;
   try {
     const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
     audioCtx = new Ctor();
     const source = audioCtx.createMediaElementSource(videoEl);

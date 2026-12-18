@@ -1,8 +1,8 @@
 <script lang="ts">
 import { onDestroy, onMount } from 'svelte';
 import { canUsePostColors } from '../../../shared/entitlements.ts';
-import { stripPostColors } from '../../../shared/post-colors.ts';
 import { formatMediaTime } from '../../../shared/media-anchors.ts';
+import { stripPostColors } from '../../../shared/post-colors.ts';
 import { stripMediaCues } from '../../../shared/post-cues.ts';
 import { type Post, PostCardMode, type QuotedPost, type ReactionSummary } from '../../../shared/types/post.ts';
 import { showSignInPrompt } from '../../components/SignInPrompt.ts';

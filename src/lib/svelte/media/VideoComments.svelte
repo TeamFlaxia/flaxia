@@ -94,10 +94,9 @@ async function fetchComments(initial: boolean): Promise<void> {
   try {
     const params = new URLSearchParams({ key: attachmentKey, limit: String(PAGE_LIMIT) });
     if (!initial && cursor) params.set('after', cursor);
-    const response = await fetch(
-      `/api/posts/${encodeURIComponent(postId)}/media-comments?${params.toString()}`,
-      { credentials: 'include' },
-    );
+    const response = await fetch(`/api/posts/${encodeURIComponent(postId)}/media-comments?${params.toString()}`, {
+      credentials: 'include',
+    });
     if (!response.ok) return;
     const data = (await response.json()) as { comments: ViewerComment[]; cursor: string | null };
     if (destroyed) return;
