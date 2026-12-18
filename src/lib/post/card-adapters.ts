@@ -117,24 +117,35 @@ export function unmountMenu(host: HTMLElement | undefined): void {
   host.replaceChildren();
 }
 
+const MENU_EXIT_MS = 100;
+
 export function mountMenu(
   host: HTMLElement,
   options: Parameters<typeof createPostMenuDropdown>[0],
-  onClose: () => void,
+  onClose: (restoreFocus?: boolean) => void,
 ): void {
   unmountMenu(host);
 
+  const dropdown = createPostMenuDropdown(options) as Destroyable;
   let closed = false;
-  const closeMenu = () => {
-    if (closed) return;
-    closed = true;
+  const finishClose = (restoreFocus: boolean) => {
     destroyMenuInstances(host);
     host.replaceChildren();
-    onClose();
+    onClose(restoreFocus);
+  };
+  const closeMenu = (restoreFocus = false) => {
+    if (closed) return;
+    closed = true;
+    // Let the exit animation play before the host is cleared.
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      dropdown.classList.add('is-closing');
+      window.setTimeout(() => finishClose(restoreFocus), MENU_EXIT_MS);
+      return;
+    }
+    finishClose(restoreFocus);
   };
 
-  const button = createMenuButton(closeMenu) as Destroyable;
-  const dropdown = createPostMenuDropdown(options) as Destroyable;
+  const button = createMenuButton(() => closeMenu(true), true) as Destroyable;
   const destroyers: Array<() => void> = [];
   if (button.destroy) destroyers.push(button.destroy);
   if (dropdown.destroy) destroyers.push(dropdown.destroy);

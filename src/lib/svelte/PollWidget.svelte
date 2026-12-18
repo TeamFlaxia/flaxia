@@ -122,7 +122,7 @@ onDestroy(() => {
           if (clickable) void castVote(option.id);
         }}
       >
-        <div class="poll-bar" style="width: {revealed ? percentage(option) : 0}%"></div>
+        <div class="poll-bar" style="transform: scaleX({revealed ? percentage(option) / 100 : 0})"></div>
         <span class="poll-option-label">
           <span class="poll-option-text">{option.label}</span>
           {#if showResults}

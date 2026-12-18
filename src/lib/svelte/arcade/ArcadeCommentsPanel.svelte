@@ -93,7 +93,7 @@ async function loadThread(scrollToPostId?: string): Promise<void> {
       if (index !== undefined) {
         await tick();
         listEl?.querySelector(`[data-post-index="${index}"]`)?.scrollIntoView({
-          behavior: 'smooth',
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
           block: 'center',
         });
       }
@@ -119,7 +119,7 @@ function handleListClick(event: MouseEvent): void {
   const index = refLink.dataset.postIndex;
   if (!index) return;
   listEl?.querySelector(`[data-post-index="${index}"]`)?.scrollIntoView({
-    behavior: 'smooth',
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
     block: 'center',
   });
 }

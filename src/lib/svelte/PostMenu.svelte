@@ -90,11 +90,26 @@ const entries = $derived.by<Entry[]>(() => {
   }
   return list;
 });
+
+function onKeydown(event: KeyboardEvent): void {
+  const menu = event.currentTarget as HTMLElement;
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('.fx-menu-item'));
+  if (items.length === 0) return;
+  const index = items.indexOf(document.activeElement as HTMLButtonElement);
+  let next = -1;
+  if (event.key === 'ArrowDown') next = (index + 1) % items.length;
+  else if (event.key === 'ArrowUp') next = (index - 1 + items.length) % items.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = items.length - 1;
+  if (next < 0) return;
+  event.preventDefault();
+  items[next].focus();
+}
 </script>
 
-<div class="post-menu-dropdown">
+<div class="post-menu-dropdown" role="menu" onkeydown={onKeydown}>
   {#each entries as entry (entry.key)}
-    <button type="button" class="fx-menu-item" data-danger={entry.danger ? 'true' : undefined} onclick={(e) => { e.stopPropagation(); entry.run(); }}>
+    <button type="button" role="menuitem" class="fx-menu-item" data-danger={entry.danger ? 'true' : undefined} onclick={(e) => { e.stopPropagation(); entry.run(); }}>
       {entry.label}
     </button>
   {/each}

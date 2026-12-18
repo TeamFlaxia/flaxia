@@ -8,6 +8,8 @@
  */
 const TOAST_LIFETIME_MS = 3000;
 const TOAST_EXIT_MS = 100;
+const TOAST_MAX = 4;
+const TOAST_SHIFT_MS = 150;
 
 let layer: HTMLDivElement | null = null;
 
@@ -23,6 +25,21 @@ function getLayer(): HTMLDivElement {
   layer.id = 'fx-toast-layer';
   document.body.appendChild(layer);
   return layer;
+}
+
+/** Slide the remaining toasts into their new positions after one is removed. */
+function animateStackShift(moving: HTMLElement[], before: Map<HTMLElement, DOMRect>): void {
+  if (prefersReducedMotion()) return;
+  for (const el of moving) {
+    const previous = before.get(el);
+    if (!previous) continue;
+    const delta = previous.top - el.getBoundingClientRect().top;
+    if (!delta) continue;
+    el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
+      duration: TOAST_SHIFT_MS,
+      easing: 'ease-out',
+    });
+  }
 }
 
 export function showToast(message: string, isError: boolean = false): void {
@@ -52,8 +69,12 @@ export function showToast(message: string, isError: boolean = false): void {
 
   // Append first, then fill the live region so assistive tech observes a
   // content change instead of an already-populated node.
-  getLayer().appendChild(toast);
+  const host = getLayer();
+  host.appendChild(toast);
   text.textContent = message;
+
+  // Never let the stack grow without bound.
+  while (host.children.length > TOAST_MAX) host.firstElementChild?.remove();
 
   const remove = () => {
     toast.remove();
@@ -65,6 +86,10 @@ export function showToast(message: string, isError: boolean = false): void {
       return;
     }
     if (toast.classList.contains('is-leaving')) return;
+    const moving = Array.from(host.children).filter(
+      (el): el is HTMLElement => el instanceof HTMLElement && el !== toast,
+    );
+    const before = new Map(moving.map((el) => [el, el.getBoundingClientRect()]));
     toast.classList.add('is-leaving');
 
     let removed = false;
@@ -73,6 +98,7 @@ export function showToast(message: string, isError: boolean = false): void {
       removed = true;
       toast.removeEventListener('animationend', onAnimationEnd);
       remove();
+      animateStackShift(moving, before);
     };
     const onAnimationEnd = (event: AnimationEvent) => {
       // The progress bar finishes on its own schedule; only the exit counts.
@@ -82,5 +108,24 @@ export function showToast(message: string, isError: boolean = false): void {
     window.setTimeout(finish, TOAST_EXIT_MS + 60);
   };
 
-  window.setTimeout(dismiss, TOAST_LIFETIME_MS);
+  // Hovering holds the toast (and its progress line) open; the remaining
+  // lifetime is preserved instead of restarting from zero.
+  let remaining = TOAST_LIFETIME_MS;
+  let startedAt = 0;
+  let timer = 0;
+  const arm = () => {
+    startedAt = performance.now();
+    timer = window.setTimeout(dismiss, remaining);
+  };
+  const pause = () => {
+    window.clearTimeout(timer);
+    remaining = Math.max(0, remaining - (performance.now() - startedAt));
+  };
+  const resume = () => {
+    if (remaining <= 0) dismiss();
+    else arm();
+  };
+  toast.addEventListener('pointerenter', pause);
+  toast.addEventListener('pointerleave', resume);
+  arm();
 }

@@ -37,7 +37,20 @@ let active = $state<ActiveCue[]>([]);
 
 const srcCues: MediaCue[] = cues ?? [];
 const richHtml: (string | null)[] = srcCues.map(() => null);
-const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Follow the OS setting live: media can play while the preference changes.
+let reducedMotion = $state(
+  typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+);
+
+$effect(() => {
+  if (typeof window === 'undefined') return;
+  const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const onChange = () => {
+    reducedMotion = query.matches;
+  };
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+});
 
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 const laneBusyUntil: number[] = [];

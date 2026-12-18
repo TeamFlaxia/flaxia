@@ -71,6 +71,14 @@ export function closeWithAnimation(overlay: HTMLElement, done: () => void): void
 
   overlay.classList.add('is-closing');
   overlay.addEventListener('animationend', onAnimationEnd);
+  // Custom overlays have no shared exit keyframes; give them a WAAPI fade so
+  // `animated: true` still means an exit instead of an instant removal.
+  if (getComputedStyle(overlay).animationName === 'none') {
+    overlay
+      .animate([{ opacity: 1 }, { opacity: 0 }], { duration: EXIT_DURATION_MS, easing: 'ease-in' })
+      .finished.then(finish)
+      .catch(() => finish());
+  }
   timer = window.setTimeout(finish, EXIT_TIMEOUT_MS);
 }
 

@@ -450,12 +450,15 @@ function toggleMenu(): void {
       onReport: () => openReport(props.post),
     },
   };
-  mountMenu(menuHost, options as never, () => {
+  mountMenu(menuHost, options as never, (restoreFocus) => {
     menuOpen = false;
     // mountMenu clears the host on close, so restore the trigger button.
     mountMenuButton(menuHost, toggleMenu);
+    if (restoreFocus) menuHost.querySelector<HTMLButtonElement>('button')?.focus();
   });
   menuOpen = true;
+  // Move focus into the menu so Escape/arrows land on the items, not the page.
+  menuHost.querySelector<HTMLButtonElement>('.fx-menu-item')?.focus({ preventScroll: true });
 }
 
 async function deletePost(): Promise<void> {

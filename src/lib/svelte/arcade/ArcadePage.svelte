@@ -215,12 +215,14 @@ function nudge(direction: 1 | -1): void {
   if (transitioning) return;
   sliding = true;
   dragY = direction === 1 ? -20 : 20;
+  // Viewport transform is 300ms: reset after the outbound leg, release the
+  // sliding flag only once the return leg has finished too.
   window.setTimeout(() => {
     dragY = 0;
-  }, 200);
+  }, 320);
   window.setTimeout(() => {
     sliding = false;
-  }, 500);
+  }, 650);
 }
 
 async function step(direction: 1 | -1, animated = true): Promise<void> {
@@ -252,7 +254,8 @@ async function step(direction: 1 | -1, animated = true): Promise<void> {
   transitioning = true;
   sliding = true;
   dragY = direction === 1 ? -window.innerHeight : window.innerHeight;
-  await new Promise((resolve) => setTimeout(resolve, 280));
+  // Match the 300ms viewport transform before swapping content.
+  await new Promise((resolve) => setTimeout(resolve, 320));
   await showIndex(target);
   dragY = 0;
   sliding = false;

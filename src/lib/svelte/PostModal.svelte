@@ -2,6 +2,7 @@
 import { mount, onDestroy, onMount, unmount } from 'svelte';
 import type { Post, QuotedPost } from '../../../shared/types/post.ts';
 import { t } from '../i18n.ts';
+import { closeWithAnimation } from '../modal-overlay.ts';
 import { getModalCount, registerModal } from '../modal-state.ts';
 import { iconHtml } from '../post/icon-html.ts';
 import type { Draft } from './ComposerDraftsPanel.svelte';
@@ -38,6 +39,7 @@ let {
 } = $props();
 
 let composerHost: HTMLDivElement;
+let overlayEl: HTMLDivElement;
 let composer: ComposerApi | null = null;
 let drafts = $state<Draft[]>([]);
 let closed = false;
@@ -51,7 +53,12 @@ function refreshDrafts(): void {
 function close(): void {
   if (closed) return;
   closed = true;
-  onClose();
+  // Let the overlay exit play before the parent unmounts the composer.
+  closeWithAnimation(overlayEl, () => {
+    onClose();
+    if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
+    previouslyFocused = null;
+  });
 }
 
 function onKeyDown(event: KeyboardEvent): void {
@@ -94,6 +101,7 @@ onDestroy(() => {
 
 <div
   class="post-modal-overlay"
+  bind:this={overlayEl}
   role="presentation"
   onclick={(event) => {
     if (event.target === event.currentTarget) close();

@@ -31,6 +31,7 @@ const POP_FALLBACK_MS = 300;
 let triggerEl = $state<HTMLButtonElement>();
 let menuEl = $state<HTMLDivElement>();
 let dropdownOpen = $state(false);
+let dropdownClosing = $state(false);
 let menuLeft = $state(0);
 let menuTop = $state(0);
 let poppingAction = $state<ActionPop | null>(null);
@@ -145,17 +146,29 @@ function positionDropdown(): void {
 async function toggleDropdown(event: MouseEvent): Promise<void> {
   event.stopPropagation();
   if (dropdownOpen) {
-    dropdownOpen = false;
+    closeDropdown();
     return;
   }
   dropdownOpen = true;
   await tick();
   positionDropdown();
+  menuEl?.querySelector<HTMLButtonElement>('.post-action-dropdown-item')?.focus({ preventScroll: true });
 }
 
 function closeDropdown(focusTrigger = false): void {
-  dropdownOpen = false;
-  if (focusTrigger) triggerEl?.focus();
+  if (!dropdownOpen || dropdownClosing) return;
+  const finish = () => {
+    dropdownOpen = false;
+    dropdownClosing = false;
+    if (focusTrigger) triggerEl?.focus();
+  };
+  // Let the exit animation play before the menu leaves the DOM.
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    dropdownClosing = true;
+    window.setTimeout(finish, 100);
+    return;
+  }
+  finish();
 }
 
 function runMenuAction(action: { onClick: () => void }): void {
@@ -244,6 +257,7 @@ $effect(() => {
           use:portalToBody
           id={dropdownId}
           class="post-action-dropdown-menu"
+          class:is-closing={dropdownClosing}
           role="group"
           aria-label={t('post_actions.more_actions')}
           style="left: {menuLeft}px; top: {menuTop}px;"
