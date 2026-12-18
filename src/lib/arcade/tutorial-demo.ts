@@ -83,6 +83,12 @@ export function startTutorialDemo(canvas: HTMLCanvasElement): () => void {
 
   const update = (): void => {
     if (stopped || gameOver) return;
+    // A continuously animated demo is exactly what reduced motion asks us
+    // to stop; draw one frame and leave the loop parked.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      draw();
+      return;
+    }
     bx += bvx;
     by += bvy;
     if (bx - br < 0 || bx + br > w) bvx *= -1;

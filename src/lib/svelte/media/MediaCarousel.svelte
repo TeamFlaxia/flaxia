@@ -22,7 +22,10 @@ function onScroll(): void {
 }
 
 function goTo(index: number): void {
-  track?.scrollTo({ left: index * (track.clientWidth || 0), behavior: 'smooth' });
+  track?.scrollTo({
+    left: index * (track.clientWidth || 0),
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  });
 }
 
 function isBoxed(kind: MediaSlideModel['kind']): boolean {

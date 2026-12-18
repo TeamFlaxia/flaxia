@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount } from 'svelte';
+import { onDestroy, onMount, tick } from 'svelte';
 import { applyNameColor } from '../../../shared/name-color.ts';
 import type { Post } from '../../../shared/types/post.ts';
 import { linkifyHashtags, linkifyUrls, processText, renderMathElements } from '../../components/PostText.ts';
@@ -230,14 +230,22 @@ function mountList(tab: Tab, host: HTMLDivElement | undefined): void {
   signalSsrHandover();
 }
 
-function selectTab(tab: Tab): void {
+async function selectTab(tab: Tab): Promise<void> {
   if (activeTab === tab) return;
   activeTab = tab;
+  // The tab hosts are {#if}-ed, so the new host only exists after the flush.
+  await tick();
   const hosts: Record<Tab, HTMLDivElement | undefined> = {
     posts: postsHost,
     freshs: freshsHost,
     bookmarks: bookmarksHost,
   };
+  const existing = listHandles[tab];
+  if (existing && !existing.element.isConnected) {
+    // The host was destroyed when the tab was left; the cached handle is stale.
+    existing.destroy();
+    delete listHandles[tab];
+  }
   if (!listHandles[tab]) mountList(tab, hosts[tab]);
 }
 
