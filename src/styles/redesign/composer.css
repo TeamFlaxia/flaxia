@@ -127,12 +127,14 @@
 
 .composer-progress-fill {
   display: block;
-  width: calc(var(--fx-progress, 0) * 100%);
+  width: 100%;
   height: 100%;
   background: var(--primary);
   border-radius: inherit;
+  transform: scaleX(var(--fx-progress, 0));
+  transform-origin: left center;
   transition:
-    width var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out),
     background-color var(--duration-base) var(--ease-standard);
 }
 

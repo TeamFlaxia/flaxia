@@ -1214,10 +1214,10 @@ button.mail-attachment svg {
 
 @keyframes mail-quota-in {
   from {
-    width: 0;
+    transform: scaleX(0);
   }
   to {
-    width: var(--mail-quota, 0%);
+    transform: scaleX(1);
   }
 }
 
@@ -1227,6 +1227,7 @@ button.mail-attachment svg {
   height: 100%;
   border-radius: 999px;
   background: var(--accent);
+  transform-origin: left center;
   animation: mail-quota-in 300ms var(--ease-out) both;
 }
 
