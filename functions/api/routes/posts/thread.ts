@@ -31,14 +31,20 @@ type MediaAnchorRow = {
 async function attachMediaAnchors(db: Db, posts: Array<Record<string, unknown>>): Promise<void> {
   const ids = posts.map((post) => post.id).filter((id): id is string => typeof id === 'string');
   if (ids.length === 0) return;
-  const rows = await db
-    .prepare(
-      `SELECT post_id, attachment_key, time_ms, position, color
-       FROM post_media_anchors WHERE post_id IN (${ids.map(() => '?').join(',')})`,
-    )
-    .bind(...ids)
-    .all<MediaAnchorRow>();
-  const byPost = new Map((rows.results ?? []).map((row) => [row.post_id, row]));
+  // D1 caps a statement at 100 bound parameters, and a thread may have 200
+  // replies: chunk the lookup instead of failing the whole thread.
+  const byPost = new Map<string, MediaAnchorRow>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const rows = await db
+      .prepare(
+        `SELECT post_id, attachment_key, time_ms, position, color
+         FROM post_media_anchors WHERE post_id IN (${chunk.map(() => '?').join(',')})`,
+      )
+      .bind(...chunk)
+      .all<MediaAnchorRow>();
+    for (const row of rows.results ?? []) byPost.set(row.post_id, row);
+  }
   if (byPost.size === 0) return;
   for (const post of posts) {
     const row = byPost.get(post.id as string);
@@ -303,11 +309,21 @@ thread.get('/posts/:id/media-comments', async (c) => {
       params.push(attachmentKey);
     }
     if (after) {
-      filters.push('p.created_at > ?');
-      params.push(after);
+      // Opaque composite cursor (`createdAt|id`): created_at alone can tie and
+      // silently skip a comment at a page boundary.
+      const separator = after.indexOf('|');
+      if (separator === -1) {
+        filters.push('p.created_at > ?');
+        params.push(after);
+      } else {
+        const afterCreatedAt = after.slice(0, separator);
+        const afterId = after.slice(separator + 1);
+        filters.push('(p.created_at > ? OR (p.created_at = ? AND p.id > ?))');
+        params.push(afterCreatedAt, afterCreatedAt, afterId);
+      }
     }
 
-    const where = `${filters.join(' AND ')} ${visibility.sql}`;
+    const where = `${filters.join(' AND ')} ${visibility.sql} ${EXACT_DUPLICATE_FILTER}`;
     const select = `SELECT p.id, p.user_id, p.username, p.text, p.created_at, u.display_name,
        a.time_ms, a.position, a.color
        FROM posts p
@@ -315,10 +331,10 @@ thread.get('/posts/:id/media-comments', async (c) => {
        LEFT JOIN users u ON u.id = p.user_id
        WHERE ${where}`;
     const rows = after
-      ? await c.env.DB.prepare(`${select} ORDER BY p.created_at ASC LIMIT ?`)
+      ? await c.env.DB.prepare(`${select} ORDER BY p.created_at ASC, p.id ASC LIMIT ?`)
           .bind(...params, ...visibility.params, limit)
           .all<MediaCommentRow>()
-      : await c.env.DB.prepare(`${select} ORDER BY p.created_at DESC LIMIT ?`)
+      : await c.env.DB.prepare(`${select} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`)
           .bind(...params, ...visibility.params, limit)
           .all<MediaCommentRow>();
 
@@ -339,7 +355,8 @@ thread.get('/posts/:id/media-comments', async (c) => {
       mine: currentUserId !== null && row.user_id === currentUserId,
       createdAt: row.created_at,
     }));
-    const cursor = comments.length > 0 ? comments[comments.length - 1].createdAt : after || null;
+    const newest = comments[comments.length - 1];
+    const cursor = newest ? `${newest.createdAt}|${newest.id}` : after || null;
 
     return c.json({ comments, cursor }, 200, { 'Cache-Control': 'no-store' });
   } catch (error: unknown) {

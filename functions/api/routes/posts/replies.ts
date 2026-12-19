@@ -312,6 +312,7 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
     // Optional playback anchor: the reply then doubles as a timed video
     // comment. Validation is shared with the composer (shared/media-anchors).
     let mediaAnchor: MediaAnchor | null = null;
+    let anchorStored = false;
     if (media !== undefined && media !== null) {
       const normalized = normalizeMediaAnchor(media);
       if (!normalized.ok) return c.json({ error: normalized.error }, 422);
@@ -379,9 +380,10 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
 
       if (mediaAnchor) {
         try {
-          await c.env.DB.prepare(MEDIA_ANCHOR_INSERT_SQL)
+          const anchorResult = await c.env.DB.prepare(MEDIA_ANCHOR_INSERT_SQL)
             .bind(...mediaAnchorParams(replyId, mediaAnchor))
             .run();
+          anchorStored = anchorResult.success;
         } catch (anchorError) {
           // The reply is already published; keep it and only lose the cue.
           console.error('Failed to store media anchor:', anchorError);
@@ -443,6 +445,8 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
           console.error('Failed to create reply:', result.error);
           return c.json({ error: 'Failed to create reply' }, 500);
         }
+        // The reply + anchor batch either both landed or both rolled back.
+        if (mediaAnchor) anchorStored = true;
 
         // Return the created reply
         reply =
@@ -465,7 +469,7 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
       }
     }
 
-    if (mediaAnchor && reply) reply.media_anchor = mediaAnchorJson(mediaAnchor);
+    if (mediaAnchor && anchorStored && reply) reply.media_anchor = mediaAnchorJson(mediaAnchor);
 
     // Increment parent's reply count and engagement hotness
     const incrementResult = await c.env.DB.prepare(`

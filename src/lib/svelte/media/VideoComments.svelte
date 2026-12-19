@@ -1,8 +1,9 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 // biome-ignore-all lint/correctness/noUnusedImports: Svelte markup reads these
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import {
+  MAX_VIDEO_COMMENT_LENGTH,
   MEDIA_ANCHOR_COLORS,
   MEDIA_ANCHOR_POSITIONS,
   type MediaAnchor,
@@ -43,6 +44,7 @@ const PAGE_LIMIT = 500;
 const VISIBLE_KEY = 'flaxia_video_comments_visible';
 
 let cuesView = $state<MediaCuesHandle>();
+let composer = $state<{ focus(): void }>();
 let comments = $state<ViewerComment[]>([]);
 let currentTime = $state(0);
 let composerOpen = $state(false);
@@ -51,18 +53,42 @@ let visible = $state(true);
 
 let cursor: string | null = null;
 let fetching = false;
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let lastPolledTime = -1;
+let playbackRate = 1;
 let destroyed = false;
+/** Set when the post is gone: keep the overlay, stop polling it. */
+let stopped = false;
+/** Locally appended comments, kept across a full resync until the server sees them. */
+const localIds = new Set<string>();
 
-/** Called by the player on every timeupdate. */
-export function update(time: number): void {
+/** Called by the player on every timeupdate (rate 0 while paused). */
+export function update(time: number, rate = 1): void {
   currentTime = time;
-  cuesView?.update(time);
+  playbackRate = rate;
+  cuesView?.update(time, rate);
+}
+
+/**
+ * Poll faster while the video plays faster: comments are delivered in video
+ * time and the overlay only shows ones close to the playhead.
+ */
+function schedulePoll(): void {
+  if (destroyed) return;
+  const rate = Math.max(playbackRate, 0.25);
+  const delay = Math.max(2000, Math.min(10000, POLL_INTERVAL_MS / rate));
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    if (!destroyed && !stopped && !document.hidden && currentTime !== lastPolledTime) {
+      lastPolledTime = currentTime;
+      void fetchComments(false);
+    }
+    schedulePoll();
+  }, delay);
 }
 
 /** Opens the normal reply composer, anchored to the current position. */
-export function open(): void {
+export async function open(): Promise<void> {
   if (!attachmentKey) return;
   mediaAnchor = {
     attachmentKey,
@@ -71,6 +97,8 @@ export function open(): void {
     color: null,
   };
   composerOpen = true;
+  await tick();
+  composer?.focus();
 }
 
 function cueFor(comment: ViewerComment): MediaCue {
@@ -83,8 +111,15 @@ function cueFor(comment: ViewerComment): MediaCue {
   };
 }
 
+function authorCueId(cue: MediaCue, index: number): string {
+  // Content-stable: an edited cue must not reuse cached rich HTML.
+  let hash = 5381;
+  for (let i = 0; i < cue.text.length; i++) hash = ((hash << 5) + hash + cue.text.charCodeAt(i)) >>> 0;
+  return `a:${index}:${cue.timeMs}:${hash.toString(36)}`;
+}
+
 function rebuild(): void {
-  const authored = authorCues.map((cue, index) => ({ ...cue, id: cue.id ?? `a:${index}:${cue.timeMs}` }));
+  const authored = authorCues.map((cue, index) => ({ ...cue, id: cue.id ?? authorCueId(cue, index) }));
   cuesView?.setCues([...authored, ...comments.map(cueFor)].sort((a, b) => a.timeMs - b.timeMs));
 }
 
@@ -97,14 +132,25 @@ async function fetchComments(initial: boolean): Promise<void> {
     const response = await fetch(`/api/posts/${encodeURIComponent(postId)}/media-comments?${params.toString()}`, {
       credentials: 'include',
     });
+    if (response.status === 404) {
+      stopped = true;
+      return;
+    }
     if (!response.ok) return;
     const data = (await response.json()) as { comments: ViewerComment[]; cursor: string | null };
     if (destroyed) return;
     if (data.cursor) cursor = data.cursor;
-    if (data.comments.length === 0) return;
     if (initial) {
-      comments = data.comments;
+      // A full resync replaces the list, but a comment submitted while this
+      // request was in flight must not vanish.
+      const incoming = new Map(data.comments.map((comment) => [comment.id, comment]));
+      for (const local of comments) {
+        if (localIds.has(local.id) && !incoming.has(local.id)) incoming.set(local.id, local);
+      }
+      comments = [...incoming.values()];
+      for (const id of localIds) if (incoming.has(id)) localIds.delete(id);
     } else {
+      if (data.comments.length === 0) return;
       const known = new Set(comments.map((comment) => comment.id));
       comments = [...comments, ...data.comments.filter((comment) => !known.has(comment.id))];
     }
@@ -122,21 +168,24 @@ function toggleVisible(): void {
   } catch {}
 }
 
-/** A reply created by the composer is already a timed comment. */
+/** A reply created by the composer is a timed comment only if it kept an anchor. */
 function handleReplyCreated(reply: Post): void {
-  const anchor = reply.media_anchor;
+  const anchor = reply.media_anchor ?? mediaAnchor;
+  composerOpen = false;
+  mediaAnchor = null;
+  if (!anchor) return;
+  if (comments.some((comment) => comment.id === reply.id)) return;
+  localIds.add(reply.id);
   comments = [
     ...comments,
     {
       id: reply.id,
-      timeMs: anchor?.timeMs ?? mediaAnchor?.timeMs ?? 0,
+      timeMs: anchor.timeMs,
       text: reply.text,
-      position: (anchor?.position ?? mediaAnchor?.position ?? 'danmaku') as MediaAnchorPosition,
-      color: (anchor?.color ?? mediaAnchor?.color ?? null) as MediaAnchorColor | null,
+      position: anchor.position as MediaAnchorPosition,
+      color: anchor.color as MediaAnchorColor | null,
     },
   ];
-  composerOpen = false;
-  mediaAnchor = null;
 }
 
 function setPosition(position: MediaAnchorPosition): void {
@@ -156,17 +205,17 @@ onMount(() => {
     visible = localStorage.getItem(VISIBLE_KEY) !== 'false';
   } catch {}
   void fetchComments(true);
-  pollTimer = setInterval(() => {
-    if (destroyed || document.hidden) return;
-    // Only poll while the clock advances (playing): a paused video has no new
-    // cues to show and would just burn requests.
-    if (currentTime === lastPolledTime) return;
-    lastPolledTime = currentTime;
-    void fetchComments(false);
-  }, POLL_INTERVAL_MS);
+  schedulePoll();
+  // Hidden tabs throttle timers, so the incremental cursor can miss comments;
+  // resync the full page when the tab becomes visible again.
+  const onVisibilityChange = () => {
+    if (!document.hidden) void fetchComments(true);
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
   return () => {
     destroyed = true;
-    if (pollTimer) clearInterval(pollTimer);
+    if (pollTimer) clearTimeout(pollTimer);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
   };
 });
 
@@ -209,14 +258,18 @@ $effect(() => {
               ></button>
             {/each}
           </div>
-          <button type="button" class="video-comments-option" onclick={toggleVisible}>
-            {visible ? t('media_comments.hide') : t('media_comments.show')}
-          </button>
         </div>
       {/if}
+      <div class="video-comments-sheet-tools">
+        <button type="button" class="video-comments-option" onclick={toggleVisible}>
+          {visible ? t('media_comments.hide') : t('media_comments.show')}
+        </button>
+      </div>
       <ReplyComposer
+        bind:this={composer}
         {postId}
         sandboxOrigin=""
+        maxLength={MAX_VIDEO_COMMENT_LENGTH}
         bind:mediaAnchor
         onReplyCreated={handleReplyCreated}
         onCancel={() => {
