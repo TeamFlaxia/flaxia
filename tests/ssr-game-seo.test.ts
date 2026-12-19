@@ -30,7 +30,7 @@ export async function resolve(specifier, context, nextResolve) {
 `),
 );
 
-const { replies } = await import('../functions/api/routes/posts/replies.ts');
+const { thread } = await import('../functions/api/routes/posts/thread.ts');
 
 type AppEnv = { Bindings: Bindings; Variables: Variables };
 type TestStatement = ReturnType<TestDatabase['prepare']>;
@@ -104,7 +104,7 @@ test('thread route serves the game thumbnail and description to SSR', async () =
     c.set('user', null);
     await next();
   });
-  app.route('/', replies);
+  app.route('/', thread);
 
   const response = await app.request('http://localhost/posts/game-1/thread', {}, {
     DB: wrapDb(database),

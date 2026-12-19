@@ -135,8 +135,8 @@ test('cron backfill converges even when a payload is missing', async () => {
 test('publish, version-commit and thread reads persist/expose the HTML title', async () => {
   const extractor = await read('functions/lib/game-metadata.ts');
   assert.match(extractor, /UPDATE posts SET game_title = \?/, 'version/publish must persist the HTML title');
-  const replies = await read('functions/api/routes/posts/replies.ts');
-  assert.match(replies, /p\.game_title/, 'thread API must expose game_title');
+  const thread = await read('functions/api/routes/posts/thread.ts');
+  assert.match(thread, /p\.game_title/, 'thread API must expose game_title');
   const migration = await read('migrations/0147_game_html_title.sql');
   assert.match(migration, /ADD COLUMN game_title/, 'the column must exist in D1');
   const worker = await read('functions/queue-worker.ts');
