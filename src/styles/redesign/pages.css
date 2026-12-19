@@ -1660,6 +1660,41 @@
   box-shadow: var(--shadow-xs);
 }
 
+/* Tag / user suggestion picker under the search field. */
+.tag-suggest-dropdown {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: 100;
+  max-height: 300px;
+  margin-top: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  animation: fx-fade-down 120ms var(--ease-out) both;
+}
+
+.suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.suggest-item:hover,
+.suggest-item:focus-visible {
+  background: var(--bg-hover);
+}
+
+.suggest-item:active {
+  background: var(--bg-active);
+}
+
 .explore-content {
   padding: 0 0 32px;
 }

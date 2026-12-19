@@ -247,6 +247,58 @@
   transform-origin: top right;
 }
 
+/* Stamp / emoji picker popover (position is set inline from the anchor). */
+.stamp-picker {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-height: 400px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  animation: fx-scale-in 120ms var(--ease-out) both;
+}
+
+.stamp-picker-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.stamp-picker-tab {
+  flex: 1;
+  padding: 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.stamp-picker-tab:hover {
+  color: var(--text-primary);
+}
+
+.stamp-picker-tab--active {
+  border-bottom-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.stamp-picker-content {
+  flex: 1;
+  min-height: 200px;
+  padding: 8px;
+  overflow-y: auto;
+}
+
 /* PostMenu.ts ships no inline surface, so this menu owns its position too
    (PostCard marks the header container as relative). */
 .post-menu-dropdown {
@@ -1257,6 +1309,13 @@
   color: var(--text-muted);
   font-size: 12px;
   text-align: center;
+}
+
+.post-modal-drafts-items {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .post-modal-draft-item {
