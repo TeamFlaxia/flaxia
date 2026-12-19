@@ -6,7 +6,8 @@ import { t } from '../../lib/i18n.ts';
 interface Props {
   audioUrl: string;
   cueElement: HTMLElement | null;
-  onCueTime: (time: number) => void;
+  /** `playbackRate` is 0 while paused so the cue layer can freeze with it. */
+  onCueTime: (time: number, playbackRate?: number) => void;
 }
 
 let { audioUrl, cueElement, onCueTime }: Props = $props();
@@ -151,7 +152,7 @@ function seekTo(clientX: number): void {
   const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   audioEl.currentTime = ratio * audioEl.duration;
   currentTime = audioEl.currentTime;
-  onCueTime(currentTime);
+  onCueTime(currentTime, audioEl.playbackRate);
 }
 
 function setVolume(val: number): void {
@@ -169,6 +170,7 @@ function toggleMute(): void {
 function cycleSpeed(): void {
   speedIndex = (speedIndex + 1) % SPEEDS.length;
   audioEl.playbackRate = SPEEDS[speedIndex];
+  onCueTime(currentTime, SPEEDS[speedIndex]);
 }
 
 function retry(): void {
@@ -234,14 +236,14 @@ function onKeydown(e: KeyboardEvent): void {
     onloadstart={() => { loading = true; failed = false; }}
     oncanplay={() => (loading = false)}
     onwaiting={() => (loading = true)}
-    onplaying={() => { loading = false; playing = true; ended = false; }}
+    onplaying={() => { loading = false; playing = true; ended = false; onCueTime(audioEl.currentTime, audioEl.playbackRate); }}
     onplay={() => { playing = true; ended = false; }}
-    onpause={() => { playing = false; showControls(); }}
+    onpause={() => { playing = false; showControls(); onCueTime(audioEl.currentTime, 0); }}
     onended={() => { ended = true; playing = false; showControls(); }}
     ontimeupdate={() => {
       currentTime = audioEl.currentTime;
       if (audioEl.buffered.length > 0) bufferedEnd = audioEl.buffered.end(audioEl.buffered.length - 1);
-      onCueTime(currentTime);
+      onCueTime(currentTime, audioEl.playbackRate);
     }}
     onprogress={() => {
       if (audioEl.buffered.length > 0) bufferedEnd = audioEl.buffered.end(audioEl.buffered.length - 1);

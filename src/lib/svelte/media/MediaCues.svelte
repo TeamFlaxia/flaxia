@@ -19,8 +19,8 @@ const SEEK_JUMP_MS = 1000;
 const LANE_HEIGHT = 30;
 const TOP_OFFSET_PX = 12;
 const BOTTOM_OFFSET_PX = 56; // above the control bar
-/** A comment arriving just behind the playhead still shows once. */
-const LATE_CUE_GRACE_MS = 5000;
+/** A comment arriving behind the playhead still shows once (poll + latency). */
+const LATE_CUE_GRACE_MS = 15000;
 
 interface ActiveCue {
   id: number;
@@ -33,6 +33,8 @@ interface ActiveCue {
   top: string;
   bottom: string;
   reduced: boolean;
+  /** Video timestamp when this cue should disappear (null while fading out). */
+  expiresAtMs: number | null;
 }
 
 let root = $state<HTMLDivElement>();
@@ -63,6 +65,10 @@ let bottomCount = 0;
 let prevMs: number | null = null;
 let nextId = 0;
 let destroyed = false;
+/** Last playback rate reported by the player; 0 means paused. */
+let playbackRate = 1;
+/** Last video timestamp; cue lifetimes live on the video-time axis. */
+let lastVideoMs = 0;
 
 function cueKey(cue: MediaCue, index: number): string {
   return cue.id ?? `cue:${cue.timeMs}:${cue.text}:${index}`;
@@ -87,8 +93,10 @@ export function setCues(next: MediaCue[] | null | undefined): void {
       if (previous.has(key)) continue;
       const at = srcCues[i].timeMs;
       // A comment posted at the current position can be fetched after the
-      // playhead passed it; show it instead of dropping it forever.
-      if (at <= now && now - at <= LATE_CUE_GRACE_MS) spawn(srcCues[i], i);
+      // playhead passed it; show it instead of dropping it forever. The grace
+      // is in video time, so it widens with the playback rate.
+      const grace = LATE_CUE_GRACE_MS * Math.max(playbackRate, 1);
+      if (at <= now && now - at <= grace) spawn(srcCues[i], i);
     }
   });
 }
@@ -115,6 +123,49 @@ function destroyActive(): void {
   active = [];
   topCount = 0;
   bottomCount = 0;
+  // Lane deadlines are video-time based; without this a seek leaves every
+  // lane "busy" until the old deadlines pass and new comments are dropped.
+  laneBusyUntil.length = 0;
+}
+
+/**
+ * Retime in-flight animations when the player changes speed or pauses.
+ * Cue lifetimes are tracked in video time, so only the CSS motion needs to
+ * follow the element's playback rate.
+ */
+function applyRate(next: number): void {
+  const normalized = Number.isFinite(next) ? Math.max(0, next) : 1;
+  if (normalized === playbackRate) return;
+  playbackRate = normalized;
+  if (!root) return;
+  for (const node of root.querySelectorAll<HTMLElement>('.media-cue--fly, .media-cue--still')) {
+    for (const animation of node.getAnimations()) {
+      if (normalized <= 0) {
+        animation.pause();
+      } else {
+        animation.updatePlaybackRate(normalized);
+        if (animation.playState === 'paused') animation.play();
+      }
+    }
+  }
+}
+
+/** Release cues whose video-time lifetime has elapsed. */
+function expireCues(ms: number): void {
+  for (const cue of active) {
+    const expiresAt = cue.expiresAtMs;
+    if (expiresAt === null || expiresAt > ms) continue;
+    cue.expiresAtMs = null;
+    if (cue.kind === 'danmaku') {
+      release(cue);
+      continue;
+    }
+    cue.out = true;
+    setTimer(
+      cue.id,
+      setTimeout(() => release(cue), SUBTITLE_FADE_MS / Math.max(playbackRate, 0.25)),
+    );
+  }
 }
 
 function prefetch(cue: MediaCue, key: string): void {
@@ -134,6 +185,7 @@ function spawn(cue: MediaCue, cueIndex: number): void {
   if (destroyed) return;
   const key = cueKey(cue, cueIndex);
   const id = nextId++;
+  const still = cue.kind === 'danmaku' && reducedMotion;
   const item: ActiveCue = {
     id,
     cueKey: key,
@@ -145,44 +197,31 @@ function spawn(cue: MediaCue, cueIndex: number): void {
     top: '',
     bottom: '',
     reduced: reducedMotion,
+    // Lifetimes are checked against the video clock in update(), so a paused
+    // video freezes its comments instead of letting them expire off-screen.
+    expiresAtMs:
+      lastVideoMs + (cue.kind === 'danmaku' ? (still ? STILL_DURATION_MS : DANMAKU_DURATION_MS) : SUBTITLE_DURATION_MS),
   };
 
-  if (cue.kind === 'danmaku' && reducedMotion) {
+  if (still) {
     active = [...active, item];
-    setTimer(
-      id,
-      setTimeout(() => release(item), STILL_DURATION_MS),
-    );
     prefetch(cue, key);
     return;
   }
 
+  // Keep fixed subtitles inside the player: beyond the lane count they would
+  // stack past the bottom edge.
+  const stackLimit = root ? Math.max(1, Math.floor(root.clientHeight / LANE_HEIGHT) - 1) : 8;
   if (cue.kind === 'top') {
-    item.top = `${TOP_OFFSET_PX + topCount * LANE_HEIGHT}px`;
+    item.top = `${TOP_OFFSET_PX + Math.min(topCount, stackLimit) * LANE_HEIGHT}px`;
     topCount += 1;
   } else if (cue.kind === 'bottom') {
-    item.bottom = `${BOTTOM_OFFSET_PX + bottomCount * LANE_HEIGHT}px`;
+    item.bottom = `${BOTTOM_OFFSET_PX + Math.min(bottomCount, stackLimit) * LANE_HEIGHT}px`;
     bottomCount += 1;
   }
 
   active = [...active, item];
   prefetch(cue, key);
-
-  if (cue.kind !== 'danmaku') {
-    setTimer(
-      id,
-      setTimeout(() => {
-        active = active.map((existing) => (existing.id === id ? { ...existing, out: true } : existing));
-        setTimer(
-          id,
-          setTimeout(() => {
-            const current = active.find((existing) => existing.id === id);
-            if (current) release(current);
-          }, SUBTITLE_FADE_MS),
-        );
-      }, SUBTITLE_DURATION_MS),
-    );
-  }
 }
 
 function cueClass(cue: ActiveCue): string {
@@ -201,7 +240,9 @@ function fly(node: HTMLElement, cue: ActiveCue): void {
   }
   const width = node.offsetWidth;
   const laneCount = Math.max(1, Math.floor(root.clientHeight / LANE_HEIGHT));
-  const now = Date.now();
+  // Lane occupancy is measured on the video clock so it stays correct when
+  // the playback rate changes or the video is paused.
+  const now = lastVideoMs;
   let lane = -1;
   for (let i = 0; i < laneCount; i++) {
     if ((laneBusyUntil[i] ?? 0) <= now) {
@@ -218,12 +259,11 @@ function fly(node: HTMLElement, cue: ActiveCue): void {
   node.style.top = `${lane * LANE_HEIGHT}px`;
   node.style.setProperty('--cue-from', `${containerWidth}px`);
   node.style.setProperty('--cue-to', `${-width}px`);
-  node.style.setProperty('--cue-duration', `${DANMAKU_DURATION_MS}ms`);
+  // One danmaku crosses in DANMAKU_DURATION_MS of video time, so a 2x video
+  // flies it in half the wall-clock time.
+  const rate = playbackRate > 0 ? playbackRate : 1;
+  node.style.setProperty('--cue-duration', `${DANMAKU_DURATION_MS / rate}ms`);
   node.classList.add('media-cue--fly');
-  setTimer(
-    cue.id,
-    setTimeout(() => release(cue), DANMAKU_DURATION_MS + 100),
-  );
   node.addEventListener('animationend', () => release(cue), { once: true });
 }
 
@@ -239,22 +279,42 @@ $effect(() => {
   }
 });
 
-export function update(currentTimeSeconds: number): void {
-  if (destroyed || srcCues.length === 0) return;
+/**
+ * Drive the overlay from the media clock. `rate` is the element's
+ * playbackRate (0 while paused); it retimes flying comments and keeps the
+ * seek detector from mistaking a slow timeupdate at 2x for a seek.
+ */
+export function update(currentTimeSeconds: number, rate = 1): void {
+  if (destroyed) return;
+  applyRate(rate);
   const ms = currentTimeSeconds * 1000;
+  lastVideoMs = ms;
+  expireCues(ms);
+
   if (prevMs === null) {
-    // First observation: fire everything already due (media always starts
-    // at 0 in practice, so this is normally just a cue at exactly 0).
+    // First observation: fire only cues near the playhead. A resumed video
+    // can start minutes in, and replaying every skipped comment would flood
+    // the overlay.
+    const grace = LATE_CUE_GRACE_MS * Math.max(playbackRate, 1);
     for (let i = 0; i < srcCues.length; i++) {
-      if (srcCues[i].timeMs <= ms) spawn(srcCues[i], i);
+      const at = srcCues[i].timeMs;
+      if (at <= ms && ms - at <= grace) spawn(srcCues[i], i);
     }
     prevMs = ms;
     return;
   }
-  if (Math.abs(ms - prevMs) > SEEK_JUMP_MS) {
+
+  // A delayed timeupdate at a high rate is normal: scale the jump limit with
+  // the rate. Any backward move is a seek or a loop restart.
+  const jumpLimit = SEEK_JUMP_MS * Math.max(playbackRate, 1);
+  const previous = prevMs;
+  if (ms < previous - 100 || ms - previous > jumpLimit) {
     // Seek or replay: in-flight cues are dropped and skipped cues never fire.
     destroyActive();
-    prevMs = ms;
+    // Leave the exact target position un-consumed so the cue the viewer
+    // seeked to (thread chip, resume point) still fires on the next tick,
+    // without replaying everything before it.
+    prevMs = ms - 1;
     return;
   }
   for (let i = 0; i < srcCues.length; i++) {

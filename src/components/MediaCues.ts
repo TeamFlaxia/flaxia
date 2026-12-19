@@ -9,13 +9,14 @@ export { parseMediaCues, stripMediaCues } from '../../shared/post-cues.ts';
 
 export interface MediaCueOverlay {
   readonly element: HTMLElement;
-  update(currentTimeSeconds: number): void;
+  /** `playbackRate` retimes in-flight comments (0 freezes them while paused). */
+  update(currentTimeSeconds: number, playbackRate?: number): void;
   setCues(cues: MediaCue[] | null | undefined): void;
   destroy(): void;
 }
 
 interface MediaCuesInstance {
-  update: (currentTimeSeconds: number) => void;
+  update: (currentTimeSeconds: number, playbackRate?: number) => void;
   setCues: (cues: MediaCue[] | null | undefined) => void;
 }
 
@@ -34,7 +35,7 @@ export function mountMediaCueOverlay(cues: MediaCue[] | undefined | null): Media
 
   return {
     element: element instanceof HTMLElement ? element : target,
-    update: (currentTimeSeconds) => instance.update(currentTimeSeconds),
+    update: (currentTimeSeconds, playbackRate) => instance.update(currentTimeSeconds, playbackRate),
     setCues: (next) => instance.setCues(next),
     destroy() {
       const overlay = element instanceof HTMLElement ? element : null;
