@@ -16,7 +16,7 @@ const SCROLL_DRIFT_TOLERANCE = 4;
 /** Velocity older than this is stale and must not arm a quick flick. */
 const VELOCITY_MAX_AGE = 150;
 const INTERACTIVE_TARGETS =
-  'input, textarea, select, [contenteditable="true"], .audio-player-seekbar, .audio-player-seekbar-row, .video-player-seekbar, .video-player-seekbar-row';
+  'input, textarea, select, [contenteditable="true"], .audio-player-seekbar, .audio-player-seekbar-row, .video-player-seekbar, .video-player-seekbar-row, .video-player-overlay';
 
 /** Resist downward drag by half, reject upward and horizontal-dominant moves. */
 export function pullProgress(dy: number, dx: number): number {
