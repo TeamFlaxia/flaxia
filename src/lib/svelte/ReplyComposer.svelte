@@ -49,6 +49,8 @@ interface Props {
   currentUser?: CurrentUser | null;
   /** When set, the reply is also a timed comment on this video. */
   mediaAnchor?: MediaAnchor | null;
+  /** Hard limit for this composer; defaults to the stored-post limit (200). */
+  maxLength?: number;
 }
 
 let {
@@ -58,6 +60,7 @@ let {
   prefillText = '',
   currentUser = null,
   mediaAnchor = $bindable(null),
+  maxLength = POST_CHAR_LIMIT,
 }: Props = $props();
 
 // Called only from deferred callbacks (onMount/$effect/handlers): reading the
@@ -448,7 +451,7 @@ export function insertText(value: string): void {
         bind:this={textarea}
         class="reply-composer-textarea"
         placeholder={t('reply_composer.placeholder')}
-        maxlength={POST_CHAR_LIMIT}
+        maxlength={maxLength}
         value={text}
         oninput={onInput}
         onkeydown={onKeydown}
@@ -515,7 +518,7 @@ export function insertText(value: string): void {
           </button>
         </div>
         <span class="composer-meter" data-state={char.state} data-empty={char.empty}>
-          <span class="composer-char-count reply-composer-char-count">{text.length}/200</span>
+          <span class="composer-char-count reply-composer-char-count">{text.length}/{maxLength}</span>
         </span>
       </div>
       <div class="reply-composer-buttons">

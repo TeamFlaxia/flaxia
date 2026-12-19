@@ -2911,7 +2911,8 @@ h1 {
   height: 4px;
 }
 
-.video-player-volume-wrap:hover .video-player-volume-slider {
+.video-player-volume-wrap:hover .video-player-volume-slider,
+.video-player-volume-wrap:focus-within .video-player-volume-slider {
   width: 70px;
 }
 
@@ -3083,9 +3084,11 @@ h1 {
   position: absolute;
   right: 0;
   bottom: calc(100% + 6px);
-  display: flex;
-  flex-direction: column;
-  min-width: 64px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(48px, 1fr));
+  max-height: 150px;
+  overflow-y: auto;
+  min-width: 96px;
   padding: 4px;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.9);
@@ -3135,8 +3138,10 @@ h1 {
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: 64px;
-  max-height: calc(100% - 80px);
+  /* Clears the ~88px control bar; the sheet cannot out-stack it because
+     .video-comments is its own stacking context. */
+  bottom: 96px;
+  max-height: calc(100% - 112px);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3152,6 +3157,16 @@ h1 {
   flex-wrap: wrap;
   padding: 6px 8px;
   border-radius: 8px;
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.video-comments-sheet-tools {
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+.video-comments-sheet-tools .video-comments-option {
   background: rgba(0, 0, 0, 0.8);
 }
 

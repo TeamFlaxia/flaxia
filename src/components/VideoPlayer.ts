@@ -48,7 +48,7 @@ export function createVideoPlayer(props: VideoPlayerProps): HTMLElement {
     props: {
       videoUrl,
       cueElement: cueOverlay?.element ?? null,
-      onCueTime: (time: number) => cueOverlay?.update(time),
+      onCueTime: (time: number, rate?: number) => cueOverlay?.update(time, rate),
     },
   });
 

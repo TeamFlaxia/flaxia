@@ -7,13 +7,13 @@ import VideoCommentsView from '../lib/svelte/media/VideoComments.svelte';
 
 export interface VideoCommentsHandle {
   readonly element: HTMLElement;
-  update(currentTimeSeconds: number): void;
+  update(currentTimeSeconds: number, playbackRate?: number): void;
   open(): void;
   destroy(): void;
 }
 
 interface VideoCommentsInstance {
-  update: (currentTimeSeconds: number) => void;
+  update: (currentTimeSeconds: number, playbackRate?: number) => void;
   open: () => void;
 }
 
@@ -29,7 +29,7 @@ export function mountVideoComments(props: {
 
   return {
     element: root,
-    update: (currentTimeSeconds) => instance.update(currentTimeSeconds),
+    update: (currentTimeSeconds, playbackRate) => instance.update(currentTimeSeconds, playbackRate),
     open: () => instance.open(),
     destroy() {
       unmount(instance as never);

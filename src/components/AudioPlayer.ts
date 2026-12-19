@@ -43,7 +43,7 @@ export function createAudioPlayer(props: GifPreviewProps): HTMLElement {
     props: {
       audioUrl,
       cueElement: cueOverlay?.element ?? null,
-      onCueTime: (time: number) => cueOverlay?.update(time),
+      onCueTime: (time: number, rate?: number) => cueOverlay?.update(time, rate),
     },
   });
 

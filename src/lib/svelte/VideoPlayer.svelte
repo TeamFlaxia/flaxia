@@ -14,7 +14,8 @@ import {
 interface Props {
   videoUrl: string;
   cueElement: HTMLElement | null;
-  onCueTime: (time: number) => void;
+  /** `playbackRate` is 0 while paused so the cue layer can freeze with it. */
+  onCueTime: (time: number, playbackRate?: number) => void;
   /** Stable key (post + attachment) used to remember the playback position. */
   positionKey?: string;
   /** Extra control-bar action, e.g. the comment composer trigger. */
@@ -55,6 +56,8 @@ const ICONS = {
 } as const;
 
 const SEEK_STEP_SECONDS = 10;
+/** Second tap window; the single-tap timer must expire within the same span. */
+const DOUBLE_TAP_MS = 300;
 const RESUME_MIN_SECONDS = 5;
 const RESUME_END_MARGIN_SECONDS = 10;
 
@@ -101,7 +104,14 @@ let lastTap = 0;
 let lastTapX = 0;
 let audioCtx: AudioContext | null = null;
 let gainNode: GainNode | null = null;
-let touchTrack: { x: number; y: number; localX: number; volume: number; mode: 'idle' | 'volume' } | null = null;
+let touchTrack: {
+  pointerId: number;
+  x: number;
+  y: number;
+  localX: number;
+  volume: number;
+  mode: 'idle' | 'volume';
+} | null = null;
 
 let progressPct = $derived(duration ? (currentTime / duration) * 100 : 0);
 let bufferedPct = $derived(duration ? (bufferedEnd / duration) * 100 : 0);
@@ -134,6 +144,9 @@ onMount(() => {
   volume = prefs.volume;
   muted = prefs.muted;
   videoEl.loop = loop;
+  // defaultPlaybackRate survives load(); playbackRate alone is reset to 1 by
+  // the media load algorithm.
+  videoEl.defaultPlaybackRate = speed;
   videoEl.playbackRate = speed;
   videoEl.volume = Math.min(1, volume);
   videoEl.muted = muted;
@@ -148,15 +161,15 @@ onMount(() => {
   pipSupported = document.pictureInPictureEnabled === true && typeof videoEl.requestPictureInPicture === 'function';
   previewEnabled = window.matchMedia('(hover: hover) and (pointer: fine)').matches && !isDataSaverEnabled();
   if (previewEnabled && previewVideo) {
-    previewVideo.src = videoUrl;
     previewVideo.preload = 'metadata';
   }
 
   videoEl.src = videoUrl;
+  activeSrc = videoUrl;
   videoEl.load();
   showControls();
 
-  const onFullscreenChange = () => (fullscreen = !!document.fullscreenElement);
+  const onFullscreenChange = () => (fullscreen = document.fullscreenElement === root);
   const onDocMove = (e: MouseEvent) => {
     if (dragging) seekTo(e.clientX);
   };
@@ -172,12 +185,12 @@ onMount(() => {
   // that owns the same video.
   const onSeekMedia = (event: Event) => {
     const detail = (event as CustomEvent<{ postId?: string; attachmentKey?: string; timeMs?: number }>).detail;
-    if (!detail || typeof detail.timeMs !== 'number' || !positionKey) return;
+    if (!detail || !Number.isFinite(detail.timeMs) || !positionKey) return;
     if (!detail.postId || !positionKey.startsWith(`${detail.postId}:`)) return;
     if (detail.attachmentKey && positionKey !== `${detail.postId}:${detail.attachmentKey}`) return;
     videoEl.currentTime = Math.max(0, detail.timeMs / 1000);
     currentTime = videoEl.currentTime;
-    onCueTime(currentTime);
+    onCueTime(currentTime, cueRate());
     void videoEl.play().catch(() => {});
   };
 
@@ -189,6 +202,7 @@ onMount(() => {
   videoEl.addEventListener('enterpictureinpicture', onEnterPip);
   videoEl.addEventListener('leavepictureinpicture', onLeavePip);
 
+  mounted = true;
   return () => {
     if (hideTimer) clearTimeout(hideTimer);
     if (previewTimer) clearTimeout(previewTimer);
@@ -207,11 +221,24 @@ onMount(() => {
       previewVideo.removeAttribute('src');
       previewVideo.load();
     }
+    mounted = false;
     const ctx = audioCtx;
     audioCtx = null;
     gainNode = null;
     if (ctx) void ctx.close().catch(() => {});
   };
+});
+
+// The carousel reuses slide components when a post is edited; follow a new
+// video URL instead of keeping the old stream.
+let mounted = false;
+let activeSrc = '';
+$effect(() => {
+  const next = videoUrl;
+  if (!mounted || next === activeSrc) return;
+  activeSrc = next;
+  videoEl.src = next;
+  videoEl.load();
 });
 
 function resetHideTimer(): void {
@@ -228,6 +255,7 @@ function showControls(): void {
 }
 
 function hideControls(): void {
+  if (speedMenuOpen) return;
   if (!videoEl.paused && !dragging) controlsHidden = true;
 }
 
@@ -236,24 +264,30 @@ function maybeHideControls(): void {
 }
 
 function togglePlay(): void {
-  if (videoEl.paused || videoEl.ended) void videoEl.play().catch(() => {});
-  else videoEl.pause();
+  if (videoEl.paused || videoEl.ended) {
+    // A restored >100% preference can only be realized from a gesture.
+    if (canBoost && volume > 1 && !audioCtx) ensureAudioGraph();
+    applyVolume();
+    void videoEl.play().catch(() => {});
+  } else {
+    videoEl.pause();
+  }
 }
 
 function seekTo(clientX: number): void {
-  if (!videoEl.duration) return;
+  if (!Number.isFinite(videoEl.duration) || videoEl.duration <= 0) return;
   const rect = seekbarTrack.getBoundingClientRect();
   const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   videoEl.currentTime = ratio * videoEl.duration;
   currentTime = videoEl.currentTime;
-  onCueTime(currentTime);
+  onCueTime(currentTime, cueRate());
 }
 
 function seekBy(delta: number): void {
   if (!Number.isFinite(videoEl.duration)) return;
   videoEl.currentTime = Math.max(0, Math.min(videoEl.duration, videoEl.currentTime + delta));
   currentTime = videoEl.currentTime;
-  onCueTime(currentTime);
+  onCueTime(currentTime, cueRate());
   seekFlash = { side: delta < 0 ? 'left' : 'right', delta };
   if (flashTimer) clearTimeout(flashTimer);
   flashTimer = setTimeout(() => (seekFlash = null), 650);
@@ -262,31 +296,45 @@ function seekBy(delta: number): void {
 
 function applyVolume(): void {
   if (!videoEl) return;
-  videoEl.muted = muted;
-  videoEl.volume = Math.min(1, volume);
-  if (gainNode) gainNode.gain.value = Math.max(1, volume);
+  if (gainNode) {
+    // Once the element feeds the Web Audio graph, engines ignore (or barely
+    // honor) element volume/mute: drive everything through the gain node.
+    videoEl.volume = 1;
+    videoEl.muted = false;
+    gainNode.gain.value = muted ? 0 : volume;
+  } else {
+    videoEl.muted = muted;
+    videoEl.volume = Math.min(1, volume);
+  }
 }
 
 function ensureAudioGraph(): void {
   if (!canBoost || audioCtx || !videoEl) return;
+  const Ctor =
+    window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return;
+  const ctx = new Ctor();
+  const gain = ctx.createGain();
+  gain.gain.value = Math.max(1, volume);
+  gain.connect(ctx.destination);
+  let source: MediaElementAudioSourceNode;
   try {
-    const Ctor =
-      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return;
-    audioCtx = new Ctor();
-    const source = audioCtx.createMediaElementSource(videoEl);
-    gainNode = audioCtx.createGain();
-    gainNode.gain.value = Math.max(1, volume);
-    source.connect(gainNode);
-    gainNode.connect(audioCtx.destination);
-    if (audioCtx.state === 'suspended') void audioCtx.resume().catch(() => {});
+    source = ctx.createMediaElementSource(videoEl);
   } catch {
-    audioCtx = null;
-    gainNode = null;
+    // The element was already claimed by another graph: discard this context
+    // and fall back to element volume.
+    void ctx.close().catch(() => {});
     canBoost = false;
     volume = Math.min(1, volume);
     applyVolume();
+    return;
   }
+  source.connect(gain);
+  audioCtx = ctx;
+  gainNode = gain;
+  // A rejected resume (strict gesture rules) is retried on the next play;
+  // the graph stays connected so audio returns as soon as it succeeds.
+  if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
 }
 
 function setVolume(next: number, persist = true): void {
@@ -295,12 +343,13 @@ function setVolume(next: number, persist = true): void {
   if (volume > 1) ensureAudioGraph();
   applyVolume();
   // Swipe gestures update on every move; they persist once on release.
-  if (persist) setVideoPlayerPrefs({ volume, muted });
+  // Cross-origin media cannot express >100%, so keep the saved boost intact.
+  if (persist) setVideoPlayerPrefs(canBoost ? { volume, muted } : { muted });
 }
 
 function toggleMute(): void {
   muted = !muted;
-  if (videoEl) videoEl.muted = muted;
+  applyVolume();
   setVideoPlayerPrefs({ muted });
 }
 
@@ -312,7 +361,12 @@ function showVolumeFlash(): void {
 
 function setSpeed(next: number): void {
   speed = next;
-  if (videoEl) videoEl.playbackRate = next;
+  if (videoEl) {
+    videoEl.defaultPlaybackRate = next;
+    videoEl.playbackRate = next;
+    // Retime in-flight comments immediately instead of on the next tick.
+    onCueTime(currentTime, cueRate());
+  }
   setVideoPlayerPrefs({ speed: next });
   speedMenuOpen = false;
 }
@@ -325,20 +379,29 @@ function toggleLoop(): void {
 
 async function togglePip(): Promise<void> {
   try {
+    // PiP is document-global: only exit when THIS video owns the window, and
+    // close another video's window before requesting ours.
+    if (document.pictureInPictureElement === videoEl) {
+      await document.exitPictureInPicture();
+      return;
+    }
     if (document.pictureInPictureElement) await document.exitPictureInPicture();
-    else if (pipSupported) await videoEl.requestPictureInPicture();
+    if (pipSupported) await videoEl.requestPictureInPicture();
   } catch {}
 }
 
 function toggleFullscreen(): void {
-  if (!document.fullscreenElement) void root.requestFullscreen().catch(() => {});
-  else void document.exitFullscreen().catch(() => {});
+  if (document.fullscreenElement === root) void document.exitFullscreen().catch(() => {});
+  else void root.requestFullscreen().catch(() => {});
 }
 
 function retry(): void {
   failed = false;
   loading = true;
-  videoEl.src = `${videoUrl}${videoUrl.includes('?') ? '&' : '?'}_=${Date.now()}`;
+  // blob:/data: URLs break when a query string is appended.
+  videoEl.src = /^https?:/i.test(videoUrl)
+    ? `${videoUrl}${videoUrl.includes('?') ? '&' : '?'}_=${Date.now()}`
+    : videoUrl;
   videoEl.load();
 }
 
@@ -349,21 +412,32 @@ function savePosition(force = false): void {
   if (!force && now - lastSavedAt < 2000) return;
   lastSavedAt = now;
   const time = videoEl.currentTime;
-  if (!Number.isFinite(time) || time < RESUME_MIN_SECONDS) return;
+  // A forced save (pause/leave) also clears a stale position when the viewer
+  // rewound to the beginning or stopped near the end.
+  if (!Number.isFinite(time) || time < RESUME_MIN_SECONDS || time >= videoEl.duration - RESUME_END_MARGIN_SECONDS) {
+    if (force) clearVideoResumePosition(positionKey);
+    return;
+  }
   setVideoResumePosition(positionKey, time);
 }
 
 function restorePosition(): void {
   if (!positionKey || !videoEl) return;
   const saved = getVideoResumePosition(positionKey);
-  if (!(saved > RESUME_MIN_SECONDS)) return;
+  if (!(saved >= RESUME_MIN_SECONDS)) return;
   if (!Number.isFinite(videoEl.duration) || saved >= videoEl.duration - RESUME_END_MARGIN_SECONDS) return;
   // Establish the cue clock at 0 first: the overlay treats a >1s jump as a
   // seek, so it resets instead of firing every cue between 0 and `saved`.
-  onCueTime(0);
+  onCueTime(0, cueRate());
   videoEl.currentTime = saved;
   currentTime = saved;
-  onCueTime(saved);
+  onCueTime(saved, cueRate());
+}
+
+/** Playback rate as the cue layer sees it: 0 while paused. */
+function cueRate(): number {
+  if (!videoEl) return 1;
+  return videoEl.paused ? 0 : videoEl.playbackRate;
 }
 
 function onSeekHover(e: PointerEvent): void {
@@ -373,11 +447,18 @@ function onSeekHover(e: PointerEvent): void {
   hoverPct = ratio * 100;
   hoverTime = ratio * duration;
   if (!previewEnabled || !previewVideo) return;
+  // Load the second decoder only once the seek bar is actually hovered.
+  if (!previewVideo.getAttribute('src')) previewVideo.src = videoUrl;
   if (previewTimer) clearTimeout(previewTimer);
   const target = hoverTime;
   previewTimer = setTimeout(() => {
     previewTimer = null;
     if (!previewVideo || !Number.isFinite(target)) return;
+    if (Math.abs(previewVideo.currentTime - target) < 0.05) {
+      // Same timestamp: no `seeked` would fire, so redraw the current frame.
+      drawPreview();
+      return;
+    }
     try {
       previewVideo.currentTime = target;
     } catch {}
@@ -406,9 +487,10 @@ function drawPreview(): void {
 }
 
 function handlePointerDown(e: PointerEvent): void {
-  if (e.pointerType !== 'touch' || !root) return;
+  if (e.pointerType !== 'touch' || !root || touchTrack || !e.isPrimary) return;
   const rect = root.getBoundingClientRect();
   touchTrack = {
+    pointerId: e.pointerId,
     x: e.clientX,
     y: e.clientY,
     localX: e.clientX - rect.left,
@@ -418,7 +500,7 @@ function handlePointerDown(e: PointerEvent): void {
 }
 
 function handlePointerMove(e: PointerEvent): void {
-  if (e.pointerType !== 'touch' || !touchTrack || !root) return;
+  if (e.pointerType !== 'touch' || !touchTrack || !root || e.pointerId !== touchTrack.pointerId) return;
   const dx = e.clientX - touchTrack.x;
   const dy = e.clientY - touchTrack.y;
   if (
@@ -437,11 +519,12 @@ function handlePointerMove(e: PointerEvent): void {
 
 function handlePointerUp(e: PointerEvent): void {
   if (e.pointerType === 'touch') {
+    if (touchTrack && e.pointerId !== touchTrack.pointerId) return;
     const track = touchTrack;
     touchTrack = null;
     if (!track) return;
     if (track.mode === 'volume') {
-      setVideoPlayerPrefs({ volume, muted });
+      setVideoPlayerPrefs(canBoost ? { volume, muted } : { muted });
       return;
     }
     const dx = e.clientX - track.x;
@@ -449,7 +532,7 @@ function handlePointerUp(e: PointerEvent): void {
     if (Math.abs(dx) > 10 || Math.abs(dy) > 10) return;
     const now = Date.now();
     const width = root?.clientWidth ?? 0;
-    if (now - lastTap < 300 && Math.abs(track.localX - lastTapX) < 80) {
+    if (now - lastTap < DOUBLE_TAP_MS && Math.abs(track.localX - lastTapX) < 80) {
       if (tapTimer) {
         clearTimeout(tapTimer);
         tapTimer = null;
@@ -467,7 +550,7 @@ function handlePointerUp(e: PointerEvent): void {
       lastTap = 0;
       if (controlsHidden) showControls();
       else hideControls();
-    }, 280);
+    }, DOUBLE_TAP_MS);
     return;
   }
   if (e.pointerType === 'mouse' && e.button === 0) {
@@ -478,6 +561,7 @@ function handlePointerUp(e: PointerEvent): void {
 }
 
 function handlePointerCancel(): void {
+  if (touchTrack?.mode === 'volume') setVideoPlayerPrefs(canBoost ? { volume, muted } : { muted });
   touchTrack = null;
 }
 
@@ -489,6 +573,9 @@ function handleWindowPointerDown(e: PointerEvent): void {
 }
 
 function onKeydown(e: KeyboardEvent): void {
+  // Shortcuts belong to the player chrome only: a bubbling keydown from the
+  // comment composer or a focused control must keep its native meaning.
+  if (e.defaultPrevented || e.target !== root) return;
   switch (e.key) {
     case ' ':
     case 'k':
@@ -497,13 +584,17 @@ function onKeydown(e: KeyboardEvent): void {
       break;
     case 'ArrowLeft':
       e.preventDefault();
+      if (!Number.isFinite(videoEl.duration)) break;
       videoEl.currentTime = Math.max(0, videoEl.currentTime - 5);
       currentTime = videoEl.currentTime;
+      onCueTime(currentTime, cueRate());
       break;
     case 'ArrowRight':
       e.preventDefault();
-      videoEl.currentTime = Math.min(videoEl.duration || 0, videoEl.currentTime + 5);
+      if (!Number.isFinite(videoEl.duration)) break;
+      videoEl.currentTime = Math.min(videoEl.duration, videoEl.currentTime + 5);
       currentTime = videoEl.currentTime;
+      onCueTime(currentTime, cueRate());
       break;
     case 'ArrowUp':
       e.preventDefault();
@@ -548,7 +639,7 @@ function onKeydown(e: KeyboardEvent): void {
   onmouseenter={showControls}
   onmouseleave={maybeHideControls}
   onfocus={showControls}
-  onblur={maybeHideControls}
+  onblur={(e) => { if (!root.contains(e.relatedTarget as Node | null)) maybeHideControls(); }}
   onkeydown={onKeydown}
 >
   <video
@@ -566,9 +657,16 @@ function onKeydown(e: KeyboardEvent): void {
       playing = true;
       ended = false;
       if (audioCtx?.state === 'suspended') void audioCtx.resume().catch(() => {});
+      onCueTime(videoEl.currentTime, videoEl.playbackRate);
     }}
-    onplay={() => { playing = true; ended = false; }}
-    onpause={() => { playing = false; showControls(); savePosition(true); }}
+    onplay={() => { playing = true; ended = false; resetHideTimer(); }}
+    onpause={() => {
+      playing = false;
+      showControls();
+      savePosition(true);
+      // rate 0 freezes in-flight comments with the picture.
+      onCueTime(videoEl.currentTime, 0);
+    }}
     onended={() => {
       ended = true;
       playing = false;
@@ -578,7 +676,7 @@ function onKeydown(e: KeyboardEvent): void {
     ontimeupdate={() => {
       currentTime = videoEl.currentTime;
       if (videoEl.buffered.length > 0) bufferedEnd = videoEl.buffered.end(videoEl.buffered.length - 1);
-      onCueTime(currentTime);
+      onCueTime(currentTime, videoEl.playbackRate);
       savePosition();
     }}
     onprogress={() => {
@@ -587,10 +685,13 @@ function onKeydown(e: KeyboardEvent): void {
     onloadedmetadata={() => {
       duration = videoEl.duration;
       loaded = true;
+      // load() resets playbackRate; defaultPlaybackRate usually wins, but
+      // reapply explicitly so a retry keeps the chosen speed.
+      videoEl.playbackRate = speed;
       restorePosition();
     }}
     onerror={() => { failed = true; loading = false; }}
-    onvolumechange={() => { muted = videoEl.muted; }}
+    onvolumechange={() => { if (!gainNode) muted = videoEl.muted; }}
   ></video>
 
   <!-- Hidden second decoder for seek-bar frame previews; src is only set
@@ -662,10 +763,11 @@ function onKeydown(e: KeyboardEvent): void {
         bind:this={seekbarTrack}
         onpointermove={onSeekHover}
         onpointerleave={clearHover}
-        onmousedown={(e) => { e.preventDefault(); dragging = true; seekTo(e.clientX); }}
+        onmousedown={(e) => { if (e.button !== 0) return; e.preventDefault(); dragging = true; seekTo(e.clientX); }}
         ontouchstart={(e) => { e.preventDefault(); dragging = true; seekTo(e.touches[0].clientX); }}
         ontouchmove={(e) => { if (dragging) { e.preventDefault(); seekTo(e.touches[0].clientX); } }}
         ontouchend={() => { dragging = false; resetHideTimer(); }}
+        ontouchcancel={() => { dragging = false; resetHideTimer(); }}
       >
         <div class="video-player-seekbar-track">
           <div class="video-player-seekbar-buffered" style:width={`${bufferedPct}%`}></div>
@@ -673,7 +775,7 @@ function onKeydown(e: KeyboardEvent): void {
           <div class="video-player-seekbar-thumb" style:left={`${progressPct}%`}></div>
         </div>
         {#if hoverTime !== null}
-          <div class="video-player-seek-hover" style:left={`${hoverPct}%`}>
+          <div class="video-player-seek-hover" style:left={`clamp(80px, ${hoverPct}%, calc(100% - 80px))`}>
             {#if previewEnabled}
               <canvas bind:this={previewCanvas} class="video-player-seek-preview" width="160" height="90"></canvas>
             {/if}

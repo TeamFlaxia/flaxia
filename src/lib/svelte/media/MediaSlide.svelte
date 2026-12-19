@@ -90,9 +90,9 @@ function openOverlay(): void {
   openImageLightbox(mediaUrl, postId, gallery, galleryIndex ?? 0);
 }
 
-function onCueTime(time: number): void {
-  cueOverlay?.update(time);
-  videoComments?.update(time);
+function onCueTime(time: number, rate = 1): void {
+  cueOverlay?.update(time, rate);
+  videoComments?.update(time, rate);
 }
 </script>
 
