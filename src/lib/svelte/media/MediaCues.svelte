@@ -1,7 +1,7 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 // biome-ignore-all lint/correctness/noUnusedImports: Svelte markup reads these
-import { onDestroy } from 'svelte';
+import { onDestroy, untrack } from 'svelte';
 import type { MediaCue } from '../../../../shared/post-cues.ts';
 import { renderCueInlineHtml, renderMathElements } from '../../../components/PostText.js';
 
@@ -73,18 +73,24 @@ function cueKey(cue: MediaCue, index: number): string {
  * delivers new viewer comments; in-flight cues are left alone.
  */
 export function setCues(next: MediaCue[] | null | undefined): void {
-  const previous = new Set(srcCues.map((cue, index) => cueKey(cue, index)));
-  srcCues = next ?? [];
-  const now = prevMs;
-  if (now === null) return;
-  for (let i = 0; i < srcCues.length; i++) {
-    const key = cueKey(srcCues[i], i);
-    if (previous.has(key)) continue;
-    const at = srcCues[i].timeMs;
-    // A comment posted at the current position can be fetched after the
-    // playhead passed it; show it instead of dropping it forever.
-    if (at <= now && now - at <= LATE_CUE_GRACE_MS) spawn(srcCues[i], i);
-  }
+  // Callers drive this from effects (the video comment overlay rebuilds its
+  // list reactively). Reading srcCues/active here would make the caller's
+  // effect depend on the state this method writes, so it would invalidate
+  // itself forever. An imperative entry point must not leak dependencies.
+  untrack(() => {
+    const previous = new Set(srcCues.map((cue, index) => cueKey(cue, index)));
+    srcCues = next ?? [];
+    const now = prevMs;
+    if (now === null) return;
+    for (let i = 0; i < srcCues.length; i++) {
+      const key = cueKey(srcCues[i], i);
+      if (previous.has(key)) continue;
+      const at = srcCues[i].timeMs;
+      // A comment posted at the current position can be fetched after the
+      // playhead passed it; show it instead of dropping it forever.
+      if (at <= now && now - at <= LATE_CUE_GRACE_MS) spawn(srcCues[i], i);
+    }
+  });
 }
 
 function setTimer(id: number, timer: ReturnType<typeof setTimeout>): void {
