@@ -398,6 +398,11 @@ async function openApp(browser, url, stubs, viewport = { width: 1400, height: 10
   const page = await browser.newPage({ viewport });
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
+  if (options.collectConsoleErrors) {
+    page.on('console', (message) => {
+      if (message.type() === 'error') pageErrors.push(message.text());
+    });
+  }
 
   if (options.measurePerformance) {
     await page.addInitScript(PERFORMANCE_INIT_SCRIPT);
@@ -1234,6 +1239,49 @@ test('the right panel renders trending, games and routes every click', {
     await page.waitForURL('**/arcade/g1', { timeout: 10_000 });
 
     assert.deepEqual(pageErrors, []);
+    await page.close();
+  });
+});
+
+// A video result used to trap the search page in an effect loop:
+// VideoComments rebuilt the cue list from an effect, and MediaCues.setCues
+// both read and wrote its own $state inside that effect's tracking context.
+const VIDEO_SEARCH_POST = {
+  ...TIMELINE_POST,
+  id: 'pv',
+  text: 'Video search hit.',
+  hashtags: '',
+  mentions: '',
+  gif_key: 'video/pv.mp4',
+  quoted_post_id: undefined,
+  quoted_post: undefined,
+  reactions: [],
+};
+
+test('a search result with video media settles without an effect loop', { timeout: 90_000 }, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const stubs = {
+      ...GUEST_STUBS,
+      '/api/search/v2': { body: { posts: [VIDEO_SEARCH_POST], users: [], games: [], web: [] } },
+      '/api/posts/pv/media-comments': { body: { comments: [], cursor: null } },
+    };
+    const { page, pageErrors } = await openApp(
+      browser,
+      `${origin}/search?q=salmonrocket&type=posts`,
+      stubs,
+      undefined,
+      {
+        collectConsoleErrors: true,
+      },
+    );
+    await page.waitForSelector('.post-card', { timeout: 30_000 });
+    // The overlay is what rebuilds the cue list; it must survive its own effect.
+    await page.waitForSelector('.post-card .video-comments', { state: 'attached', timeout: 10_000 });
+
+    assert.equal(await page.locator('.post-card').count(), 1);
+    assert.equal(await page.locator('.page-empty').count(), 0);
+    const loopErrors = pageErrors.filter((error) => error.includes('effect_update_depth_exceeded'));
+    assert.deepEqual(loopErrors, []);
     await page.close();
   });
 });
