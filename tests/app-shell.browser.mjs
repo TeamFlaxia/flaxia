@@ -1653,6 +1653,26 @@ test('a signed-in reply composer mounts, counts characters and suggests mentions
     });
     await page.waitForSelector('.mention-dropdown .mention-item', { state: 'attached', timeout: 10_000 });
 
+    const geometry = await page.evaluate(() => {
+      const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
+      const textarea = rect('.reply-composer-textarea');
+      const dropdown = rect('.mention-dropdown');
+      return {
+        textareaBottom: textarea?.bottom ?? 0,
+        textareaLeft: textarea?.left ?? 0,
+        dropdownTop: dropdown?.top ?? 0,
+        dropdownLeft: dropdown?.left ?? 0,
+      };
+    });
+    assert.ok(
+      geometry.dropdownTop >= geometry.textareaBottom,
+      `mention list must open below the textarea, not over it (${JSON.stringify(geometry)})`,
+    );
+    assert.ok(
+      geometry.dropdownLeft >= geometry.textareaLeft - 1,
+      `mention list must align with the textarea, not the avatar (${JSON.stringify(geometry)})`,
+    );
+
     const suggestions = await page.evaluate(() => ({
       items: [...document.querySelectorAll('.mention-dropdown .mention-item')].map((item) => ({
         value: item.getAttribute('data-value'),
@@ -1672,6 +1692,53 @@ test('a signed-in reply composer mounts, counts characters and suggests mentions
     assert.equal(draft, 'Hi @quoted ');
 
     assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join(' | ')}`);
+  });
+});
+
+test('the post composer mention list anchors below the textarea', { timeout: 90_000 }, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const { page, pageErrors } = await openApp(browser, `${origin}/`, SIGNED_IN_STUBS, { width: 390, height: 844 });
+    await page.waitForSelector('.timeline-fab', { timeout: 30_000 });
+    // The FAB is hidden while the lead composer is in view; reveal it.
+    await page.evaluate(() => document.querySelector('.timeline-fab')?.classList.add('visible'));
+    await page.click('.timeline-fab');
+    await page.waitForSelector('.post-modal-dialog .composer-textarea', { timeout: 10_000 });
+
+    // GUEST_STUBS answers /api/search with a user result.
+    await page.evaluate(() => {
+      const textarea = document.querySelector('.post-modal-dialog .composer-textarea');
+      if (!(textarea instanceof HTMLTextAreaElement)) return;
+      textarea.focus();
+      textarea.value = 'Hi @qu';
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.waitForSelector('.composer-header .mention-dropdown .mention-item', {
+      state: 'attached',
+      timeout: 10_000,
+    });
+
+    const geometry = await page.evaluate(() => {
+      const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
+      const textarea = rect('.post-modal-dialog .composer-textarea');
+      const dropdown = rect('.composer-header .mention-dropdown');
+      return {
+        textareaBottom: textarea?.bottom ?? 0,
+        textareaLeft: textarea?.left ?? 0,
+        dropdownTop: dropdown?.top ?? 0,
+        dropdownLeft: dropdown?.left ?? 0,
+      };
+    });
+    assert.ok(
+      geometry.dropdownTop >= geometry.textareaBottom,
+      `mention list must open below the textarea, not over it (${JSON.stringify(geometry)})`,
+    );
+    assert.ok(
+      geometry.dropdownLeft >= geometry.textareaLeft - 1,
+      `mention list must align with the textarea, not the avatar (${JSON.stringify(geometry)})`,
+    );
+    assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join(' | ')}`);
+    await page.close();
   });
 });
 
