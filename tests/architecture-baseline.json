@@ -36,6 +36,7 @@
   "functions/api/routes/posts/recommendations.ts": ["D1Database", "c.env"],
   "functions/api/routes/posts/replies.ts": ["D1PreparedStatement", "c.env"],
   "functions/api/routes/posts/search.ts": ["D1Database", "c.env"],
+  "functions/api/routes/posts/thread.ts": ["c.env"],
   "functions/api/routes/push.ts": ["c.env"],
   "functions/api/routes/recommendations.ts": ["c.env"],
   "functions/api/routes/recommender.ts": ["KVNamespace"],

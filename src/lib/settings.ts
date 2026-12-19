@@ -105,6 +105,73 @@ export function isDataSaverEnabled(): boolean {
   return getDataSaverMode() || isBrowserSaveDataEnabled();
 }
 
+/** Playback preferences shared by every VideoPlayer instance. */
+export interface VideoPlayerPrefs {
+  loop: boolean;
+  speed: number;
+  /** 0–2; values above 1 need the Web Audio boost path. */
+  volume: number;
+  muted: boolean;
+}
+
+export const VIDEO_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
+const VIDEO_PREFS_KEY = 'flaxia_video_prefs';
+const VIDEO_RESUME_PREFIX = 'flaxia_video_pos:';
+
+export function getVideoPlayerPrefs(): VideoPlayerPrefs {
+  const defaults: VideoPlayerPrefs = { loop: false, speed: 1, volume: 1, muted: false };
+  try {
+    const raw = localStorage.getItem(VIDEO_PREFS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<VideoPlayerPrefs>;
+    const speed =
+      typeof parsed.speed === 'number' && (VIDEO_SPEEDS as readonly number[]).includes(parsed.speed) ? parsed.speed : 1;
+    const volume =
+      typeof parsed.volume === 'number' && Number.isFinite(parsed.volume) ? Math.max(0, Math.min(2, parsed.volume)) : 1;
+    return {
+      loop: parsed.loop === true,
+      speed,
+      volume,
+      muted: parsed.muted === true,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function setVideoPlayerPrefs(patch: Partial<VideoPlayerPrefs>): void {
+  try {
+    const next = { ...getVideoPlayerPrefs(), ...patch };
+    localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+/** Last playback position in seconds for a post attachment. */
+export function getVideoResumePosition(key: string): number {
+  if (!key) return 0;
+  try {
+    const value = Number(localStorage.getItem(VIDEO_RESUME_PREFIX + key));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setVideoResumePosition(key: string, seconds: number): void {
+  if (!key || !Number.isFinite(seconds)) return;
+  try {
+    localStorage.setItem(VIDEO_RESUME_PREFIX + key, String(Math.floor(seconds)));
+  } catch {}
+}
+
+export function clearVideoResumePosition(key: string): void {
+  if (!key) return;
+  try {
+    localStorage.removeItem(VIDEO_RESUME_PREFIX + key);
+  } catch {}
+}
+
 export const TIMELINE_PAGE_SIZE_NORMAL = 20;
 export const TIMELINE_PAGE_SIZE_DATA_SAVER = 10;
 export const FOR_YOU_BATCH_SIZE_NORMAL = 100;

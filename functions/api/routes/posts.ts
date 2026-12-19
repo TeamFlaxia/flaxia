@@ -9,6 +9,7 @@ import { manage } from './posts/manage.ts';
 import { recommendations } from './posts/recommendations.ts';
 import { replies } from './posts/replies.ts';
 import { search } from './posts/search.ts';
+import { thread } from './posts/thread.ts';
 
 const posts = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -18,6 +19,7 @@ posts.route('/', discovery);
 posts.route('/', composer);
 posts.route('/', engagement);
 posts.route('/', replies);
+posts.route('/', thread);
 posts.route('/', search);
 posts.route('/', manage);
 posts.route('/', counter);

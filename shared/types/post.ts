@@ -1,3 +1,4 @@
+import type { MediaAnchor } from '../media-anchors.ts';
 import type { MediaCue } from '../post-cues.ts';
 
 export type ReportCategory =
@@ -96,6 +97,8 @@ export interface Post {
   impressions: number;
   parent_id?: string;
   root_id?: string;
+  /** Present when this reply is a timed video comment. */
+  media_anchor?: MediaAnchor | null;
   depth: number;
   status: string;
   hidden: number;

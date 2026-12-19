@@ -27,6 +27,13 @@ export interface MediaCue {
   /** Raw cue body (may contain inline Markdown and `$math$`). */
   text: string;
   kind: MediaCueKind;
+  /**
+   * Stable identity for viewer comments merged into a live list. Body cues
+   * parsed from `posts.text` leave it unset.
+   */
+  id?: string;
+  /** Optional display color, from MEDIA_ANCHOR_COLORS (viewer comments only). */
+  color?: string | null;
 }
 
 export interface MediaCueParseResult {

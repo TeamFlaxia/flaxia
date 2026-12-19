@@ -1,4 +1,5 @@
 // Reply submission pipeline extracted from the legacy DOM controller.
+import type { MediaAnchor } from '../../../shared/media-anchors.ts';
 import type { Post } from '../../../shared/types/post.ts';
 import { t } from '../i18n.ts';
 import { uploadFileBody } from '../upload.ts';
@@ -41,6 +42,7 @@ async function commitReply(
   replyId: string | undefined,
   gifKey: string | undefined,
   text: string,
+  media?: MediaAnchor,
 ): Promise<Post> {
   const response = await fetch(`/api/posts/${postId}/replies/commit`, {
     method: 'POST',
@@ -51,6 +53,7 @@ async function commitReply(
       gifKey,
       text,
       hashtags: extractHashtags(text),
+      media,
     }),
   });
   if (response.status === 401) throw new AuthRequiredError();
@@ -87,7 +90,7 @@ export async function submitFederatedReply(
   return ((await response.json()) as { post: Post }).post;
 }
 
-export async function submitReply(postId: string, file: File | null, text: string): Promise<Post> {
+export async function submitReply(postId: string, file: File | null, text: string, media?: MediaAnchor): Promise<Post> {
   let replyId: string | undefined;
   let gifKey: string | undefined;
   if (file) {
@@ -96,5 +99,5 @@ export async function submitReply(postId: string, file: File | null, text: strin
     gifKey = prepared.gifKey;
     if (!(await uploadFile(file, prepared.gifUploadUrl))) throw new Error('Failed to upload file');
   }
-  return commitReply(postId, replyId, gifKey, text);
+  return commitReply(postId, replyId, gifKey, text, media);
 }

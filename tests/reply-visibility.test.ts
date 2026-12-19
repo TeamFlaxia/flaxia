@@ -49,6 +49,7 @@ export async function resolve(specifier, context, nextResolve) {
 );
 
 const { replies } = await import('../functions/api/routes/posts/replies.ts');
+const { thread } = await import('../functions/api/routes/posts/thread.ts');
 const { visibilityFilter } = await import('../functions/api/routes/posts/helpers.ts');
 
 type AppEnv = { Bindings: Bindings; Variables: Variables };
@@ -132,6 +133,8 @@ function appFor(route: Hono<AppEnv>, viewer: User | null): Hono<AppEnv> {
     await next();
   });
   app.route('/', route);
+  // GET /replies and /thread (plus media-comments) live in thread.ts.
+  if (route === replies) app.route('/', thread);
   return app;
 }
 
