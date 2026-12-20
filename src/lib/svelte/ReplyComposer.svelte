@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount } from 'svelte';
+import { onDestroy, onMount, tick } from 'svelte';
 import { GAME_FILE_EXTENSIONS } from '../../../shared/file-extensions.ts';
 import { formatMediaTime, type MediaAnchor } from '../../../shared/media-anchors.ts';
 import type { Post } from '../../../shared/types/post.ts';
@@ -210,7 +210,12 @@ function handleMentionInput(): void {
       }
       activeSuggestion = 0;
       mentionOpen = suggestions.length > 0;
-      positionDropdown();
+      if (mentionOpen) {
+        // The {#if} creates the list in the next DOM update; measuring now
+        // would find no element and leave it overlapping the textarea.
+        await tick();
+        if (mentionOpen) positionDropdown();
+      }
     } catch {
       hideDropdown();
     }
@@ -219,12 +224,12 @@ function handleMentionInput(): void {
 
 function positionDropdown(): void {
   if (!textarea || !mentionDropdown || !root) return;
-  const header = textarea.parentElement;
-  if (!header) return;
+  const origin = mentionDropdown.offsetParent;
+  if (!(origin instanceof HTMLElement)) return;
   const taRect = textarea.getBoundingClientRect();
-  const headerRect = header.getBoundingClientRect();
-  mentionDropdown.style.left = `${taRect.left - headerRect.left + 8}px`;
-  mentionDropdown.style.top = `${taRect.bottom - headerRect.top + 4}px`;
+  const originRect = origin.getBoundingClientRect();
+  mentionDropdown.style.left = `${taRect.left - originRect.left}px`;
+  mentionDropdown.style.top = `${taRect.bottom - originRect.top + 4}px`;
 }
 
 function hideDropdown(): void {

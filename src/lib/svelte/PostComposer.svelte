@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount } from 'svelte';
+import { onDestroy, onMount, tick } from 'svelte';
 import { canUsePostColors, maxMediaAttachmentsForUser } from '../../../shared/entitlements.ts';
 import { stripPostColors } from '../../../shared/post-colors.ts';
 import type { Post, PostVisibility, QuotedPost } from '../../../shared/types/post.ts';
@@ -85,6 +85,7 @@ let draftsOpen = $state(false);
 let attachMenuOpen = $state(false);
 let visibilityMenuOpen = $state(false);
 let mentionOpen = $state(false);
+let mentionDropdown: HTMLDivElement;
 let mentionItems = $state<Array<{ label: string; sub?: string; remote?: boolean }>>([]);
 let mentionIndex = $state(0);
 let mentionToken = 0;
@@ -558,6 +559,12 @@ function handleMentionInput(): void {
         }
         mentionIndex = 0;
         mentionOpen = mentionItems.length > 0;
+        if (mentionOpen) {
+          // The {#if} creates the list in the next DOM update; measuring now
+          // would find no element and leave it overlapping the textarea.
+          await tick();
+          if (mentionOpen) positionMentionDropdown();
+        }
       } catch {
         mentionOpen = false;
       }
@@ -576,6 +583,10 @@ function handleMentionInput(): void {
         mentionItems = tags.map((item) => ({ label: item.tag, sub: String(item.count) }));
         mentionIndex = 0;
         mentionOpen = mentionItems.length > 0;
+        if (mentionOpen) {
+          await tick();
+          if (mentionOpen) positionMentionDropdown();
+        }
       } catch {
         mentionOpen = false;
       }
@@ -584,6 +595,16 @@ function handleMentionInput(): void {
     mentionToken++;
     mentionOpen = false;
   }
+}
+
+function positionMentionDropdown(): void {
+  if (!textarea || !mentionDropdown) return;
+  const origin = mentionDropdown.offsetParent;
+  if (!(origin instanceof HTMLElement)) return;
+  const taRect = textarea.getBoundingClientRect();
+  const originRect = origin.getBoundingClientRect();
+  mentionDropdown.style.left = `${taRect.left - originRect.left}px`;
+  mentionDropdown.style.top = `${taRect.bottom - originRect.top + 4}px`;
 }
 
 function selectMention(index: number): void {
@@ -768,7 +789,7 @@ export function deleteAllDraftsPublic(): void {
         onpaste={onPaste}
       ></textarea>
       {#if mentionOpen}
-        <div class="mention-dropdown" style="display:block;">
+        <div bind:this={mentionDropdown} class="mention-dropdown" style="display:block;">
           {#each mentionItems as item, i (item.label)}
             <button type="button" class="mention-item" class:mention-item--active={i === mentionIndex} onclick={() => selectMention(i)}>
               <strong>{item.label}</strong>
