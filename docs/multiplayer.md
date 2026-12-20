@@ -277,20 +277,26 @@ interface PeerDataEvent {
 
 ## WebRTC P2P
 
-2人目のプレイヤーが参加すると自動的に P2P 接続が開始されます。
+プレイヤーが2人以上になると、ルームのロスターをID順のリングに並べ、各プレイヤーは左右の近傍と最大2本の P2P リンクを張ります。全員が同じロスターから同じ結果を計算するので、誰と繋ぐかの調整は不要です。IDが小さい側が offer を出し、大きい側が answer を返すため、同時 offer の衝突（glare）は起きません。
 
 ### シグナリングフロー
 
 ```
-Player A (host)              DO WebSocket              Player B
+Player A (smaller id)        DO WebSocket              Player B (larger id)
    |--- signal(offer) ------>|---- signal(offer) ------>|
    |<-- signal(answer) ------|<---- signal(answer) -----|
    |<== ICE candidates ====> |<=== ICE candidates =====>|
    |                         |                          |
    [P2P DataChannel open]    |    [P2P DataChannel open]
-   sendPeerData() ────────────── P2P ────────────→ onPeerData
-   sendPeerData() ───────────────────────────────→ onPeerData
 ```
+
+各リンクは独立した `RTCPeerConnection` + DataChannel で、ピアごとに管理されます（最大2本）。
+
+### データ経路
+
+`sendPeerData()` は全メンバーに届く DO リレーを基本経路とし、P2P リンクが開いているピアには同じペイロードを DataChannel でも送ります。ペイロードはメッセージID付きの小さなエンベロープに包まれるため、両経路で届いてもゲームには1回だけ渡されます。全メンバーと P2P で繋がっている場合だけ DO リレーを省略します。
+
+リンクが切れた場合は指数バックオフ + ジッターで再接続を試み、その間も DO リレーが配信を継続します。ジッターにより、ノード離脱時に全員が一斉に再ネゴシエーションするのを避けます。
 
 ### フォールバック動作
 
@@ -435,7 +441,8 @@ client.on('onPlayerJoined', () => {
 
 ## 制限事項
 
-- 現在の最大プレイヤー数: **8人**
+- 現在の最大プレイヤー数: **8人**（Flaxia+ 向けに50人規模まで引き上げ予定）
 - P2P は Google STUN のみ (`stun:stun.l.google.com:19302`)、TURN 未サポート
+- P2P リンクは1プレイヤーあたり最大2本（リング近傍）。人数が増えても一定
 - P2P が NAT を超えられない場合は DO リレー (サーバー中継) にフォールバック
 - SDK は IIFE として `/sdk/game.js` から配信される（npm パッケージはない）
