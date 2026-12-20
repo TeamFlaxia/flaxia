@@ -246,6 +246,7 @@ const groups = {
     'nsfw',
     'offline-client',
     'offline-games',
+    'p2p-topology',
     'pdf-viewer',
     'pending-reap',
     'phash',
