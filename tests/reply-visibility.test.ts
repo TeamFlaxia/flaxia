@@ -206,13 +206,15 @@ async function commitReply(
 async function prepareReply(
   viewer: User,
   parentId: string,
+  filename = 'clip.gif',
+  contentType = 'image/gif',
 ): Promise<{ status: number; payload: { replyId?: string; gifKey?: string; error?: string }; raw: string }> {
   const response = await appFor(replies, viewer).request(
     `http://localhost/posts/${parentId}/replies/prepare`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filename: 'clip.gif', contentType: 'image/gif' }),
+      body: JSON.stringify({ filename, contentType }),
     },
     envFor(db),
   );
@@ -309,6 +311,45 @@ describe('reply visibility inheritance', () => {
     assert.equal(row?.text, 'private media reply');
     assert.equal(row?.visibility, 'private');
     assert.equal(await storedVisibilityRootAuthorId(replyId), ALICE.id);
+  });
+
+  it('prepares every non-game attachment kind and rejects game payloads', async () => {
+    await seedParent({ id: 'media-kinds-parent', text: 'media kinds', visibility: 'public' });
+
+    const cases = [
+      { filename: 'clip.mp4', contentType: 'video/mp4', prefix: 'video/' },
+      { filename: 'voice.webm', contentType: 'audio/webm', prefix: 'audio/' },
+      { filename: 'photo.webp', contentType: 'image/webp', prefix: 'gif/' },
+      { filename: 'document.pdf', contentType: 'application/pdf', prefix: 'docs/' },
+    ];
+    for (const item of cases) {
+      const prepared = await prepareReply(ALICE, 'media-kinds-parent', item.filename, item.contentType);
+      assert.equal(prepared.status, 200, `${item.filename}: ${prepared.raw}`);
+      assert.ok(prepared.payload.replyId);
+      assert.ok(
+        prepared.payload.gifKey?.startsWith(`${item.prefix}${prepared.payload.replyId}/1.`),
+        `${item.filename}: unexpected key ${prepared.payload.gifKey}`,
+      );
+    }
+
+    for (const filename of ['game.swf', 'game.zip', 'game.html', 'game.js', 'game.wasm']) {
+      const prepared = await prepareReply(ALICE, 'media-kinds-parent', filename, 'application/octet-stream');
+      assert.equal(prepared.status, 400, `${filename}: ${prepared.raw}`);
+    }
+  });
+
+  it('commits a prepared video reply', async () => {
+    await seedParent({ id: 'video-parent', text: 'video parent', visibility: 'public' });
+    const prepared = await prepareReply(ALICE, 'video-parent', 'clip.mp4', 'video/mp4');
+    assert.equal(prepared.status, 200, prepared.raw);
+    const replyId = prepared.payload.replyId;
+    const gifKey = prepared.payload.gifKey;
+    assert.ok(replyId && gifKey);
+
+    const committed = await commitReply(ALICE, 'video-parent', { replyId, gifKey, text: 'video reply' });
+    assert.equal(committed.status, 200, committed.raw);
+    assert.equal(committed.payload.reply?.id, replyId);
+    assert.equal(committed.payload.reply?.text, 'video reply');
   });
 
   it('hides a private reply from strangers while followers and the author read it', async () => {
