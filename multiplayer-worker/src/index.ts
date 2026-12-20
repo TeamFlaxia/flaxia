@@ -97,7 +97,7 @@ export class MultiplayerRoom {
   private gameId = '';
   private hostId = '';
   private status: RoomStatus = 'lobby';
-  private maxPlayers = 2;
+  private maxPlayers = 8;
   private isPublic = true;
   private createdAt = 0;
   private gameState: unknown = null;

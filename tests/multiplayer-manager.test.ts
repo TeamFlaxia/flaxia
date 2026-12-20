@@ -423,7 +423,10 @@ describe('MultiplayerManager', () => {
       assert.equal(mockWs.sentMessages.length, 1);
       const msg = JSON.parse(mockWs.sentMessages[0]);
       assert.equal(msg.type, 'peer_data');
-      assert.deepStrictEqual(msg.data, { hello: 'world' });
+      // The envelope carries the dedup id; the game payload stays intact.
+      assert.equal(msg.data.v, 1);
+      assert.equal(typeof msg.data.id, 'string');
+      assert.deepStrictEqual(msg.data.data, { hello: 'world' });
     });
 
     it('sends peer_data larger than the old 8 KB relay cap', () => {
@@ -436,7 +439,7 @@ describe('MultiplayerManager', () => {
       assert.equal(mockWs.sentMessages.length, 1);
       const msg = JSON.parse(mockWs.sentMessages[0]);
       assert.equal(msg.type, 'peer_data');
-      assert.deepStrictEqual(msg.data, data);
+      assert.deepStrictEqual(msg.data.data, data);
     });
 
     it('sends a peer_data payload at the documented 65,536 byte ceiling', () => {
@@ -500,6 +503,76 @@ describe('MultiplayerManager', () => {
         data: JSON.stringify({ type: 'signal', userId: 'u2', signal: { type: 'offer', payload: {} } }),
       });
       assert.equal(mockIframe.postedMessages.length, 0);
+    });
+  });
+
+  describe('P2P links', () => {
+    function connectAs(userId: string): void {
+      manager = new MultiplayerManager({
+        gameId: 'game1',
+        roomId: 'room1',
+        userId,
+        wsUrl: '/api/ws/multiplayer',
+        iframe: mockIframe as unknown as HTMLIFrameElement,
+      });
+      manager.connect();
+      mockWs.emit('open');
+      mockWs.sentMessages.length = 0;
+    }
+
+    function roomState(ids: string[]): void {
+      mockWs.emit('message', {
+        data: JSON.stringify({
+          type: 'room_state',
+          room: { roomId: 'room1' },
+          players: ids.map((userId) => ({ userId })),
+        }),
+      });
+    }
+
+    function signals(): Array<{ targetUserId: string; signal: { type: string } }> {
+      return mockWs.sentMessages.map((raw) => JSON.parse(raw)).filter((msg) => msg.type === 'signal');
+    }
+
+    it('offers only to the two ring neighbours', async () => {
+      connectAs('u1');
+      roomState(['u1', 'u2', 'u3', 'u4', 'u5']);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const offers = signals().filter((signal) => signal.signal.type === 'offer');
+      assert.equal(offers.length, 2);
+      assert.deepStrictEqual(offers.map((signal) => signal.targetUserId).sort(), ['u2', 'u5']);
+    });
+
+    it('never offers to a neighbour with a smaller id', async () => {
+      connectAs('u2');
+      roomState(['u1', 'u2', 'u3']);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const offers = signals().filter((signal) => signal.signal.type === 'offer');
+      assert.equal(offers.length, 1);
+      assert.equal(offers[0].targetUserId, 'u3');
+    });
+
+    it('hands a payload relayed twice to the game only once', () => {
+      connectAs('u1');
+      mockWs.emit('message', { data: JSON.stringify({ type: 'player_joined', player: { userId: 'u2' } }) });
+      mockIframe.postedMessages.length = 0;
+      const envelope = { v: 1, id: 'u2:session:1', data: { score: 100 } };
+      for (let i = 0; i < 2; i++) {
+        mockWs.emit('message', { data: JSON.stringify({ type: 'peer_data', userId: 'u2', data: envelope }) });
+      }
+      assert.equal(mockIframe.postedMessages.length, 1);
+      const msg = mockIframe.postedMessages[0].msg as Record<string, unknown>;
+      assert.equal(msg.type, 'MULTIPLAYER_PEER_DATA');
+      assert.deepStrictEqual(msg.data, { score: 100 });
+    });
+
+    it('still relays raw payloads from older peers', () => {
+      connectAs('u1');
+      mockWs.emit('message', { data: JSON.stringify({ type: 'player_joined', player: { userId: 'u2' } }) });
+      mockIframe.postedMessages.length = 0;
+      mockWs.emit('message', { data: JSON.stringify({ type: 'peer_data', userId: 'u2', data: { legacy: true } }) });
+      assert.equal(mockIframe.postedMessages.length, 1);
+      assert.deepStrictEqual((mockIframe.postedMessages[0].msg as Record<string, unknown>).data, { legacy: true });
     });
   });
 });

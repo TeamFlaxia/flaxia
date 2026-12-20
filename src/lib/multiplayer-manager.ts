@@ -11,6 +11,7 @@ type WsMessage =
 import type { ParentMessage } from './bridge.ts';
 import { isParentMessage } from './bridge.ts';
 import { isNativeApp, nativeApiHref } from './native-api.ts';
+import { MAX_PEER_DATA_BYTES, P2POverlay } from './p2p-overlay.ts';
 
 interface MultiplayerConfig {
   gameId: string;
@@ -21,12 +22,7 @@ interface MultiplayerConfig {
   onDisconnect?: () => void;
 }
 
-const STUN_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 const WS_OPEN = 1;
-// Game SDK contract: MULTIPLAYER_SEND_PEER_DATA.data may be up to 65,536
-// JSON bytes (docs/developer/game-api.md). Match-start snapshots with two
-// full rosters are ~12 KB, so a smaller cap silently broke online play.
-const MAX_PEER_DATA_BYTES = 65_536;
 
 export class MultiplayerManager {
   private ws: WebSocket | null = null;
@@ -34,14 +30,22 @@ export class MultiplayerManager {
   private connected = false;
   private connecting = false;
   private connectionGeneration = 0;
-  private pc: RTCPeerConnection | null = null;
-  private dataChannel: RTCDataChannel | null = null;
-  private p2pConnected = false;
+  private readonly p2p: P2POverlay;
   private peerIds: string[] = [];
-  private isHost = false;
 
   constructor(config: MultiplayerConfig) {
     this.config = config;
+    this.p2p = new P2POverlay(config.userId, {
+      sendSignal: (peerId, type, payload) => {
+        this.sendWs({ type: 'signal', targetUserId: peerId, signal: { type, payload } });
+      },
+      deliverPeerData: (data) => {
+        this.sendPeerDataToGame(data);
+      },
+      reportP2PState: (state) => {
+        this.sendP2PStateToGame(state);
+      },
+    });
   }
 
   async connect(): Promise<void> {
@@ -111,7 +115,7 @@ export class MultiplayerManager {
   disconnect(): void {
     this.connectionGeneration++;
     this.connecting = false;
-    this.closeP2P();
+    this.p2p.stop();
     // #121: tell D1 we left. The DO forgets the socket on close, but the
     // participants row would otherwise stay forever (ghost seat that still
     // counts toward capacity). Best-effort + keepalive so navigation-time
@@ -171,24 +175,19 @@ export class MultiplayerManager {
   }
 
   destroy(): void {
-    this.closeP2P();
+    this.p2p.stop();
     this.disconnect();
   }
 
   // ===== WebRTC P2P =====
 
   private sendPeerData(data: unknown): void {
-    let payload: string;
-    try {
-      payload = JSON.stringify(data);
-    } catch {
-      return;
-    }
-    if (payload.length > MAX_PEER_DATA_BYTES) return;
-    if (this.p2pConnected && this.dataChannel?.readyState === 'open') {
-      this.dataChannel.send(payload);
-    } else {
-      this.sendWs({ type: 'peer_data', data });
+    const result = this.p2p.broadcast(data);
+    if (!result) return;
+    // The DO relay is the only path that reaches every member, so it is
+    // skipped only when every other player already got the payload over P2P.
+    if (!result.allCovered || result.delivered < result.open) {
+      this.sendWs({ type: 'peer_data', data: result.envelope });
     }
   }
 
@@ -196,17 +195,15 @@ export class MultiplayerManager {
     const msgType = data.type as string;
 
     if (msgType === 'signal') {
-      this.handleSignal(data as { userId: string; signal: { type: string; payload: unknown } });
+      const signal = data as { userId: string; signal: { type: string; payload: unknown } };
+      void this.p2p.handleSignal(signal.userId, signal.signal);
       return;
     }
 
     if (msgType === 'room_state') {
       const players = data.players as Array<Record<string, unknown>>;
       this.peerIds = players.map((p) => p.userId as string);
-      this.isHost = players.some((p) => p.userId === this.config.userId && p.isHost === true);
-      if (players.length >= 2 && !this.pc) {
-        this.startP2P();
-      }
+      this.p2p.setMembers(this.peerIds);
     }
 
     if (msgType === 'player_joined') {
@@ -214,159 +211,24 @@ export class MultiplayerManager {
       if (!this.peerIds.includes(player.userId as string)) {
         this.peerIds.push(player.userId as string);
       }
-      if (this.peerIds.length >= 2 && !this.pc) {
-        this.startP2P();
-      }
+      this.p2p.setMembers(this.peerIds);
     }
 
     if (msgType === 'player_left') {
       const userId = data.userId as string;
       this.peerIds = this.peerIds.filter((id) => id !== userId);
-      if (this.p2pConnected && this.peerIds.length < 2) {
-        this.closeP2P();
-        this.sendP2PStateToGame('disconnected');
-      }
+      this.p2p.setMembers(this.peerIds);
     }
 
     if (msgType === 'peer_data') {
       // #123: only members' data reaches the game iframe, bounded in size.
       if (typeof data.userId === 'string' && this.peerIds.includes(data.userId)) {
-        this.sendPeerDataToGame(data.data);
+        this.p2p.receive(data.data);
       }
       return;
     }
 
     this.relayToGame(data);
-  }
-
-  private startP2P(): void {
-    if (this.pc) return;
-    this.createPeerConnection();
-    if (this.isHost) {
-      this.createOffer();
-    }
-  }
-
-  private createPeerConnection(): void {
-    if (typeof RTCPeerConnection === 'undefined') return;
-    this.pc = new RTCPeerConnection({ iceServers: STUN_SERVERS });
-
-    this.pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        this.sendSignal('ice-candidate', event.candidate);
-      }
-    };
-
-    this.pc.oniceconnectionstatechange = () => {
-      if (this.pc?.iceConnectionState === 'disconnected' || this.pc?.iceConnectionState === 'failed') {
-        this.onP2PDisconnected();
-      }
-    };
-
-    this.pc.ondatachannel = (event) => {
-      this.setupDataChannel(event.channel);
-    };
-
-    const channel = this.pc.createDataChannel('game');
-    this.setupDataChannel(channel);
-  }
-
-  private setupDataChannel(channel: RTCDataChannel): void {
-    this.dataChannel = channel;
-    this.dataChannel.onopen = () => {
-      this.p2pConnected = true;
-      this.sendP2PStateToGame('connected');
-    };
-    this.dataChannel.onclose = () => {
-      this.onP2PDisconnected();
-    };
-    this.dataChannel.onmessage = (event) => {
-      // #123: bound P2P payloads before they reach the game iframe.
-      if (typeof event.data === 'string' && event.data.length > MAX_PEER_DATA_BYTES) return;
-      try {
-        const parsed = JSON.parse(event.data);
-        this.sendPeerDataToGame(parsed);
-      } catch {
-        // ignore invalid JSON
-      }
-    };
-  }
-
-  private async createOffer(): Promise<void> {
-    if (!this.pc) return;
-    try {
-      const offer = await this.pc.createOffer();
-      await this.pc.setLocalDescription(offer);
-      this.sendSignal('offer', offer);
-    } catch {
-      // ignore
-    }
-  }
-
-  private async handleSignal(data: { userId: string; signal: { type: string; payload: unknown } }): Promise<void> {
-    // #123: only room members may drive negotiation. Joining the room is the
-    // consent; strangers' offers/answers/candidates are never applied, so a
-    // non-member cannot force a P2P session (and the ICE exchange it leaks).
-    if (!data.userId || !this.peerIds.includes(data.userId)) return;
-    if (!this.pc) {
-      this.createPeerConnection();
-    }
-    if (!this.pc) return;
-
-    try {
-      switch (data.signal.type) {
-        case 'offer':
-          await this.pc.setRemoteDescription(
-            new RTCSessionDescription(data.signal.payload as RTCSessionDescriptionInit),
-          );
-          const answer = await this.pc.createAnswer();
-          await this.pc.setLocalDescription(answer);
-          this.sendSignal('answer', answer);
-          break;
-
-        case 'answer':
-          await this.pc.setRemoteDescription(
-            new RTCSessionDescription(data.signal.payload as RTCSessionDescriptionInit),
-          );
-          break;
-
-        case 'ice-candidate':
-          await this.pc.addIceCandidate(new RTCIceCandidate(data.signal.payload as RTCIceCandidateInit));
-          break;
-      }
-    } catch {
-      // ignore invalid signal
-    }
-  }
-
-  private sendSignal(type: string, payload: unknown): void {
-    const peerId = this.peerIds.find((id) => id !== this.config.userId);
-    if (peerId) {
-      this.sendWs({ type: 'signal', targetUserId: peerId, signal: { type, payload } });
-    }
-  }
-
-  private onP2PDisconnected(): void {
-    this.p2pConnected = false;
-    this.dataChannel = null;
-    this.pc = null;
-    this.sendP2PStateToGame('disconnected');
-  }
-
-  private closeP2P(): void {
-    this.p2pConnected = false;
-    try {
-      this.dataChannel?.close();
-    } catch {
-      // ignore
-    }
-    this.dataChannel = null;
-    try {
-      this.pc?.close();
-    } catch {
-      // ignore
-    }
-    this.pc = null;
   }
 
   // ===== Message relaying =====

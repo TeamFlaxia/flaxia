@@ -79,7 +79,7 @@ multiplayer.post('/rooms', requireAuth, async (c) => {
     const roomId = crypto.randomUUID();
     const now = new Date().toISOString();
     // Clamp player count: unbounded maxPlayers breaks capacity checks and DO sizing.
-    const maxPlayers = Math.min(Math.max(Math.floor(Number(body.maxPlayers) || 2), 2), 8);
+    const maxPlayers = Math.min(Math.max(Math.floor(Number(body.maxPlayers) || 8), 2), 8);
     const isPublic = body.isPublic !== false;
 
     await c.env.DB.prepare(`

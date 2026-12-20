@@ -28,8 +28,20 @@ describe('POST /api/multiplayer/rooms', () => {
       body: JSON.stringify({ gameId: 'default-game' }),
     });
     const data = (await res.json()) as Record<string, unknown>;
-    assert.equal(data.maxPlayers, 2);
+    assert.equal(data.maxPlayers, 8);
     assert.equal(data.isPublic, true);
+  });
+
+  it('clamps maxPlayers above the 8-player cap → 8', async () => {
+    const { cookie } = await seedUserAndLogin('mp2b');
+    const res = await fetch(`${BASE_URL}/api/multiplayer/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ gameId: 'clamp-game', maxPlayers: 99 }),
+    });
+    assert.equal(res.status, 201);
+    const data = (await res.json()) as Record<string, unknown>;
+    assert.equal(data.maxPlayers, 8);
   });
 
   it('rejects missing gameId → 400', async () => {
