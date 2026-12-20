@@ -208,7 +208,7 @@ SRP-6a を採用し、パスワードはサーバーに送信されません。
 | POST | `/api/posts/commit` | 下書き確定 |
 | POST | `/api/posts/:id/prepare-media` | 公開投稿への添付追加 |
 | POST | `/api/posts/:id/prepare-attachment` | 添付準備（旧） |
-| POST | `/api/posts/:id/replies/prepare` | 返信の添付準備 |
+| POST | `/api/posts/:id/replies/prepare` | 返信の添付準備（画像・音声・動画・ドキュメント。ゲーム実行ファイルは不可） |
 | POST | `/api/posts/:id/replies/commit` | 返信確定（任意の `media` で動画コメント） |
 
 ### 動画コメント（タイムスタンプ付き返信）

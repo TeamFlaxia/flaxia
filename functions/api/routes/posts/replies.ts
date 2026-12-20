@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid';
 import { isVideoMediaKey, type MediaAnchor, normalizeMediaAnchor } from '../../../../shared/media-anchors.ts';
 import type { PostVisibility } from '../../../../shared/types/post.ts';
 import { extractMentionHandles } from '../../../lib/activitypub/text.ts';
+import { buildAttachmentKey, kindFromUpload, parseAttachmentKey } from '../../../lib/attachments.ts';
 import { screenPostImages } from '../../../lib/crowd';
 import { sendPushToAll } from '../../../lib/notify';
 import type { Db } from '../../../lib/ports/index.ts';
@@ -140,27 +141,15 @@ replies.post('/posts/:id/replies/prepare', requireAuth, async (c) => {
   try {
     const postId = c.req.param('id');
     const { filename, contentType } = await c.req.json();
+    const mediaType = typeof contentType === 'string' ? contentType : '';
 
-    if (!filename || !contentType) {
-      return c.json({ error: 'Missing filename or contentType' }, 400);
+    if (typeof filename !== 'string' || !filename) {
+      return c.json({ error: 'Missing filename' }, 400);
     }
-
-    const allowedTypes = [
-      'image/gif',
-      'image/png',
-      'image/jpeg',
-      'image/jpg',
-      'audio/mpeg',
-      'audio/wav',
-      'audio/ogg',
-      'audio/mp4',
-      'audio/webm',
-    ];
-    if (!allowedTypes.includes(contentType)) {
-      return c.json(
-        { error: 'Only image files (GIF, PNG, JPG) and audio files (MP3, WAV, OGG, M4A, WebM) are supported' },
-        400,
-      );
+    // Game/executable containers keep their legacy composer flow; every other
+    // file kind (image, audio, video, document) is a valid reply attachment.
+    if (!kindFromUpload(filename, mediaType)) {
+      return c.json({ error: 'Executable/game files are not supported as reply attachments' }, 400);
     }
 
     if (!c.env.DB) {
@@ -181,31 +170,10 @@ replies.post('/posts/:id/replies/prepare', requireAuth, async (c) => {
     }
 
     const replyId = crypto.randomUUID();
-    let fileExtension: string;
-    let storageKey: string;
-
-    if (contentType.startsWith('image/')) {
-      fileExtension =
-        contentType === 'image/png'
-          ? '.png'
-          : contentType === 'image/jpeg' || contentType === 'image/jpg'
-            ? '.jpg'
-            : '.gif';
-      storageKey = `gif/${replyId}${fileExtension}`;
-    } else if (contentType.startsWith('audio/')) {
-      fileExtension =
-        contentType === 'audio/mpeg'
-          ? '.mp3'
-          : contentType === 'audio/wav'
-            ? '.wav'
-            : contentType === 'audio/ogg'
-              ? '.ogg'
-              : contentType === 'audio/mp4'
-                ? '.m4a'
-                : '.webm';
-      storageKey = `audio/${replyId}${fileExtension}`;
-    } else {
-      return c.json({ error: 'Unsupported file type' }, 400);
+    // Same key layout as post attachments: {gif|audio|video|docs}/<replyId>/<position>.<ext>
+    const storageKey = buildAttachmentKey(replyId, 1, filename, mediaType);
+    if (!storageKey) {
+      return c.json({ error: 'Invalid filename' }, 400);
     }
 
     const gifKey = storageKey;
@@ -313,6 +281,7 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
     // comment. Validation is shared with the composer (shared/media-anchors).
     let mediaAnchor: MediaAnchor | null = null;
     let anchorStored = false;
+    let parsedMedia: ReturnType<typeof parseAttachmentKey> = null;
     if (media !== undefined && media !== null) {
       const normalized = normalizeMediaAnchor(media);
       if (!normalized.ok) return c.json({ error: normalized.error }, 422);
@@ -345,10 +314,11 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
         return c.json({ error: 'Invalid or expired reply preparation' }, 422);
       }
 
-      // The key must be an object this reply's prepare step minted
-      // (`gif/<replyId>.<ext>` or `audio/<replyId>.<ext>`) and actually
+      // The key must be an attachment this reply's prepare step minted
+      // (`{gif|audio|video|docs}/<replyId>/<position>.<ext>`) and actually
       // present in R2: otherwise any reachable object could be attached.
-      if (!gifKey.startsWith(`gif/${replyId}.`) && !gifKey.startsWith(`audio/${replyId}.`)) {
+      parsedMedia = typeof gifKey === 'string' ? parseAttachmentKey(gifKey) : null;
+      if (!parsedMedia || parsedMedia.postId !== replyId) {
         return c.json({ error: 'Invalid reply media key' }, 422);
       }
       if (c.env.BUCKET && !(await c.env.BUCKET.head(gifKey))) {
@@ -657,7 +627,7 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
       console.error('Failed to create >>N reference notifications:', e);
     }
 
-    if (gifKey) {
+    if (parsedMedia?.kind === 'image') {
       screenPostImages(c.env.DB, c.env, replyId, [gifKey]).catch((e) =>
         console.error('Background NSFW screen failed:', e),
       );

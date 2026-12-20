@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy, onMount, tick } from 'svelte';
+import { GAME_FILE_EXTENSIONS } from '../../../shared/file-extensions.ts';
 import { formatMediaTime, type MediaAnchor } from '../../../shared/media-anchors.ts';
 import type { Post } from '../../../shared/types/post.ts';
 import { maxUploadBytesForUser } from '../../../shared/upload-limits.ts';
@@ -299,7 +300,7 @@ function onPaste(e: ClipboardEvent): void {
 }
 
 function openFilePicker(audio: boolean): void {
-  fileInput.accept = audio ? '.mp3,.wav,.ogg,.m4a' : '.gif,.png,.jpg,.jpeg,.webm';
+  fileInput.accept = audio ? '.mp3,.wav,.ogg,.m4a,.opus' : '.gif,.png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,.pdf';
   fileInput.click();
 }
 
@@ -309,23 +310,11 @@ async function selectFile(file: File): Promise<void> {
     clearFile();
     return;
   }
-  const allowed = [
-    'image/gif',
-    'image/png',
-    'image/jpeg',
-    'image/jpg',
-    'audio/mpeg',
-    'audio/wav',
-    'audio/ogg',
-    'audio/mp4',
-    'audio/webm',
-    'video/mp4',
-    'video/webm',
-    'video/quicktime',
-  ];
+  // Replies accept every non-game attachment kind (image, audio, video,
+  // document). Executable game containers keep their legacy composer flow.
   const name = file.name.toLowerCase();
-  const videoExt = name.endsWith('.mp4') || name.endsWith('.webm') || name.endsWith('.mov');
-  if (!allowed.includes(file.type) && !videoExt) {
+  const extension = name.match(/\.(\w+)$/)?.[1] ?? '';
+  if (GAME_FILE_EXTENSIONS.has(extension)) {
     showToast(t('reply_composer.error_file_type'), true);
     clearFile();
     return;
@@ -511,7 +500,7 @@ export function insertText(value: string): void {
           bind:this={fileInput}
           type="file"
           class="reply-composer-file-input"
-          accept=".gif,.png,.jpg,.jpeg,.mp3,.wav,.ogg,.m4a,.webm"
+          accept=".gif,.png,.jpg,.jpeg,.webp,.mp3,.wav,.ogg,.m4a,.opus,.webm,.mp4,.mov,.pdf"
           onchange={(e) => { const file = e.currentTarget.files?.[0]; if (file) void selectFile(file); }}
         />
         <div class="reply-composer-attach-group">
