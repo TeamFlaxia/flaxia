@@ -435,7 +435,7 @@ client.on('onPlayerJoined', () => {
 
 ## 制限事項
 
-- 現在の最大プレイヤー数: **2人** (将来的に拡張予定)
+- 現在の最大プレイヤー数: **8人**
 - P2P は Google STUN のみ (`stun:stun.l.google.com:19302`)、TURN 未サポート
 - P2P が NAT を超えられない場合は DO リレー (サーバー中継) にフォールバック
 - SDK は IIFE として `/sdk/game.js` から配信される（npm パッケージはない）

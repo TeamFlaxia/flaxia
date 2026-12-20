@@ -36,7 +36,7 @@ async function joinOrCreateRoom(gameId: string, roomId: string | undefined): Pro
     const createResp = await fetch('/api/multiplayer/rooms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ gameId, maxPlayers: 2, isPublic: true }),
+      body: JSON.stringify({ gameId, maxPlayers: 8, isPublic: true }),
     });
     if (!createResp.ok) return null;
     const createData = (await createResp.json()) as { roomId: string };
