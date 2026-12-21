@@ -25,6 +25,10 @@ export const FLASH_PLAYER_BOOTSTRAP = `
     }
 
     window.addEventListener('message', function(e) {
+      // The parent is the only trusted sender. The origin check is not
+      // reliable here because this frame is sandboxed with an opaque origin;
+      // event.source is the guard for that case.
+      if (e.source !== window.parent) return;
       if (e.data && e.data.type === 'SWF_DATA') {
         swfData = e.data.data;
         tryStart();

@@ -35,6 +35,7 @@ onMount(() => {
   const htmlBlobUrl = URL.createObjectURL(new Blob([htmlContent], { type: 'text/html' }));
 
   const onMessage = (event: MessageEvent) => {
+    if (event.source !== iframe?.contentWindow) return;
     if (event.data === 'FLASH_IFRAME_READY') ready = true;
   };
   window.addEventListener('message', onMessage);
