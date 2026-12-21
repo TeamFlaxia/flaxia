@@ -22,6 +22,7 @@ import {
 } from '../profile/modals.ts';
 import { signalSsrHandover } from '../ssr-handover.ts';
 import { mountPostCard } from '../timeline/cards.ts';
+import { showToast } from '../toast.ts';
 
 interface CurrentUser {
   username: string;
@@ -73,6 +74,7 @@ let kebabMenu: HTMLDivElement;
 let data = $state<ProfileData | null>(null);
 let loading = $state(true);
 let notFound = $state(false);
+let loadFailed = $state(false);
 let frozen = $state(false);
 let following = $state(false);
 let blocked = $state(false);
@@ -159,12 +161,16 @@ async function loadBlockedCount(): Promise<void> {
 async function loadUser(): Promise<void> {
   const gen = ++generation;
   loading = true;
+  loadFailed = false;
+  notFound = false;
   try {
     const response = await fetch(`/api/users/${username}`, { credentials: 'include' });
-    if (!response.ok) {
+    // Only a 404 means "no such user"; other statuses are failures, not absence.
+    if (response.status === 404) {
       notFound = true;
       return;
     }
+    if (!response.ok) throw new Error(`Failed to load profile: ${response.status}`);
     const result = (await response.json()) as { user?: ProfileData };
     if (!result.user || gen !== generation) return;
     data = result.user;
@@ -210,6 +216,7 @@ async function loadUser(): Promise<void> {
     });
   } catch (error) {
     console.error('Failed to load user data:', error);
+    if (gen === generation) loadFailed = true;
   } finally {
     if (gen === generation) loading = false;
   }
@@ -261,13 +268,14 @@ async function togglePin(postId: string): Promise<void> {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ postId }),
         });
-    if (!res.ok) return;
+    if (!res.ok) throw new Error(`Failed to toggle pin: ${res.status}`);
     const next = currentlyPinned ? null : postId;
     data = { ...data, pinned_post_id: next };
     await loadPinned();
     window.dispatchEvent(new CustomEvent('profilePinChanged', { detail: { pinnedId: next } }));
   } catch (error) {
     console.error('Failed to toggle pin:', error);
+    showToast(t('profile.pin_failed'), true);
   }
 }
 
@@ -296,9 +304,13 @@ async function toggleFollow(): Promise<void> {
         following_count: result.following_count,
         is_following: following,
       };
-    } else console.error('Failed to follow:', await res.text());
+    } else {
+      console.error('Failed to follow:', await res.text());
+      showToast(t('profile.follow_failed'), true);
+    }
   } catch (error) {
     console.error('Follow error:', error);
+    showToast(t('profile.follow_failed'), true);
   } finally {
     busy = false;
   }
@@ -327,9 +339,13 @@ async function toggleBlock(): Promise<void> {
         following = false;
         data = { ...data, is_following: false };
       }
-    } else console.error('Failed to block:', await res.text());
+    } else {
+      console.error('Failed to block:', await res.text());
+      showToast(t(blocked ? 'settings.blocked_unblock_failed' : 'post.block_failed'), true);
+    }
   } catch (error) {
     console.error('Block error:', error);
+    showToast(t(blocked ? 'settings.blocked_unblock_failed' : 'post.block_failed'), true);
   } finally {
     busy = false;
   }
@@ -378,6 +394,11 @@ onDestroy(() => {
 
   {#if notFound}
     <p class="profile-not-found">{t('profile.not_found')}</p>
+  {:else if loadFailed}
+    <p class="profile-not-found">
+      {t('profile.load_failed')}
+      <button class="profile-button profile-button--secondary" type="button" onclick={() => void loadUser()}>{t('common.retry')}</button>
+    </p>
   {:else if frozen}
     <div bind:this={banner} class="profile-banner" class:profile-banner--empty={!data?.header_key}></div>
     <div class="profile-header"><div class="profile-avatar-section"><div bind:this={avatar} class="profile-avatar fx-display">{username.charAt(0).toUpperCase()}</div><div class="profile-info"><div bind:this={displayName} class="profile-display-name fx-display">{data?.display_name || username}</div></div></div></div>

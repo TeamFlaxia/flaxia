@@ -17,6 +17,7 @@ import { MailReader } from '../mail/reader.ts';
 import { formatMailDate, triggerPop } from '../mail/ui.ts';
 import { mountVaultUnlock } from '../mail/vault-unlock.ts';
 import { iconHtml } from '../post/icon-html.ts';
+import { showToast } from '../toast.ts';
 import { uniqueBy } from '../unique.ts';
 import { tryDeviceUnlock } from '../vault/session.ts';
 
@@ -125,9 +126,13 @@ function markRead(thread: MailRow): void {
 }
 
 function toggleStar(thread: MailRow, starEl?: HTMLElement): void {
-  thread.starred = !thread.starred;
-  if (thread.starred && starEl) triggerPop(starEl);
-  void applyMessageAction(thread.starred ? 'star' : 'unstar', [thread.messageId ?? thread.id]).catch(() => undefined);
+  const next = !thread.starred;
+  thread.starred = next;
+  if (next && starEl) triggerPop(starEl);
+  void applyMessageAction(next ? 'star' : 'unstar', [thread.messageId ?? thread.id]).catch(() => {
+    thread.starred = !next;
+    showToast(t('mail.action_failed'), true);
+  });
 }
 
 function openThread(thread: MailRow): void {

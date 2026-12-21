@@ -278,7 +278,14 @@ maps.get('/maps/packs/:city/:kind', async (c) => {
   }
   const file = kind === 'pmtiles' ? 'map.pmtiles' : 'valhalla.tar';
   const key = `maps/${city}/${file}`;
-  const meta = await c.env.BUCKET.head(key).catch(() => null);
+  let meta: R2Object | null;
+  try {
+    meta = await c.env.BUCKET.head(key);
+  } catch (error) {
+    // A storage outage is not the same answer as "this pack was never published".
+    console.error('Map pack head failed:', error);
+    return c.json({ error: 'Pack unavailable' }, 503);
+  }
   if (!meta) {
     return c.json({ error: 'Pack not published' }, 404);
   }

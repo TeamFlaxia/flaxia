@@ -4,6 +4,7 @@ import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
 import { castPollVote } from '../poll/vote.ts';
 import { isPollExpired, shouldShowPollResults } from '../poll-state.ts';
+import { showToast } from '../toast.ts';
 
 export interface PollData {
   id: string;
@@ -60,6 +61,7 @@ async function castVote(optionId: string): Promise<void> {
     if (data) state = { ...state, options: data.options, userVote: data.userVote };
   } catch (error) {
     console.error('Vote failed:', error);
+    showToast(t('poll.vote_error'), true);
   } finally {
     voting = false;
   }

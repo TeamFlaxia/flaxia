@@ -20,6 +20,7 @@ import {
 } from '../crowd-node.ts';
 import { getLocale, t } from '../i18n.ts';
 import { iconHtml } from '../post/icon-html.ts';
+import { showToast } from '../toast.ts';
 import { detectSourceLang, localPayload, normalizeTranslateOutput, pollRemote } from '../translate/helpers.ts';
 
 type Status = 'idle' | 'local' | 'remote' | 'pending' | 'preloading' | 'error';
@@ -93,12 +94,19 @@ async function translate(): Promise<void> {
         status = 'preloading';
         if (!preloading) {
           preloading = true;
-          void preloadLocalAiModel({ model, task: payload.task })
-            .catch(() => {})
-            .finally(() => {
+          void preloadLocalAiModel({ model, task: payload.task }).then(
+            () => {
               preloading = false;
               if (!destroyed) void translate();
-            });
+            },
+            (preloadError) => {
+              preloading = false;
+              if (destroyed) return;
+              // Do not retry a model that failed to load: that loops forever.
+              status = 'error';
+              console.error('Local model preload failed:', preloadError);
+            },
+          );
         }
       } else {
         status = 'error';
@@ -199,7 +207,7 @@ async function copyResult(): Promise<void> {
     copied = true;
     setTimeout(() => (copied = false), 1500);
   } catch {
-    // clipboard unavailable
+    showToast(t('share.copy_failed'), true);
   }
 }
 

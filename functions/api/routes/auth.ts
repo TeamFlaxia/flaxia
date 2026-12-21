@@ -647,7 +647,13 @@ auth.post('/login', async (c) => {
     return response;
   } catch (error: unknown) {
     console.error('Login error:', error);
-    return c.json({ error: 'Invalid credentials' }, 401);
+    if (error instanceof Error && error.message === 'Invalid credentials') {
+      return c.json({ error: 'Invalid credentials' }, 401);
+    }
+    if (error instanceof SyntaxError) return c.json({ error: 'Invalid request body' }, 400);
+    // Anything else (D1 outage, bug) is not a credential problem: saying
+    // "invalid credentials" sends users into a password reset for nothing.
+    return c.json({ error: 'Login failed' }, 500);
   }
 });
 
@@ -719,7 +725,10 @@ auth.post('/login/verify', async (c) => {
     return response;
   } catch (error: unknown) {
     console.error('SRP login/verify error:', error);
-    return c.json({ error: 'Invalid credentials' }, 401);
+    // verifySrpLogin returns null for bad credentials, so a throw here is an
+    // infrastructure or programming error, not a wrong password.
+    if (error instanceof SyntaxError) return c.json({ error: 'Invalid request body' }, 400);
+    return c.json({ error: 'Login failed' }, 500);
   }
 });
 

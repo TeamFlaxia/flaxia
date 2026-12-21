@@ -85,6 +85,7 @@ export async function shareArcadeScore(
     openScoreCard(game, card, `flaxia-${game.id}-score.png`);
   } catch (error) {
     console.warn('Score card capture failed:', error);
+    showToast(t('arcade.capture_screenshot_failed'), true);
   } finally {
     captureBusy = false;
   }

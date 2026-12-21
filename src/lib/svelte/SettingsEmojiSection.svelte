@@ -4,6 +4,7 @@
 import { onMount } from 'svelte';
 import { t } from '../i18n.ts';
 import { openAddStampModal } from '../settings/stamp-modal.ts';
+import { showToast } from '../toast.ts';
 
 interface Stamp {
   id: string;
@@ -45,8 +46,14 @@ async function loadStamps(): Promise<void> {
 
 async function remove(stamp: Stamp): Promise<void> {
   if (!confirm(t('settings.custom_emoji_delete_confirm', { name: stamp.name }) || `Delete ${stamp.name}?`)) return;
-  const response = await fetch(`/api/stamps/${stamp.id}`, { method: 'DELETE', credentials: 'include' });
-  if (response.ok) await loadStamps();
+  try {
+    const response = await fetch(`/api/stamps/${stamp.id}`, { method: 'DELETE', credentials: 'include' });
+    if (!response.ok) throw new Error(`delete failed: ${response.status}`);
+    await loadStamps();
+  } catch (error) {
+    console.error('Failed to delete emoji:', error);
+    showToast(t('settings.custom_emoji_delete_failed'), true);
+  }
 }
 
 function openPicker(): void {

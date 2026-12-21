@@ -55,8 +55,10 @@ export async function serveWvfsZipAlias<E extends { Bindings: { DB: D1Database }
           return c.json({ error: 'Not found' }, 404);
         }
       }
-    } catch {
-      // Proceed with the redirect on DB failure (legacy fail-open).
+    } catch (error) {
+      // Proceed with the redirect on DB failure (legacy fail-open), but leave
+      // a trace: the sandbox origin re-applies the gate as a second defense.
+      console.error('WVFS alias visibility check failed:', error);
     }
   }
   // 302: a later visibility change must not linger as a cached redirect.

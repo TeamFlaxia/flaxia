@@ -5,6 +5,7 @@ import { onMount } from 'svelte';
 import type { HiddenPost } from '../admin/hidden-types.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { t } from '../i18n.ts';
+import { showToast } from '../toast.ts';
 
 let posts = $state<HiddenPost[]>([]);
 let loaded = $state(false);
@@ -51,6 +52,7 @@ async function unhide(post: HiddenPost): Promise<void> {
     posts = posts.filter((entry) => entry.id !== post.id);
   } catch (error) {
     console.error('Unhide post error:', error);
+    showToast(t('admin_hidden.unhide_failed'), true);
   }
 }
 

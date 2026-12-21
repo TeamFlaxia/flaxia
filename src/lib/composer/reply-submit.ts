@@ -1,8 +1,9 @@
 // Reply submission pipeline extracted from the legacy DOM controller.
 import type { MediaAnchor } from '../../../shared/media-anchors.ts';
 import type { Post } from '../../../shared/types/post.ts';
+import { responseErrorMessage } from '../http-error.ts';
 import { t } from '../i18n.ts';
-import { uploadFileBody } from '../upload.ts';
+import { describeUploadFailure, uploadFileBody } from '../upload.ts';
 
 export class AuthRequiredError extends Error {
   constructor() {
@@ -29,12 +30,13 @@ async function prepareReply(
     body: JSON.stringify({ filename: file.name, contentType: file.type }),
   });
   if (response.status === 401) throw new AuthRequiredError();
-  if (!response.ok) throw new Error('Failed to prepare reply');
+  if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to prepare reply'));
   return (await response.json()) as { replyId: string; gifUploadUrl: string; gifKey: string };
 }
 
-async function uploadFile(file: File, url: string): Promise<boolean> {
-  return uploadFileBody(file, url, file.type);
+async function uploadFile(file: File, url: string): Promise<void> {
+  const result = await uploadFileBody(file, url, file.type);
+  if (!result.ok) throw new Error(describeUploadFailure(result));
 }
 
 async function commitReply(
@@ -57,7 +59,7 @@ async function commitReply(
     }),
   });
   if (response.status === 401) throw new AuthRequiredError();
-  if (!response.ok) throw new Error('Failed to commit reply');
+  if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to commit reply'));
   return ((await response.json()) as { reply: Post }).reply;
 }
 
@@ -86,7 +88,7 @@ export async function submitFederatedReply(
     }),
   });
   if (response.status === 401) throw new AuthRequiredError();
-  if (!response.ok) throw new Error('Failed to send federated reply');
+  if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to send federated reply'));
   return ((await response.json()) as { post: Post }).post;
 }
 
@@ -97,7 +99,7 @@ export async function submitReply(postId: string, file: File | null, text: strin
     const prepared = await prepareReply(postId, file);
     replyId = prepared.replyId;
     gifKey = prepared.gifKey;
-    if (!(await uploadFile(file, prepared.gifUploadUrl))) throw new Error('Failed to upload file');
+    await uploadFile(file, prepared.gifUploadUrl);
   }
   return commitReply(postId, replyId, gifKey, text, media);
 }
