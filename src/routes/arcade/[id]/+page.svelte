@@ -3,6 +3,7 @@ import { page } from '$app/state';
 import { cleanGameTitle } from '../../../../shared/game-title.ts';
 import { stripPostColors } from '../../../../shared/post-colors.ts';
 import { buildGameDescription, buildGameTitle } from '../../../lib/game-seo.ts';
+import { ogImageUrl } from '../../../lib/og-image.ts';
 import {
   asSeoPostRow,
   renderBlogPostingJsonLd,
@@ -41,10 +42,10 @@ const canonicalUrl = $derived(
 );
 const ogImage = $derived.by(() => {
   const key = data.game?.thumbnailKey || data.post?.thumbnail_key;
-  if (key) return `${SITE_ORIGIN}/api/images/${encodeURIComponent(key)}`;
+  if (key) return ogImageUrl(SITE_ORIGIN, key);
   const gifKey = data.post?.gif_key;
   if (gifKey && !/^(audio|video)\//.test(gifKey)) {
-    return `${SITE_ORIGIN}/api/images/${encodeURIComponent(gifKey)}`;
+    return ogImageUrl(SITE_ORIGIN, gifKey);
   }
   return DEFAULT_OG_IMAGE;
 });
@@ -78,6 +79,7 @@ const jsonLd = $derived.by(() => {
   <title>{metaTitle}</title>
   {#if jsonLd}{@html jsonLd}{/if}
   <meta name="description" content={description} />
+  <meta property="og:type" content="article" />
   <meta property="og:title" content={metaTitle} />
   <meta property="og:description" content={description} />
   <meta property="og:url" content={canonicalUrl} />

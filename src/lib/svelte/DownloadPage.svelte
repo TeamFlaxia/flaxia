@@ -42,6 +42,7 @@ const heroTitle = $derived(
 );
 // Must match the canonical URL emitted by the root layout on every origin.
 const canonicalUrl = `${SEO_ORIGIN}/download`;
+const DEFAULT_OG_IMAGE = `${SEO_ORIGIN}/og-default-v2.png`;
 
 let windowsUrl = $state(APP_RELEASES_URL);
 
@@ -55,7 +56,15 @@ onMount(() => {
 
 <svelte:head>
   <meta name="description" content={t('app_download.subtitle')} />
+  <meta property="og:type" content="website" />
   <meta property="og:url" content={canonicalUrl} />
+  <meta property="og:title" content={t('app_download.title')} />
+  <meta property="og:description" content={t('app_download.subtitle')} />
+  <meta property="og:image" content={DEFAULT_OG_IMAGE} />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content={t('app_download.title')} />
+  <meta name="twitter:description" content={t('app_download.subtitle')} />
+  <meta name="twitter:image" content={DEFAULT_OG_IMAGE} />
 </svelte:head>
 
 <div class="download-page">

@@ -43,6 +43,7 @@ const jsonLd = $derived.by(() => {
   <title>{META_TITLE}</title>
   {#if jsonLd}{@html jsonLd}{/if}
   <meta name="description" content={DESCRIPTION} />
+  <meta property="og:type" content="website" />
   <meta property="og:title" content={META_TITLE} />
   <meta property="og:description" content={DESCRIPTION} />
   <meta property="og:url" content={CANONICAL_URL} />

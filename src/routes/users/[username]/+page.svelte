@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import { page } from '$app/state';
 import { navigate } from '../../../lib/navigation.ts';
+import { ogImageUrl } from '../../../lib/og-image.ts';
 import { renderBreadcrumbJsonLd, renderPersonJsonLd, type UserRow } from '../../../lib/seo-jsonld.ts';
 import AvatarBadge from '../../../lib/svelte/AvatarBadge.svelte';
 import ProfilePage from '../../../lib/svelte/ProfilePage.svelte';
@@ -25,7 +26,7 @@ const description = $derived(ssrUser?.bio?.trim() ? ssrUser.bio.slice(0, 160) : 
 const canonicalUrl = $derived(username ? `${SITE_ORIGIN}/users/${encodeURIComponent(username)}` : page.url.href);
 const ogImage = $derived(
   ssrUser?.avatar_key
-    ? `${SITE_ORIGIN}/api/images/${encodeURIComponent(String(ssrUser.avatar_key))}`
+    ? ogImageUrl(SITE_ORIGIN, String(ssrUser.avatar_key))
     : DEFAULT_OG_IMAGE,
 );
 const jsonLd = $derived.by(() => {
@@ -58,6 +59,7 @@ onMount(() => {
   <title>{metaTitle}</title>
   {#if jsonLd}{@html jsonLd}{/if}
   <meta name="description" content={description} />
+  <meta property="og:type" content="profile" />
   <meta property="og:title" content={metaTitle} />
   <meta property="og:description" content={description} />
   <meta property="og:url" content={canonicalUrl} />

@@ -21,6 +21,7 @@ function go(path: string): void {
     <meta name="description" content={data.description} />
     <link rel="canonical" href={data.canonical} />
     <meta property="og:url" content={data.canonical} />
+    <meta property="og:type" content="article" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={data.description} />
     <meta property="og:image" content={`${SEO_ORIGIN}/og-default-v2.png`} />

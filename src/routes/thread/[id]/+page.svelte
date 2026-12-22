@@ -5,6 +5,7 @@ import { cleanGameTitle } from '../../../../shared/game-title.ts';
 import { stripPostColors } from '../../../../shared/post-colors.ts';
 import { buildGameDescription, buildGameTitle } from '../../../lib/game-seo.ts';
 import { navigate } from '../../../lib/navigation.ts';
+import { ogImageUrl } from '../../../lib/og-image.ts';
 import { asSeoPostRow, renderBlogPostingJsonLd, renderBreadcrumbJsonLd } from '../../../lib/seo-jsonld.ts';
 import SsrPostList from '../../../lib/svelte/SsrPostList.svelte';
 import { getSessionUser } from '../../../lib/svelte/session.ts';
@@ -43,7 +44,7 @@ const ogImage = $derived.by(() => {
   if (!post) return DEFAULT_OG_IMAGE;
   if (post.thumbnail_key) return `${SITE_ORIGIN}/api/thumbnail/${encodeURIComponent(post.id)}`;
   const imageKey = post.gif_key && !/^(audio|video)\//.test(post.gif_key) ? post.gif_key : post.avatar_key;
-  return imageKey ? `${SITE_ORIGIN}/api/images/${encodeURIComponent(imageKey)}` : DEFAULT_OG_IMAGE;
+  return imageKey ? ogImageUrl(SITE_ORIGIN, imageKey) : DEFAULT_OG_IMAGE;
 });
 const jsonLd = $derived.by(() => {
   const root = data.root;
@@ -78,6 +79,7 @@ onMount(() => {
   <title>{metaTitle}</title>
   {#if jsonLd}{@html jsonLd}{/if}
   <meta name="description" content={description} />
+  <meta property="og:type" content="article" />
   <meta property="og:title" content={metaTitle} />
   <meta property="og:description" content={description} />
   <meta property="og:url" content={canonicalUrl} />
