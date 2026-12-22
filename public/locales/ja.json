@@ -1388,5 +1388,15 @@
   "fullscreen.failed": "この画面では全画面表示を利用できません。",
   "mail.partial_unavailable": "このスレッドの{count}件のメッセージを復号できませんでした。",
   "composer.poll_create_failed": "投稿は公開されましたが、アンケートを作成できませんでした。",
-  "settings.custom_emoji_delete_failed": "絵文字を削除できませんでした。"
+  "settings.custom_emoji_delete_failed": "絵文字を削除できませんでした。",
+  "media.error_aborted": "再生が中断されました。",
+  "media.error_network": "ネットワークエラーで再生できませんでした。接続を確認して再試行してください。",
+  "media.error_decode": "ファイルをデコードできませんでした。破損している可能性があります。",
+  "media.error_unsupported": "この形式・コーデックはお使いのブラウザに対応していません。",
+  "media.error_not_allowed": "ブラウザが再生をブロックしました。もう一度再生ボタンを押してください。",
+  "media.error_unknown": "メディアを再生できませんでした。",
+  "composer.shrink_offer": "ファイルがアップロード上限を超えています。解像度と画質を落として{max}MB未満に圧縮して添付しますか？",
+  "composer.shrink_progress": "圧縮中… {percent}%",
+  "composer.shrink_done": "{size}MBに圧縮しました。",
+  "composer.shrink_failed": "このファイルを圧縮できませんでした。短い動画か小さいファイルをお試しください。"
 }

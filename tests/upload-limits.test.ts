@@ -13,7 +13,7 @@ import {
   SINGLE_REQUEST_UPLOAD_MAX_BYTES,
   UPLOAD_CHUNK_BYTES,
 } from '../shared/upload-limits.ts';
-import { validateSubmission } from '../src/lib/composer/logic.ts';
+import { canShrinkMedia, shrinkBudget, validateSubmission } from '../src/lib/composer/logic.ts';
 import { uploadFileBody } from '../src/lib/upload.ts';
 
 const MIB = 1024 * 1024;
@@ -174,5 +174,21 @@ describe('validateSubmission with plan caps', () => {
       maxTotalBytes: PLUS_MEDIA_TOTAL_BYTES,
     });
     assert.deepEqual(issue, { key: 'composer.error_total_too_large', max: 256 });
+  });
+});
+
+describe('shrink-to-fit helpers', () => {
+  it('only offers to shrink audio and video', () => {
+    assert.equal(canShrinkMedia({ type: 'video/mp4' }), true);
+    assert.equal(canShrinkMedia({ type: 'audio/webm' }), true);
+    assert.equal(canShrinkMedia({ type: 'image/png' }), false);
+    assert.equal(canShrinkMedia({ type: 'application/pdf' }), false);
+  });
+
+  it('budgets the smaller of the per-file cap and the remaining total', () => {
+    assert.equal(shrinkBudget({ maxFileBytes: 25, maxTotalBytes: 50, usedTotalBytes: 0 }), 25);
+    assert.equal(shrinkBudget({ maxFileBytes: 25, maxTotalBytes: 50, usedTotalBytes: 40 }), 10);
+    assert.equal(shrinkBudget({ maxFileBytes: 25, maxTotalBytes: 50, usedTotalBytes: 50 }), 0);
+    assert.equal(shrinkBudget({ maxFileBytes: 25, maxTotalBytes: 50, usedTotalBytes: 80 }), 0);
   });
 });

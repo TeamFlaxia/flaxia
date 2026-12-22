@@ -133,3 +133,16 @@ export function validateSubmission(input: {
   }
   return null;
 }
+
+/** Smallest budget worth re-encoding for: below this the result is unwatchable. */
+export const MIN_SHRINK_BYTES = 1024 * 1024;
+
+/** Media kinds the browser can re-encode to fit the upload budget. */
+export function canShrinkMedia(file: { type: string }): boolean {
+  return file.type.startsWith('video/') || file.type.startsWith('audio/');
+}
+
+/** Bytes available for one file: the per-file cap and what is left of the post total. */
+export function shrinkBudget(input: { maxFileBytes: number; maxTotalBytes: number; usedTotalBytes: number }): number {
+  return Math.max(0, Math.min(input.maxFileBytes, input.maxTotalBytes - input.usedTotalBytes));
+}
