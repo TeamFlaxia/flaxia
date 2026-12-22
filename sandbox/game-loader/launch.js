@@ -52,6 +52,7 @@ export async function launchWithRace({
   let timer;
   let cached;
   let reason = 'miss';
+  const probeStarted = performance.now();
   try {
     cached = await Promise.race([
       Promise.resolve().then(probe),
@@ -64,7 +65,11 @@ export async function launchWithRace({
     ]);
     if (cached) {
       await playCached(cached);
-      return { mode: 'cache', timings: { decisionMs: 0 }, background: Promise.resolve() };
+      return {
+        mode: 'cache',
+        timings: { decisionMs: Math.round(performance.now() - probeStarted) },
+        background: Promise.resolve(),
+      };
     }
   } catch {
     reason = 'loader-error';
@@ -74,7 +79,8 @@ export async function launchWithRace({
 
   const startedAt = performance.now();
   const timings = {};
-  const wvfs = playWvfs().then(
+  const wvfsRaw = playWvfs();
+  const wvfs = wvfsRaw.then(
     () => {
       timings.wvfsMs = Math.round(performance.now() - startedAt);
       return { kind: 'wvfs' };
@@ -115,14 +121,25 @@ export async function launchWithRace({
       return { mode: 'local', timings, background };
     } catch {
       // A broken local shell must never leave the player without a game.
-      const settled = await wvfs;
-      if (settled.kind === 'wvfs-error') throw settled.error;
+      // playLocal may already have detached the WVFS frame (it replaces the
+      // container), so start a fresh navigation instead of waiting on a load
+      // event that can no longer fire.
+      const retryRaw = playWvfs();
+      retryRaw.reveal?.();
+      const retried = await retryRaw.then(
+        () => ({ kind: 'wvfs' }),
+        (error) => ({ kind: 'wvfs-error', error }),
+      );
+      if (retried.kind === 'wvfs-error') throw retried.error;
       return { mode: 'wvfs', reason: 'local-play-error', timings, background };
     }
   }
 
   // WVFS displayed, the deadline expired, or local preparation failed: commit
   // to the WVFS frame and stop considering a late local copy for this launch.
+  // Reveal it now: the race is over, so a hidden frame would only delay the
+  // game's own loading UI.
+  wvfsRaw.reveal?.();
   const settled = await wvfs;
   if (settled.kind === 'wvfs-error') throw settled.error;
   const fallbackReason = winner.kind === 'wvfs' ? reason : winner.kind === 'deadline' ? 'deadline' : 'local-error';

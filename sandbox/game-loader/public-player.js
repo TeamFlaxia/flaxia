@@ -48,7 +48,9 @@ export async function startPublicPlayer({ cacheRequest, unzip, unzipStream, play
     let files;
     if (unzipStream && response.body) {
       files = [];
-      await unzipStream(response.body, (file) => files.push(file));
+      await unzipStream(response.body, (file) => files.push(file), {
+        expectedBytes: Number.isFinite(declared) ? declared : undefined,
+      });
     } else {
       const bytes = await response.arrayBuffer();
       if (bytes.byteLength > MAX_ZIP_BYTES) throw new Error(`ZIP exceeds ${MAX_ZIP_BYTES / (1024 * 1024)} MB`);
@@ -67,19 +69,24 @@ export async function startPublicPlayer({ cacheRequest, unzip, unzipStream, play
     backgroundStatus.textContent = text;
   };
 
-  const playWvfs = ({ hideUntilLoad = false } = {}) =>
-    new Promise((resolve, reject) => {
+  const playWvfs = ({ hideUntilLoad = false } = {}) => {
+    let reveal = () => {};
+    const promise = new Promise((resolve, reject) => {
       container.replaceChildren();
       const iframe = document.createElement('iframe');
       iframe.title = 'WVFS game';
       iframe.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-forms allow-popups');
       iframe.referrerPolicy = 'no-referrer';
-      // A race handoff must never be visible: WVFS appears only once loaded.
+      // A race handoff must never be visible: WVFS appears only once the race
+      // is over (reveal) or once it loaded.
       if (hideUntilLoad) iframe.style.opacity = '0';
+      reveal = () => {
+        iframe.style.opacity = '1';
+      };
       const timeout = setTimeout(() => reject(new Error('WVFS navigation timed out')), 30000);
       iframe.onload = () => {
         clearTimeout(timeout);
-        if (hideUntilLoad) iframe.style.opacity = '1';
+        reveal();
         resolve();
       };
       iframe.onerror = () => {
@@ -89,6 +96,9 @@ export async function startPublicPlayer({ cacheRequest, unzip, unzipStream, play
       iframe.src = wvfsUrl.href;
       container.appendChild(iframe);
     });
+    promise.reveal = reveal;
+    return promise;
+  };
 
   const canRace =
     descriptor.cacheable && !document.hidden && !navigator.connection?.saveData && !controller.signal.aborted;

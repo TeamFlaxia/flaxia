@@ -120,6 +120,51 @@ test('a broken local shell falls back to the WVFS frame', async () => {
   assert.equal(result.reason, 'local-play-error');
 });
 
+test('a failed local play navigates WVFS again when the first frame was detached', async () => {
+  let wvfsCalls = 0;
+  const first = deferred<void>();
+  const second = deferred<void>();
+  const pending = launchWithRace({
+    probe: async () => null,
+    playCached: async () => assert.fail('no cache'),
+    playWvfs: () => {
+      wvfsCalls++;
+      return wvfsCalls === 1 ? first.promise : second.promise;
+    },
+    prepareLocal: async () => 'expanded',
+    playLocal: async () => {
+      throw new Error('Unsupported module');
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(wvfsCalls, 2);
+  second.resolve();
+  const result = await pending;
+  assert.equal(result.mode, 'wvfs');
+  assert.equal(result.reason, 'local-play-error');
+});
+
+test('a committed WVFS frame is revealed without waiting for load', async () => {
+  let revealed = 0;
+  const wvfs = deferred<void>();
+  const frame = wvfs.promise as Promise<void> & { reveal?: () => void };
+  frame.reveal = () => {
+    revealed++;
+  };
+  const pending = launchWithRace({
+    probe: async () => null,
+    playCached: async () => assert.fail('no cache'),
+    playWvfs: () => frame,
+    prepareLocal: () => new Promise<string>(() => {}),
+    playLocal: async () => assert.fail('never play'),
+    deadlineMs: 5,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(revealed, 1);
+  wvfs.resolve();
+  await pending;
+});
+
 test('failed WVFS navigation rejects even while preparation is pending', async () => {
   const local = deferred<string>();
   await assert.rejects(
