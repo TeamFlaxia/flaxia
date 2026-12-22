@@ -98,7 +98,7 @@ export async function startPublicPlayer({ cacheRequest, unzip, unzipStream, play
     result = await launchWithRace({
       probe: readArchive,
       playCached: (cached) => play(cached.files),
-      playWvfs: playWvfs({ hideUntilLoad: true }),
+      playWvfs: () => playWvfs({ hideUntilLoad: true }),
       prepareLocal: async () => {
         setBackgroundStatus('warming', 'Preparing a local copy while WVFS loads…');
         try {
@@ -118,7 +118,7 @@ export async function startPublicPlayer({ cacheRequest, unzip, unzipStream, play
     result = await launchWithFallback({
       probe: () => (descriptor.cacheable ? readArchive() : null),
       playCached: (cached) => play(cached.files),
-      playWvfs: playWvfs(),
+      playWvfs: () => playWvfs(),
       schedule: async (task) => {
         if (!descriptor.cacheable || document.hidden || navigator.connection?.saveData || controller.signal.aborted)
           return;
