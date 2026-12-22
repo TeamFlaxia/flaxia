@@ -25,6 +25,7 @@ const groups = {
     'native-build-config',
     'legacy-adapters',
     'ogp-player-csp',
+    'ogp-meta',
     'postbuild-docs-asset',
     'postbuild-routes',
     'seo-origin',

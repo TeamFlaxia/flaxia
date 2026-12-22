@@ -47,9 +47,11 @@ test('SSR pages emit one title and route-specific Open Graph metadata', async ()
   const homeHtml = await (await fetch(`${BASE_URL}/home`)).text();
   assert.equal(countTitles(homeHtml), 1, '/home must have exactly one <title>');
   assert.equal(metaContent(homeHtml, 'property', 'og:title'), 'Flaxia');
+  assert.equal(metaContent(homeHtml, 'property', 'og:type'), 'website');
 
   const threadHtml = await (await fetch(`${BASE_URL}/thread/${postId}`)).text();
   assert.equal(countTitles(threadHtml), 1, '/thread/[id] must have exactly one <title>');
+  assert.equal(metaContent(threadHtml, 'property', 'og:type'), 'article');
   const ogTitle = metaContent(threadHtml, 'property', 'og:title');
   const ogDescription = metaContent(threadHtml, 'property', 'og:description');
   assert.ok(ogTitle?.includes(text), `thread og:title must contain the post text, got: ${ogTitle}`);
@@ -59,9 +61,54 @@ test('SSR pages emit one title and route-specific Open Graph metadata', async ()
 
   const profileHtml = await (await fetch(`${BASE_URL}/users/${username}`)).text();
   assert.equal(countTitles(profileHtml), 1, '/users/[username] must have exactly one <title>');
+  assert.equal(metaContent(profileHtml, 'property', 'og:type'), 'profile');
   const profileOgTitle = metaContent(profileHtml, 'property', 'og:title');
   assert.ok(profileOgTitle?.includes(username), `profile og:title must name the user, got: ${profileOgTitle}`);
   assert.ok(metaContent(profileHtml, 'property', 'og:description'), 'profile must have an og:description');
+});
+
+test('an image post shares an og:image that the image proxy actually serves', async () => {
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const { cookie } = await seedUserAndLogin(`ssrogimg${suffix}`);
+  const preparedResponse = await fetch(`${BASE_URL}/api/posts/prepare`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'probe.png', contentType: 'image/png' }),
+  });
+  assert.equal(preparedResponse.status, 200, 'prepare must succeed');
+  const prepared = (await preparedResponse.json()) as { postId: string; gifKey: string; gifUploadUrl: string };
+
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const uploaded = await fetch(prepared.gifUploadUrl, {
+    method: 'PUT',
+    headers: { Cookie: cookie, 'Content-Type': 'image/png' },
+    body: png,
+  });
+  assert.equal(uploaded.status, 200, 'image upload must succeed');
+
+  const committed = await fetch(`${BASE_URL}/api/posts/commit`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postId: prepared.postId, gifKey: prepared.gifKey, text: 'og image probe', hashtags: [] }),
+  });
+  assert.equal(committed.status, 200, 'commit must succeed');
+
+  const html = await (await fetch(`${BASE_URL}/thread/${prepared.postId}`)).text();
+  const ogImage = metaContent(html, 'property', 'og:image');
+  assert.ok(
+    ogImage?.includes(`/api/images/${prepared.gifKey}`),
+    `og:image must keep the R2 key path intact, got: ${ogImage}`,
+  );
+
+  // The tag uses the production origin; the same path on the test server
+  // proves it is publicly fetchable, exactly as a crawler would fetch it.
+  const localImage = (ogImage ?? '').replace('https://flaxia.app', BASE_URL);
+  const imageResponse = await fetch(localImage);
+  assert.equal(imageResponse.status, 200, `og:image must resolve: ${localImage}`);
+  assert.match(imageResponse.headers.get('content-type') ?? '', /^image\//);
 });
 
 function canonicalHref(html: string): string | null {

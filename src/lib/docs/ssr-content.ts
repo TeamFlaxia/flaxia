@@ -73,7 +73,7 @@ export function excerptFromMarkdown(markdown: string, maxLength = 160): string {
 
 export async function fetchDocsManifest(fetchFn: typeof fetch): Promise<DocsManifest> {
   const response = await fetchFn('/docs/index.json');
-  if (!response.ok) throw new Error('Failed to load docs index');
+  if (!response.ok) throw new Error(`Failed to load docs index: ${response.status}`);
   const manifest = (await response.json()) as DocsManifest;
   if (!Array.isArray(manifest?.docs)) throw new Error('Invalid docs index');
   return manifest;

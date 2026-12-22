@@ -150,6 +150,7 @@ onMount(() => {
     {#if jsonLd}{@html jsonLd}{/if}
     {#if !hasOwnMeta}
       <meta name="description" content={siteDescription()} />
+      <meta property="og:type" content="website" />
       <meta property="og:title" content={routeTitle()} />
       <meta property="og:description" content={siteDescription()} />
       <meta property="og:url" content={canonicalUrl} />

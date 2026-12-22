@@ -41,6 +41,7 @@ const PRODUCTS = [
 
 <svelte:head>
   <meta name="description" content={t('aboutus.hero_lead')} />
+  <meta property="og:type" content="website" />
   <meta property="og:title" content={t('aboutus.title')} />
   <meta property="og:description" content={t('aboutus.hero_lead')} />
   <meta property="og:url" content={canonicalUrl} />

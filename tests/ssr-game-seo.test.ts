@@ -189,7 +189,7 @@ test('live: game thread and arcade SEO use the seeded thumbnail', async () => {
   assert.ok(threadHtml.includes(`/api/images/${thumbnailKey}`), 'the no-JS post card must render the game thumbnail');
 
   const arcadeHtml = await (await fetch(`${BASE_URL}/arcade/${id}`, { headers })).text();
-  const arcadeImage = `https://flaxia.app/api/images/${encodeURIComponent(thumbnailKey)}`;
+  const arcadeImage = `https://flaxia.app/api/images/${thumbnailKey}`;
   assert.equal(metaContent(arcadeHtml, 'property', 'og:image'), arcadeImage, 'arcade og:image must use the thumbnail');
   assert.equal(jsonLdImage(arcadeHtml), arcadeImage, 'arcade BlogPosting image must match og:image');
 });
