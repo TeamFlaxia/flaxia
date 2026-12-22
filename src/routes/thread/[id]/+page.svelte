@@ -43,7 +43,9 @@ const ogImage = $derived.by(() => {
   const post = data.root;
   if (!post) return DEFAULT_OG_IMAGE;
   if (post.thumbnail_key) return `${SITE_ORIGIN}/api/thumbnail/${encodeURIComponent(post.id)}`;
-  const imageKey = post.gif_key && !/^(audio|video)\//.test(post.gif_key) ? post.gif_key : post.avatar_key;
+  // Only real image media: an avatar blown up to a 1200x630 card looks wrong,
+  // so text/audio/video posts share the Flaxia logo card instead.
+  const imageKey = post.gif_key && !/^(audio|video)\//.test(post.gif_key) ? post.gif_key : null;
   return imageKey ? ogImageUrl(SITE_ORIGIN, imageKey) : DEFAULT_OG_IMAGE;
 });
 const jsonLd = $derived.by(() => {
