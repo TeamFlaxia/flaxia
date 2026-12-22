@@ -24,11 +24,7 @@ const username = $derived(ssrUser?.username || page.params.username || '');
 const metaTitle = $derived(`${ssrUser?.display_name || username} (@${username}) - Flaxia`);
 const description = $derived(ssrUser?.bio?.trim() ? ssrUser.bio.slice(0, 160) : `@${username}'s profile on Flaxia`);
 const canonicalUrl = $derived(username ? `${SITE_ORIGIN}/users/${encodeURIComponent(username)}` : page.url.href);
-const ogImage = $derived(
-  ssrUser?.avatar_key
-    ? ogImageUrl(SITE_ORIGIN, String(ssrUser.avatar_key))
-    : DEFAULT_OG_IMAGE,
-);
+const ogImage = $derived(ssrUser?.avatar_key ? ogImageUrl(SITE_ORIGIN, String(ssrUser.avatar_key)) : DEFAULT_OG_IMAGE);
 const jsonLd = $derived.by(() => {
   const user = data.user;
   if (!user || !username) return '';
