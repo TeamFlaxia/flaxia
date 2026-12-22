@@ -1,5 +1,5 @@
 // Bump when HTML injection changes. Never reuse an older compatibility runtime.
-const RESPONSE_REVISION = '2';
+const RESPONSE_REVISION = '3';
 const EDGE_TTL = 86400;
 
 interface WvfsResponseIdentity {
@@ -8,6 +8,8 @@ interface WvfsResponseIdentity {
   versionId?: string;
   payloadKey: string;
   payloadEtag?: string;
+  /** Archive revision the request path was pinned to (`__wvfs__<etag>/`). */
+  pinnedEtag?: string;
 }
 
 /** Call only after resolving the payload and checking its current scan verdict. */
@@ -52,12 +54,12 @@ export async function cacheWvfsResponse(
   headers.set('X-WVFS-Cache', hit ? 'HIT' : 'MISS');
   // Unversioned URLs can switch to another archive. Revalidate in the browser;
   // the edge entry below has a separate TTL and a source-specific cache key.
-  // A URL pinned to the archive revision (`?v=<etag>`, injected into the game's
-  // base href) or to a game version is content-addressed: it can never resolve
-  // to different bytes, so the browser may keep it forever.
+  // A request path pinned to the archive revision (`__wvfs__<etag>/`) or to a
+  // game version is content-addressed: it can never resolve to different bytes,
+  // so the browser may keep it forever.
   const requestUrl = new URL(request.url);
   const pinnedVersion = !!identity.versionId && requestUrl.searchParams.get('version') === identity.versionId;
-  const pinnedSource = !!identity.payloadEtag && requestUrl.searchParams.get('v') === identity.payloadEtag;
+  const pinnedSource = !!identity.pinnedEtag && identity.pinnedEtag === identity.payloadEtag;
   const browserCacheControl =
     pinnedVersion || pinnedSource ? 'public, max-age=31536000, immutable' : 'public, no-cache';
   headers.set('Cache-Control', browserCacheControl);

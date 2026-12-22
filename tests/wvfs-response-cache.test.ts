@@ -114,7 +114,7 @@ test('HTML revalidation returns 304 without rereading or rewriting HTML', async 
   const path = '/api/wvfs-zip/cache-game/index.html?runtime=2';
   const cold = await f.fetch(path);
   const html = await cold.text();
-  assert.match(html, /<base href="\/api\/wvfs-zip\/cache-game\/\?v=archive-1">/);
+  assert.match(html, /<base href="\/api\/wvfs-zip\/cache-game\/__wvfs__archive-1\/">/);
   assert.equal(cold.headers.get('Cache-Control'), 'public, no-cache, no-transform');
   await f.flush();
   const reads = f.reads();
@@ -168,6 +168,20 @@ test('root asset under the WVFS prefix revalidates and checks the current scan v
   assert.equal(blocked.status, 404);
 });
 
+test('the revision path segment is stripped and only a matching revision is immutable', async (t) => {
+  const f = fixture(t);
+  const pinned = await f.fetch('/api/wvfs-zip/cache-game/__wvfs__archive-1/game.wasm');
+  assert.equal(pinned.status, 200);
+  assert.match(pinned.headers.get('Cache-Control') ?? '', /immutable/);
+  assert.deepEqual(new Uint8Array(await pinned.arrayBuffer()), new Uint8Array([0, 97, 115, 109]));
+  await f.flush();
+  const stale = await f.fetch('/api/wvfs-zip/cache-game/__wvfs__archive-0/game.wasm');
+  assert.equal(stale.status, 200);
+  assert.equal(stale.headers.get('Cache-Control'), 'public, no-cache');
+  await stale.arrayBuffer();
+  await f.flush();
+});
+
 test('cache failures fall back to delivery, and errors are never stored', async (t) => {
   const f = fixture(t);
   f.cache.match = async () => {
@@ -215,16 +229,16 @@ test('only explicitly pinned asset URLs receive immutable browser caching', asyn
   assert.equal(pinned.headers.get('X-WVFS-Cache'), 'HIT');
   await pinned.text();
   const pinnedSource = await cacheWvfsResponse(
-    new Request('https://sandbox.example/game.js?v=1'),
-    identity,
+    new Request('https://sandbox.example/game.js'),
+    { ...identity, pinnedEtag: '1' },
     load,
     f.waitUntil,
   );
   assert.match(pinnedSource.headers.get('Cache-Control') ?? '', /immutable/);
   await pinnedSource.text();
   const staleSource = await cacheWvfsResponse(
-    new Request('https://sandbox.example/game.js?v=other'),
-    identity,
+    new Request('https://sandbox.example/game.js'),
+    { ...identity, pinnedEtag: 'other' },
     load,
     f.waitUntil,
   );

@@ -66,11 +66,13 @@ export function injectBaseTag(htmlContent: string, postId: string, subPath: stri
   // smuggle String.replace $-patterns into the replacement string.
   const safeId = /^[A-Za-z0-9_-]{1,128}$/.test(postId) ? postId : 'invalid';
   const safeSub = /^[A-Za-z0-9_.\/\-]{0,256}$/.test(subPath) ? subPath.replace(/\$+/g, '') : '';
-  // Pinning the base to the archive revision makes every relative asset URL
-  // content-addressed, so sub-resources can be cached immutably in the browser
-  // (see cacheWvfsResponse). The revision is opaque metadata, never a path.
-  const revision = cacheKey && /^[A-Za-z0-9._-]{1,128}$/.test(cacheKey) ? `?v=${cacheKey}` : '';
-  const baseUrl = `/api/wvfs-zip/${safeId}/${safeSub}${revision}`;
+  // Pin the archive revision as a path segment, not a query: a query on <base>
+  // is dropped when a normal relative URL is resolved (per the URL spec), while
+  // a path segment is inherited by every sub-resource, including CSS url()s.
+  // The sandbox worker strips `__wvfs__<etag>/` before resolving the file and
+  // uses it to mark those responses immutable (see cacheWvfsResponse).
+  const revision = cacheKey ? `__wvfs__${encodeURIComponent(cacheKey).slice(0, 160)}/` : '';
+  const baseUrl = `/api/wvfs-zip/${safeId}/${revision}${safeSub}`;
   // ZIP games run with an opaque origin, so storage/cookie getters throw and
   // no-CORS images taint canvases. Seed compatibility shims before game scripts;
   // storage writes still relay to the trusted sandbox-origin broker.

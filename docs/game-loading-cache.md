@@ -14,8 +14,8 @@ every edge lookup, so blocking a payload also blocks warm entries.
 Cache identity includes the sandbox origin, post, resolved version, requested
 file, payload key, payload R2 ETag, and compatibility response revision. A new
 archive revision therefore cannot hit an older archive's response. Increment
-`RESPONSE_REVISION` in `src/lib/wvfs-response-cache.ts` whenever HTML injection
-changes; current sandbox CSP is applied after reading the cache.
+`RESPONSE_REVISION` in `functions/lib/wvfs-response-cache.ts` whenever HTML
+injection changes; current sandbox CSP is applied after reading the cache.
 
 The extracted R2 files and their manifest carry `wvfs-source-key` and
 `wvfs-source-etag` custom metadata. Files without matching metadata, including
@@ -28,10 +28,14 @@ be retried against the new source.
 HTML keeps `no-cache, no-transform` so compatibility and policy updates reach
 existing games. Unpinned asset URLs also revalidate because their contents can
 change when a new release becomes current. Responses include a weak ETag so
-unchanged resources can return 304 without sending the body. Explicitly pinned
-asset URLs retain immutable browser caching. Edge cache TTL is independent of
-these browser directives. Cache API failures fall back to normal delivery;
-errors and responses with cookies are never stored.
+unchanged resources can return 304 without sending the body. The injected base
+href pins sub-resources to the archive revision with a path segment
+(`__wvfs__<etag>/`), because a query on `<base>` is not inherited by relative
+URLs. The sandbox worker strips that segment before resolving the file and, when
+it matches the current payload ETag, serves the response as `immutable`; a stale
+segment still resolves but revalidates. Edge cache TTL is independent of these
+browser directives. Cache API failures fall back to normal delivery; errors and
+responses with cookies are never stored.
 
 GET and HEAD use the same validators and cache policy. Root-relative asset
 fallbacks use the same payload resolution, scan gate, and response cache as the
