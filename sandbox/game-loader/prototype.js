@@ -75,6 +75,37 @@ function unzip(bytes) {
     worker.postMessage(bytes, [bytes]);
   });
 }
+// Expand one entry at a time while the archive downloads. onFile receives each
+// complete file; resolves with the entry point once the stream ends.
+function unzipStream(stream, onFile) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker('/game-loader/generated/unzip-worker.js', { type: 'module' });
+    const timeout = setTimeout(() => {
+      worker.terminate();
+      reject(new Error('ZIP streaming timed out'));
+    }, 60000);
+    const finish = (error, entry) => {
+      clearTimeout(timeout);
+      worker.terminate();
+      if (error) reject(error);
+      else resolve(entry);
+    };
+    worker.onmessage = (event) => {
+      const data = event.data;
+      if (data?.ok && data.type === 'file') {
+        onFile({ path: data.path, bytes: data.bytes });
+        return;
+      }
+      if (data?.ok && data.type === 'done') {
+        finish(undefined, data.entry);
+        return;
+      }
+      finish(new Error(data?.error ?? 'ZIP streaming failed'));
+    };
+    worker.onerror = () => finish(new Error('ZIP worker failed'));
+    worker.postMessage({ type: 'stream', stream }, [stream]);
+  });
+}
 async function play(files) {
   validateFiles(files);
   container.replaceChildren();
@@ -206,7 +237,9 @@ if (publicMode) {
   // A failed SW must not stop a public game's WVFS fallback.
   void swReady.catch(() => {});
   import('./public-player.js')
-    .then(({ startPublicPlayer }) => startPublicPlayer({ cacheRequest, unzip, play, container, status, metrics }))
+    .then(({ startPublicPlayer }) =>
+      startPublicPlayer({ cacheRequest, unzip, unzipStream, play, container, status, metrics }),
+    )
     .catch((error) => {
       status.textContent = String(error);
       status.dataset.state = 'error';

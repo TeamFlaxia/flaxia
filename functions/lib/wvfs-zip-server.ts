@@ -689,7 +689,7 @@ export async function serveFileFromWvfs(
         const baseSubPath = resolvedPath.includes('/')
           ? resolvedPath.substring(0, resolvedPath.lastIndexOf('/') + 1)
           : '';
-        const modifiedHtml = injectBaseTag(withoutCsp, postId, baseSubPath);
+        const modifiedHtml = injectBaseTag(withoutCsp, postId, baseSubPath, source?.etag);
         cached = cacheHtml(cacheKey, new TextEncoder().encode(modifiedHtml));
       }
       fileData = cached;
@@ -766,13 +766,17 @@ function rewriteLocalAbsolutePaths(htmlContent: string): string {
   return htmlContent;
 }
 
-export function injectBaseTag(htmlContent: string, postId: string, subPath: string = ''): string {
+export function injectBaseTag(htmlContent: string, postId: string, subPath: string = '', cacheKey?: string): string {
   // #92: postId/subPath land inside an HTML attribute. Identifiers are
   // server-minted, but a hostile value must never break out of the quote or
   // smuggle String.replace $-patterns into the replacement string.
   const safeId = /^[A-Za-z0-9_-]{1,128}$/.test(postId) ? postId : 'invalid';
   const safeSub = /^[A-Za-z0-9_.\/\-]{0,256}$/.test(subPath) ? subPath.replace(/\$+/g, '') : '';
-  const baseUrl = `/api/wvfs-zip/${safeId}/${safeSub}`;
+  // Pinning the base to the archive revision makes every relative asset URL
+  // content-addressed, so sub-resources can be cached immutably in the browser
+  // (see cacheWvfsResponse). The revision is opaque metadata, never a path.
+  const revision = cacheKey && /^[A-Za-z0-9._-]{1,128}$/.test(cacheKey) ? `?v=${cacheKey}` : '';
+  const baseUrl = `/api/wvfs-zip/${safeId}/${safeSub}${revision}`;
   // ZIP games run with an opaque origin, so storage/cookie getters throw and
   // no-CORS images taint canvases. Seed compatibility shims before game scripts;
   // storage writes still relay to the trusted sandbox-origin broker.
@@ -1063,7 +1067,7 @@ export async function serveFileFromR2(
       const baseSubPath = resolvedPath.includes('/')
         ? resolvedPath.substring(0, resolvedPath.lastIndexOf('/') + 1)
         : '';
-      const modifiedHtml = injectBaseTag(withoutCsp, postId, baseSubPath);
+      const modifiedHtml = injectBaseTag(withoutCsp, postId, baseSubPath, source?.etag);
       cached = cacheHtml(cacheKey, new TextEncoder().encode(modifiedHtml));
       return new Response(new Uint8Array(cached), {
         headers: {

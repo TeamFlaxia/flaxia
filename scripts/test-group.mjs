@@ -224,6 +224,8 @@ const groups = {
     'file-scans',
     'game-loader',
     'game-loader-fallback',
+    'game-loader-race',
+    'game-loader-stream',
     'games-visibility-fixes',
     'game-sdk',
     'game-sdk-protocol-sync',

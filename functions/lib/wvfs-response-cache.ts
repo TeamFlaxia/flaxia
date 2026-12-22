@@ -52,8 +52,14 @@ export async function cacheWvfsResponse(
   headers.set('X-WVFS-Cache', hit ? 'HIT' : 'MISS');
   // Unversioned URLs can switch to another archive. Revalidate in the browser;
   // the edge entry below has a separate TTL and a source-specific cache key.
-  const pinnedVersion = !!identity.versionId && new URL(request.url).searchParams.get('version') === identity.versionId;
-  const browserCacheControl = pinnedVersion ? 'public, max-age=31536000, immutable' : 'public, no-cache';
+  // A URL pinned to the archive revision (`?v=<etag>`, injected into the game's
+  // base href) or to a game version is content-addressed: it can never resolve
+  // to different bytes, so the browser may keep it forever.
+  const requestUrl = new URL(request.url);
+  const pinnedVersion = !!identity.versionId && requestUrl.searchParams.get('version') === identity.versionId;
+  const pinnedSource = !!identity.payloadEtag && requestUrl.searchParams.get('v') === identity.payloadEtag;
+  const browserCacheControl =
+    pinnedVersion || pinnedSource ? 'public, max-age=31536000, immutable' : 'public, no-cache';
   headers.set('Cache-Control', browserCacheControl);
   response = new Response(response.body, { status: response.status, headers });
 

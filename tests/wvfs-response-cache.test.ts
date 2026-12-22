@@ -113,7 +113,8 @@ test('HTML revalidation returns 304 without rereading or rewriting HTML', async 
   const f = fixture(t);
   const path = '/api/wvfs-zip/cache-game/index.html?runtime=2';
   const cold = await f.fetch(path);
-  assert.match(await cold.text(), /<base href=/);
+  const html = await cold.text();
+  assert.match(html, /<base href="\/api\/wvfs-zip\/cache-game\/\?v=archive-1">/);
   assert.equal(cold.headers.get('Cache-Control'), 'public, no-cache, no-transform');
   await f.flush();
   const reads = f.reads();
@@ -213,6 +214,22 @@ test('only explicitly pinned asset URLs receive immutable browser caching', asyn
   assert.match(pinned.headers.get('Cache-Control') ?? '', /immutable/);
   assert.equal(pinned.headers.get('X-WVFS-Cache'), 'HIT');
   await pinned.text();
+  const pinnedSource = await cacheWvfsResponse(
+    new Request('https://sandbox.example/game.js?v=1'),
+    identity,
+    load,
+    f.waitUntil,
+  );
+  assert.match(pinnedSource.headers.get('Cache-Control') ?? '', /immutable/);
+  await pinnedSource.text();
+  const staleSource = await cacheWvfsResponse(
+    new Request('https://sandbox.example/game.js?v=other'),
+    identity,
+    load,
+    f.waitUntil,
+  );
+  assert.equal(staleSource.headers.get('Cache-Control'), 'public, no-cache');
+  await staleSource.text();
 });
 
 test('without the Cache API or a source ETag the loader still works', async (t) => {

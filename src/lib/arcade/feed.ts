@@ -2,6 +2,7 @@
 // module exposes; availability probes and paging stay shared with the rest of
 // the app.
 import type { Game } from '../../types/game.js';
+import { prefetchGameContent } from '../arcade/content-prefetch.js';
 import { findAvailableArcadeGame } from '../arcade-availability.js';
 import { ArcadeAvailabilityPrefetch } from '../arcade-availability-prefetch.js';
 import { getRecommendationProfile, type RecommendationProfile } from '../vault/recommendation-profile.js';
@@ -167,10 +168,14 @@ export class ArcadeGameFeed {
     return selection;
   }
 
-  prefetchAhead(count = 2): void {
+  prefetchAhead(count = 3): void {
     for (let offset = 1; offset <= count; offset += 1) {
       const game = this.games[this.index + offset];
-      if (game) void this.availability.prefetch(game).catch(() => {});
+      if (!game) continue;
+      void this.availability.prefetch(game).catch(() => {});
+      // Warm the entry document and its critical assets while the current
+      // game plays; data saver is handled inside prefetchGameContent.
+      void prefetchGameContent(game, this.options.sandboxOrigin).catch(() => {});
     }
   }
 

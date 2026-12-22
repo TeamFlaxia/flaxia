@@ -319,7 +319,7 @@ async function serveWvfsFile(
               /<meta[^>]*http-equiv=["']Content-Security-Policy["'][^>]*\/?>/gi,
               '',
             );
-            const modifiedHtml = injectBaseTag(withoutCsp, postId);
+            const modifiedHtml = injectBaseTag(withoutCsp, postId, '', source?.etag);
             c.executionCtx.waitUntil(copyHtmlToWvfs(c.env.BUCKET, sourceKey, postId, source));
             return new Response(modifiedHtml, {
               headers: {

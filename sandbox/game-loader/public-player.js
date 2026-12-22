@@ -1,7 +1,7 @@
-import { launchWithFallback } from './launch.js';
+import { launchWithFallback, launchWithRace } from './launch.js';
 import { HASH_PATTERN, MAX_ZIP_BYTES } from './protocol.js';
 
-export async function startPublicPlayer({ cacheRequest, unzip, play, container, status, metrics }) {
+export async function startPublicPlayer({ cacheRequest, unzip, unzipStream, play, container, status, metrics }) {
   const postId = new URL(location.href).searchParams.get('post');
   const version = new URL(location.href).searchParams.get('v');
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(postId ?? '')) throw new Error('A public post ID is required');
@@ -34,69 +34,130 @@ export async function startPublicPlayer({ cacheRequest, unzip, play, container, 
   backgroundStatus.id = 'cache-status';
   metrics.after(backgroundStatus);
   const started = performance.now();
-  const result = await launchWithFallback({
-    probe: () => (descriptor.cacheable ? cacheRequest({ type: 'READ_ARCHIVE', hash: descriptor.revision }) : null),
-    playCached: (cached) => play(cached.files),
-    playWvfs: () =>
-      new Promise((resolve, reject) => {
-        container.replaceChildren();
-        const iframe = document.createElement('iframe');
-        iframe.title = 'WVFS game';
-        iframe.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-forms allow-popups');
-        iframe.referrerPolicy = 'no-referrer';
-        const timeout = setTimeout(() => reject(new Error('WVFS navigation timed out')), 30000);
-        iframe.onload = () => {
-          clearTimeout(timeout);
-          resolve();
-        };
-        iframe.onerror = () => {
-          clearTimeout(timeout);
-          reject(new Error('WVFS navigation failed'));
-        };
-        iframe.src = wvfsUrl.href;
-        container.appendChild(iframe);
-      }),
-    schedule: async (task) => {
-      if (!descriptor.cacheable || document.hidden || navigator.connection?.saveData || controller.signal.aborted)
-        return;
-      // Give the displayed WVFS document a paint opportunity before any ZIP work.
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      if (document.hidden || controller.signal.aborted) return;
-      await new Promise((resolve) => {
-        const run = () => resolve(task());
-        if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 3000 });
-        else setTimeout(run, 300);
-      });
-    },
-    warm: async () => {
-      if (controller.signal.aborted) return;
-      backgroundStatus.dataset.state = 'warming';
-      backgroundStatus.textContent = 'WVFS is displayed. Preparing the next launch in the background…';
-      try {
-        const response = await fetch(archiveUrl, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
-        if (!response.ok) throw new Error(`Archive unavailable (${response.status})`);
-        const bytes = await response.arrayBuffer();
-        if (bytes.byteLength > MAX_ZIP_BYTES) throw new Error(`ZIP exceeds ${MAX_ZIP_BYTES / (1024 * 1024)} MB`);
-        const files = await unzip(bytes);
+
+  const readArchive = () => cacheRequest({ type: 'READ_ARCHIVE', hash: descriptor.revision });
+
+  // Download + expand + persist. The expanded files are what the local player
+  // consumes; persistence is what makes the next launch skip the network.
+  const extractArchive = async () => {
+    const response = await fetch(archiveUrl, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+    if (!response.ok) throw new Error(`Archive unavailable (${response.status})`);
+    const declared = Number(response.headers.get('Content-Length') ?? '');
+    if (Number.isFinite(declared) && declared > MAX_ZIP_BYTES)
+      throw new Error(`ZIP exceeds ${MAX_ZIP_BYTES / (1024 * 1024)} MB`);
+    let files;
+    if (unzipStream && response.body) {
+      files = [];
+      await unzipStream(response.body, (file) => files.push(file));
+    } else {
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength > MAX_ZIP_BYTES) throw new Error(`ZIP exceeds ${MAX_ZIP_BYTES / (1024 * 1024)} MB`);
+      files = await unzip(bytes);
+    }
+    if (controller.signal.aborted) throw new Error('Archive preparation aborted');
+    await cacheRequest(
+      { type: 'WRITE_ARCHIVE', hash: descriptor.revision, files },
+      files.map((file) => file.bytes),
+    );
+    return files;
+  };
+
+  const setBackgroundStatus = (state, text) => {
+    backgroundStatus.dataset.state = state;
+    backgroundStatus.textContent = text;
+  };
+
+  const playWvfs = ({ hideUntilLoad = false } = {}) =>
+    new Promise((resolve, reject) => {
+      container.replaceChildren();
+      const iframe = document.createElement('iframe');
+      iframe.title = 'WVFS game';
+      iframe.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-forms allow-popups');
+      iframe.referrerPolicy = 'no-referrer';
+      // A race handoff must never be visible: WVFS appears only once loaded.
+      if (hideUntilLoad) iframe.style.opacity = '0';
+      const timeout = setTimeout(() => reject(new Error('WVFS navigation timed out')), 30000);
+      iframe.onload = () => {
+        clearTimeout(timeout);
+        if (hideUntilLoad) iframe.style.opacity = '1';
+        resolve();
+      };
+      iframe.onerror = () => {
+        clearTimeout(timeout);
+        reject(new Error('WVFS navigation failed'));
+      };
+      iframe.src = wvfsUrl.href;
+      container.appendChild(iframe);
+    });
+
+  const canRace =
+    descriptor.cacheable && !document.hidden && !navigator.connection?.saveData && !controller.signal.aborted;
+
+  let result;
+  if (canRace) {
+    result = await launchWithRace({
+      probe: readArchive,
+      playCached: (cached) => play(cached.files),
+      playWvfs: playWvfs({ hideUntilLoad: true }),
+      prepareLocal: async () => {
+        setBackgroundStatus('warming', 'Preparing a local copy while WVFS loads…');
+        try {
+          await extractArchive();
+          const cached = await readArchive();
+          if (!cached) throw new Error('Cache readback was incomplete');
+          setBackgroundStatus('saved', 'Expanded assets saved for the next launch.');
+          return cached.files;
+        } catch (error) {
+          setBackgroundStatus('error', 'Background cache unavailable. WVFS playback continues.');
+          throw error;
+        }
+      },
+      playLocal: (files) => play(files),
+    });
+  } else {
+    result = await launchWithFallback({
+      probe: () => (descriptor.cacheable ? readArchive() : null),
+      playCached: (cached) => play(cached.files),
+      playWvfs: playWvfs(),
+      schedule: async (task) => {
+        if (!descriptor.cacheable || document.hidden || navigator.connection?.saveData || controller.signal.aborted)
+          return;
+        // Give the displayed WVFS document a paint opportunity before any ZIP work.
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (document.hidden || controller.signal.aborted) return;
+        await new Promise((resolve) => {
+          const run = () => resolve(task());
+          if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 3000 });
+          else setTimeout(run, 300);
+        });
+      },
+      warm: async () => {
         if (controller.signal.aborted) return;
-        await cacheRequest(
-          { type: 'WRITE_ARCHIVE', hash: descriptor.revision, files },
-          files.map((file) => file.bytes),
-        );
-        backgroundStatus.dataset.state = 'saved';
-        backgroundStatus.textContent = 'Expanded assets saved for the next launch.';
-      } catch (error) {
-        backgroundStatus.dataset.state = 'error';
-        backgroundStatus.textContent = 'Background cache unavailable. WVFS playback continues.';
-        throw error;
-      }
-    },
-  });
+        setBackgroundStatus('warming', 'WVFS is displayed. Preparing the next launch in the background…');
+        try {
+          await extractArchive();
+          setBackgroundStatus('saved', 'Expanded assets saved for the next launch.');
+        } catch (error) {
+          setBackgroundStatus('error', 'Background cache unavailable. WVFS playback continues.');
+          throw error;
+        }
+      },
+    });
+  }
+
   status.dataset.state = 'ready';
-  status.textContent = result.mode === 'wvfs' ? 'Playing through WVFS.' : 'Playing from the local asset cache.';
+  status.textContent =
+    result.mode === 'local'
+      ? 'Playing from the locally prepared copy.'
+      : result.mode === 'cache'
+        ? 'Playing from the local asset cache.'
+        : 'Playing through WVFS.';
   metrics.textContent = JSON.stringify({
     mode: result.mode,
-    fallbackReason: result.reason,
+    fallbackReason: result.reason ?? null,
+    decisionMs: result.timings?.decisionMs,
+    wvfsMs: result.timings?.wvfsMs,
+    localMs: result.timings?.localMs,
     navigationReadyMs: Math.round(performance.now() - started),
   });
 }
