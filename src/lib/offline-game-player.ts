@@ -1,6 +1,9 @@
 import { t } from './i18n.ts';
 import { offlineGames } from './native-offline-games.ts';
 import { OFFLINE_GAME_SHELL } from './offline-game-shell.generated.ts';
+import { showToast } from './toast.ts';
+
+let saveFailureShown = false;
 
 export async function executeDownloadedGame(postId: string, container: HTMLElement, versionId?: string) {
   const files = await offlineGames?.files(postId, versionId);
@@ -54,7 +57,11 @@ export async function executeDownloadedGame(postId: string, container: HTMLEleme
         try {
           localStorage.setItem(storageKey, text);
         } catch {
-          /* storage quota */
+          // The game keeps running as if the save succeeded; say it once.
+          if (!saveFailureShown) {
+            saveFailureShown = true;
+            showToast(t('game_storage.save_failed'), true);
+          }
         }
         return;
       }

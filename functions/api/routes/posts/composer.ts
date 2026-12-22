@@ -388,6 +388,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
     let attachmentInputs: AttachmentInput[] | undefined;
     let visibility: PostVisibility = 'public';
     let visibilityInput: unknown = 'public';
+    let pollError = false;
 
     if (contentType?.includes('multipart/form-data')) {
       const formData = await c.req.formData();
@@ -671,27 +672,26 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       }
       try {
         const pollId = crypto.randomUUID();
-        await c.env.DB.prepare(`
-          INSERT INTO polls (id, post_id, question, multiple_choice, ends_at)
-          VALUES (?, ?, ?, ?, ?)
-        `)
-          .bind(pollId, postId, pollData.question, pollData.multipleChoice ? 1 : 0, pollData.endsAt || null)
-          .run();
-
-        const optionIds: string[] = [];
-        const optionStmts = pollData.options.map((label: string) => {
-          const optId = crypto.randomUUID();
-          optionIds.push(optId);
-          return c.env.DB.prepare('INSERT INTO poll_options (id, poll_id, label) VALUES (?, ?, ?)').bind(
-            optId,
+        const optionStmts = pollData.options.map((label: string) =>
+          c.env.DB.prepare('INSERT INTO poll_options (id, poll_id, label) VALUES (?, ?, ?)').bind(
+            crypto.randomUUID(),
             pollId,
             label,
-          );
-        });
-        await c.env.DB.batch(optionStmts);
+          ),
+        );
+        // One batch: a poll row can never be left without its options.
+        await c.env.DB.batch([
+          c.env.DB.prepare(`
+            INSERT INTO polls (id, post_id, question, multiple_choice, ends_at)
+            VALUES (?, ?, ?, ?, ?)
+          `).bind(pollId, postId, pollData.question, pollData.multipleChoice ? 1 : 0, pollData.endsAt || null),
+          ...optionStmts,
+        ]);
       } catch (e) {
         console.error('Failed to create poll:', e);
-        // Don't fail post creation if poll creation fails
+        // The post itself is kept, but the client must tell the user the poll
+        // did not make it instead of publishing it silently without one.
+        pollError = true;
       }
     }
 
@@ -973,7 +973,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       }
     }
 
-    return c.json({ post: fullPost });
+    return c.json({ post: fullPost, ...(pollError ? { pollError: true } : {}) });
   } catch (error: unknown) {
     console.error('Post creation error:', error);
     return c.json({ error: 'Internal server error' }, 500);

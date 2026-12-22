@@ -6,6 +6,7 @@ import type { AdminUser } from '../admin/users-types.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
+import { showToast } from '../toast.ts';
 
 let users = $state<AdminUser[]>([]);
 let searchQuery = $state('');
@@ -51,6 +52,7 @@ async function deleteUser(user: AdminUser): Promise<void> {
     users = users.filter((entry) => entry.id !== user.id);
   } catch (error) {
     console.error('Delete user error:', error);
+    showToast(t('admin_users.delete_failed'), true);
   }
 }
 

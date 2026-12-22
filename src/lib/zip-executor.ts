@@ -2,6 +2,7 @@ import type JSZipType from 'jszip';
 import { validateFileType } from '../../shared/file-extensions.ts';
 import { ZIP_MAX_FILE_COUNT, ZIP_MAX_TOTAL_SIZE } from '../../shared/zip-constants.ts';
 import { t } from './i18n.ts';
+import { showToast } from './toast.ts';
 
 export interface ZipExecutorHandle {
   destroy: () => void;
@@ -201,28 +202,29 @@ function createSandboxIframe(
   fullscreenBtn.onclick = (event) => {
     event.preventDefault();
     event.stopPropagation();
+    const fullscreenFailed = (err: unknown) => {
+      console.warn('Fullscreen failed:', err);
+      showToast(t('fullscreen.failed'), true);
+    };
 
     try {
       if (document.fullscreenElement) {
-        document.exitFullscreen().catch((err) => {
-          console.warn('Exit fullscreen failed:', err);
-        });
+        document.exitFullscreen().catch(fullscreenFailed);
       } else if (iframeContainer.requestFullscreen) {
         iframeContainer.requestFullscreen().catch((err) => {
-          console.warn('Container fullscreen failed:', err);
           if (iframe.requestFullscreen) {
-            iframe.requestFullscreen().catch((err2) => {
-              console.warn('Iframe fullscreen failed:', err2);
-            });
+            iframe.requestFullscreen().catch(fullscreenFailed);
+          } else {
+            fullscreenFailed(err);
           }
         });
       } else if (iframe.requestFullscreen) {
-        iframe.requestFullscreen().catch((err) => {
-          console.warn('Iframe fullscreen failed:', err);
-        });
+        iframe.requestFullscreen().catch(fullscreenFailed);
+      } else {
+        fullscreenFailed(new Error('Fullscreen API unavailable'));
       }
     } catch (error) {
-      console.error('Fullscreen error:', error);
+      fullscreenFailed(error);
     }
   };
 

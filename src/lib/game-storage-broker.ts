@@ -6,6 +6,8 @@ import {
   replaceGameStorageSnapshot,
   setGameStorageValue,
 } from '../../sandbox/game-storage-runtime.js';
+import { t } from './i18n.ts';
+import { showToast } from './toast.ts';
 
 const STORAGE_FRAME_ID = 'flaxia-game-storage-broker';
 const STORAGE_FRAME_PATH = '/api/game-storage';
@@ -135,6 +137,7 @@ export async function loadLegacyGameStorage(sandboxOrigin: string, postId: strin
 export function connectGameStorage(iframe: HTMLIFrameElement, postId: string): () => void {
   const namespace = namespaceFor(postId);
   if (!namespace) return () => {};
+  let saveFailureShown = false;
   const onMessage = (event: MessageEvent<StorageMessage>) => {
     if (event.source !== iframe.contentWindow || event.origin !== 'null') return;
     const data = event.data;
@@ -151,6 +154,12 @@ export function connectGameStorage(iframe: HTMLIFrameElement, postId: string): (
       }
     } catch (error) {
       console.error('Could not persist game storage in Flaxia:', error);
+      // The game keeps running as if the save succeeded; say it once so the
+      // player knows before losing progress, not on every write.
+      if (!saveFailureShown) {
+        saveFailureShown = true;
+        showToast(t('game_storage.save_failed'), true);
+      }
     }
   };
 

@@ -34,6 +34,7 @@ let locked = $state(false);
 let loadError = $state('');
 let thread = $state<Thread | null>(null);
 let decryptedMessages: DecryptedMessage[] = [];
+let undecryptable = $state(0);
 let starred = $state(false);
 let replyText = $state('');
 let replyStatus = $state('');
@@ -85,6 +86,7 @@ async function loadThread(): Promise<void> {
   loading = true;
   notReady = false;
   loadError = '';
+  undecryptable = 0;
   try {
     const encrypted = await getThread(threadId);
     const reader = new MailReader(address);
@@ -95,6 +97,7 @@ async function loadThread(): Promise<void> {
       return;
     }
     decryptedMessages = decrypted.messages;
+    undecryptable = decrypted.undecryptable;
     const payloadList = await Promise.all(decrypted.messages.map((message) => reader.decryptPayload(message)));
     if (destroyed) return;
     const messages: MailMessage[] = decrypted.messages.map((message, index) => {
@@ -146,13 +149,16 @@ async function init(): Promise<void> {
 
 function toggleStar(event?: MouseEvent): void {
   const turningOn = !starred;
-  starred = !starred;
+  starred = turningOn;
   if (turningOn && event) triggerPop(event.currentTarget as HTMLElement);
   if (!thread) return;
   void applyMessageAction(
-    starred ? 'star' : 'unstar',
+    turningOn ? 'star' : 'unstar',
     thread.messages.map((message) => message.id),
-  ).catch(() => undefined);
+  ).catch(() => {
+    starred = !turningOn;
+    replyStatus = t('mail.action_failed');
+  });
 }
 
 function runAction(action: 'archive' | 'trash'): void {
@@ -343,6 +349,12 @@ onDestroy(() => {
           {/each}
         </div>
       </div>
+
+      {#if undecryptable > 0}
+        <p class="mail-thread-warning" role="status">
+          {t('mail.partial_unavailable', { count: undecryptable })}
+        </p>
+      {/if}
 
       {#each thread.messages as message (message.id)}
         <article class="mail-message">

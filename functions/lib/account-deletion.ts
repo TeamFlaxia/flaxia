@@ -260,8 +260,8 @@ export async function deleteAccount(
     if (await deleteMailAccount(env, userId)) {
       await db.prepare('DELETE FROM mail_deletion_outbox WHERE user_id = ?').bind(userId).run();
     }
-  } catch {
-    console.error('Failed to enqueue Flaxia Mail deletion for a deleted account');
+  } catch (error) {
+    console.error('Failed to enqueue Flaxia Mail deletion for a deleted account:', error);
   }
 
   // The durable outbox is drained by the scheduled worker. A single claimed

@@ -1,5 +1,6 @@
 import { ZIP_LOADING_TIMEOUT } from '../../shared/zip-constants.ts';
 import { t } from './i18n.js';
+import { showToast } from './toast.ts';
 
 export interface ZipIframeHandle {
   iframe: HTMLIFrameElement;
@@ -112,21 +113,26 @@ export function createZipSandboxIframe(
   fullscreenBtn.onclick = (event) => {
     event.preventDefault();
     event.stopPropagation();
+    const fullscreenFailed = () => showToast(t('fullscreen.failed'), true);
 
     try {
       if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
+        document.exitFullscreen().catch(fullscreenFailed);
       } else if (iframeContainer.requestFullscreen) {
         iframeContainer.requestFullscreen().catch(() => {
           if (iframe.requestFullscreen) {
-            iframe.requestFullscreen().catch(() => {});
+            iframe.requestFullscreen().catch(fullscreenFailed);
+          } else {
+            fullscreenFailed();
           }
         });
       } else if (iframe.requestFullscreen) {
-        iframe.requestFullscreen().catch(() => {});
+        iframe.requestFullscreen().catch(fullscreenFailed);
+      } else {
+        fullscreenFailed();
       }
     } catch {
-      // ignore
+      fullscreenFailed();
     }
   };
 

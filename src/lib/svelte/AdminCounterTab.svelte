@@ -5,6 +5,7 @@ import { onMount } from 'svelte';
 import type { CounterNotice } from '../admin/counter-types.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { t } from '../i18n.ts';
+import { showToast } from '../toast.ts';
 
 let notices = $state<CounterNotice[]>([]);
 let loaded = $state(false);
@@ -37,6 +38,7 @@ async function reject(notice: CounterNotice): Promise<void> {
     notices = notices.filter((entry) => entry.id !== notice.id);
   } catch (error) {
     console.error('Reject counter-notice error:', error);
+    showToast(t('admin_counter.reject_failed'), true);
   }
 }
 

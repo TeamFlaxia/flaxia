@@ -38,17 +38,21 @@ function readStore(store: Storage): string | null {
   }
 }
 
-function storageWrite(value: string): void {
+function storageWrite(value: string): boolean {
+  let stored = false;
   try {
     localStorage.setItem(PENDING_KEY, value);
+    stored = true;
   } catch {
     // Fall through to sessionStorage below (best-effort outside the WebView).
   }
   try {
     sessionStorage.setItem(PENDING_KEY, value);
+    stored = true;
   } catch {
-    // Both stores unavailable: the flow cannot complete, but do not throw.
+    // This store is unavailable too; report whether the other one worked.
   }
+  return stored;
 }
 
 function storageClear(): void {
@@ -126,7 +130,9 @@ export async function beginNativeAuthRedirect(
     state: randomToken(),
     returnTo: safeReturnPath(returnTo),
   };
-  storageWrite(JSON.stringify(pending));
+  // Without a persisted verifier the deep-link callback can never redeem the
+  // code, so do not strand the user in the browser: let the caller fall back.
+  if (!storageWrite(JSON.stringify(pending))) return false;
   const target = new URL('/login', AUTH_ORIGIN);
   target.searchParams.set('code_challenge', await challengeFor(pending.verifier));
   target.searchParams.set('state', pending.state);

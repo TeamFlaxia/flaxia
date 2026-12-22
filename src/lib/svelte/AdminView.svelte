@@ -19,6 +19,7 @@ const tabs: Array<{ id: AdminTab; labelKey: string }> = [
 
 let contentHost: HTMLDivElement;
 let denied = $state(false);
+let accessFailed = $state(false);
 
 onMount(() => {
   let cancelled = false;
@@ -26,7 +27,13 @@ onMount(() => {
   void (async () => {
     const access = await fetch('/api/admin/access', { credentials: 'include', cache: 'no-store' }).catch(() => null);
     if (cancelled) return;
-    if (!access?.ok) {
+    // A network failure is not a permission answer: showing "access denied"
+    // for an offline request would be misleading.
+    if (!access) {
+      accessFailed = true;
+      return;
+    }
+    if (!access.ok) {
       denied = true;
       return;
     }
@@ -65,7 +72,9 @@ onMount(() => {
       {/each}
     </div>
     <div class="admin-main" bind:this={contentHost}>
-      {#if denied}
+      {#if accessFailed}
+        <div class="admin-denied">{t('admin_layout.access_check_failed')}</div>
+      {:else if denied}
         <div class="admin-denied">{@html t('admin_layout.access_denied')}</div>
       {/if}
     </div>

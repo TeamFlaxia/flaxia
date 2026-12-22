@@ -278,7 +278,15 @@ maps.get('/maps/packs/:city/:kind', async (c) => {
   }
   const file = kind === 'pmtiles' ? 'map.pmtiles' : 'valhalla.tar';
   const key = `maps/${city}/${file}`;
-  const meta = await c.env.BUCKET.head(key).catch(() => null);
+  // `undefined` distinguishes a storage outage from a genuinely missing pack
+  // without naming a Cloudflare type outside the adapter boundary.
+  const meta = await c.env.BUCKET.head(key).catch((error) => {
+    console.error('Map pack head failed:', error);
+    return undefined;
+  });
+  if (meta === undefined) {
+    return c.json({ error: 'Pack unavailable' }, 503);
+  }
   if (!meta) {
     return c.json({ error: 'Pack not published' }, 404);
   }

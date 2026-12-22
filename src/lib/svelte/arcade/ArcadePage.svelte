@@ -37,6 +37,7 @@ async function loadArcadeModals(): Promise<void> {
     ArcadeModals = Component;
   } catch (error) {
     console.error('Failed to load Arcade modals:', error);
+    showToast(t('arcade.panel_load_failed'), true);
   } finally {
     modalsLoading = false;
   }

@@ -3,10 +3,11 @@
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 import { onMount } from 'svelte';
 import { maxUploadBytesForUser } from '../../../shared/upload-limits.ts';
+import { responseErrorMessage } from '../http-error.ts';
 import { t } from '../i18n.ts';
 import { gameUpdateFileError } from '../modals/dialog-logic.ts';
 import { attachModalBehavior, type ModalBehavior } from '../modals/modal-behavior.ts';
-import { uploadFileBody } from '../upload.ts';
+import { describeUploadFailure, uploadFileBody } from '../upload.ts';
 import { getSessionUser } from './session.ts';
 
 interface Props {
@@ -59,8 +60,7 @@ async function submit(): Promise<void> {
   try {
     const prepareResponse = await fetch(`/api/posts/${postId}/versions/prepare`, { method: 'POST' });
     if (!prepareResponse.ok) {
-      const err = (await prepareResponse.json().catch(() => ({}))) as { error?: string };
-      throw new Error(err.error || 'prepare failed');
+      throw new Error(await responseErrorMessage(prepareResponse, 'prepare failed'));
     }
     const prepare = (await prepareResponse.json()) as { versionId: string; zipUploadUrl: string };
 
@@ -68,7 +68,7 @@ async function submit(): Promise<void> {
     // Reuse the chunked uploader: anything above the 25MB single-request
     // ceiling is sent as 16MB parts and assembled in R2.
     const uploaded = await uploadFileBody(selectedFile, prepare.zipUploadUrl, 'application/zip');
-    if (!uploaded) throw new Error('upload failed');
+    if (!uploaded.ok) throw new Error(describeUploadFailure(uploaded));
 
     setStatus(t('game.update_status_committing'));
     const commitResponse = await fetch(`/api/posts/${postId}/versions/commit`, {
@@ -77,8 +77,7 @@ async function submit(): Promise<void> {
       body: JSON.stringify({ versionId: prepare.versionId, changelog }),
     });
     if (!commitResponse.ok) {
-      const err = (await commitResponse.json().catch(() => ({}))) as { error?: string };
-      throw new Error(err.error || 'commit failed');
+      throw new Error(await responseErrorMessage(commitResponse, 'commit failed'));
     }
     const committed = (await commitResponse.json().catch(() => ({}))) as {
       versionId?: string;

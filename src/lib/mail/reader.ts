@@ -62,6 +62,8 @@ export interface DecryptedMessage extends MailMessage {
 export interface DecryptedThread {
   thread: Pick<MailThreadDetail, 'id' | 'subject' | 'security' | 'labels'>;
   messages: DecryptedMessage[];
+  /** Messages dropped because their key or metadata could not be decrypted. */
+  undecryptable: number;
   attachments: Array<{
     id: string;
     messageId: string;
@@ -175,14 +177,19 @@ export class MailReader {
     const messages: DecryptedMessage[] = [];
     let subject = '';
     let security: MailSecurity = 'at_rest';
+    let undecryptable = 0;
 
     for (const row of response.messages) {
       const aadId = row.aad_id || row.id;
       const content = await this.contentKey(aadId, row.key);
-      if (!content) continue;
+      if (!content) {
+        undecryptable += 1;
+        continue;
+      }
       const meta = await this.decryptMetadata(content.key, aadId, row.meta_enc).catch(() => null);
       if (!meta) {
         content.key.fill(0);
+        undecryptable += 1;
         continue;
       }
       if (!subject) subject = meta.subject;
@@ -214,6 +221,7 @@ export class MailReader {
     return {
       thread: { id: response.thread.id, subject: subject || '(No subject)', security, labels: undefined },
       messages,
+      undecryptable,
       attachments: response.attachments.map((attachment) => ({
         id: attachment.id,
         messageId: attachment.message_id,

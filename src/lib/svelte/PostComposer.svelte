@@ -265,7 +265,8 @@ async function deleteDraft(id: string): Promise<void> {
     savedDrafts = savedDrafts.filter((d) => d.id !== id);
     onDraftSaved?.();
   } catch {
-    // keep the draft visible
+    // The draft stays visible; tell the user it was not deleted.
+    showToast(t('composer.draft_delete_failed'), true);
   }
 }
 
@@ -276,7 +277,7 @@ async function deleteAllDrafts(): Promise<void> {
     savedDrafts = [];
     onDraftSaved?.();
   } catch {
-    // best effort
+    showToast(t('composer.draft_delete_all_failed'), true);
   }
 }
 
@@ -697,6 +698,7 @@ async function submit(): Promise<void> {
       poll,
       quotedPostId: quotedPost?.id ?? undefined,
       visibility,
+      onWarning: (message) => showToast(message, true),
     });
     text = '';
     if (textarea) textarea.value = '';

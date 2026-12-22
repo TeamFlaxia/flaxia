@@ -107,13 +107,10 @@ async function submit(): Promise<void> {
   submitting = true;
   try {
     const prepared = await prepareGamePost(file);
-    if (!prepared?.zipUploadUrl || !prepared?.zipKey) throw new Error('Failed to prepare post');
 
-    const uploaded = await uploadGameFile(file, prepared.zipUploadUrl);
-    if (!uploaded) throw new Error('Failed to upload game file');
+    await uploadGameFile(file, prepared.zipUploadUrl);
 
-    const committed = await commitGamePost(prepared.postId, prepared.zipKey, value, selectedThumbnail);
-    if (!committed) throw new Error('Failed to publish game');
+    await commitGamePost(prepared.postId, prepared.zipKey, value, selectedThumbnail);
 
     showToast(t('arcade.upload_success'));
     submitting = false;
@@ -121,7 +118,8 @@ async function submit(): Promise<void> {
     onUploaded(prepared.postId);
   } catch (error) {
     console.error('Game upload failed:', error);
-    showToast(t('arcade.upload_failed'), true);
+    const detail = error instanceof Error ? error.message : '';
+    showToast(detail || t('arcade.upload_failed'), true);
     submitting = false;
   }
 }

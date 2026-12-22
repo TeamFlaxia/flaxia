@@ -2,7 +2,9 @@
 // Svelte composer can reuse the exact request/response handling.
 import { attachmentMimeType, getMimeType } from '../../../shared/file-extensions.ts';
 import type { Post, PostVisibility } from '../../../shared/types/post.ts';
-import { uploadFileBody } from '../upload.ts';
+import { responseErrorMessage } from '../http-error.ts';
+import { t } from '../i18n.ts';
+import { describeUploadFailure, uploadFileBody } from '../upload.ts';
 import type { PollData } from './logic.ts';
 
 interface PreparedUpload {
@@ -19,7 +21,7 @@ async function preparePost(selectedFile: File): Promise<{ postId: string; upload
     credentials: 'include',
     body: JSON.stringify({ filename: selectedFile.name, contentType }),
   });
-  if (!response.ok) throw new Error(await errorMessage(response, 'Failed to prepare post'));
+  if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to prepare post'));
   const result = (await response.json()) as {
     postId: string;
     uploadUrl?: string;
@@ -49,30 +51,19 @@ async function prepareAttachments(files: File[]): Promise<{ postId: string; uplo
       files: files.map((file) => ({ filename: file.name, contentType: file.type || getMime(file.name) })),
     }),
   });
-  if (!response.ok) throw new Error(await errorMessage(response, 'Failed to prepare post'));
+  if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to prepare post'));
   const result = (await response.json()) as { postId: string; uploads: PreparedUpload[] };
   if (!result.postId || !Array.isArray(result.uploads)) throw new Error('Invalid prepare response');
   return result;
 }
 
-async function uploadFile(file: File, uploadUrl: string): Promise<boolean> {
-  return uploadFileBody(file, uploadUrl, file.type || getMime(file.name));
+async function uploadFile(file: File, uploadUrl: string): Promise<void> {
+  const result = await uploadFileBody(file, uploadUrl, file.type || getMime(file.name));
+  if (!result.ok) throw new Error(describeUploadFailure(result));
 }
 
 function getMime(name: string): string {
   return attachmentMimeType(name) || 'application/octet-stream';
-}
-
-async function errorMessage(response: Response, fallback: string): Promise<string> {
-  let message = fallback;
-  try {
-    const body = (await response.json()) as { error?: string };
-    if (body?.error) message += `: ${body.error}`;
-  } catch {
-    const text = await response.text().catch(() => '');
-    if (text) message += `: ${text.slice(0, 200)}`;
-  }
-  return message;
 }
 
 function extractHashtags(text: string): string[] {
@@ -83,11 +74,12 @@ function extractHashtags(text: string): string[] {
   return [...tags];
 }
 
-async function readCreatedPost(response: Response): Promise<Post> {
+async function readCreatedPost(response: Response, onWarning?: (message: string) => void): Promise<Post> {
   // The commit endpoint responds with `{ post }`; unwrap it at runtime so
   // callers receive the Post itself (the old `{ post: Post }['post']` cast was
   // type-only and silently returned the envelope).
-  const data = (await response.json()) as { post: Post };
+  const data = (await response.json()) as { post: Post; pollError?: boolean };
+  if (data.pollError) onWarning?.(t('composer.poll_create_failed'));
   return data.post;
 }
 
@@ -99,6 +91,8 @@ export interface SubmitInput {
   poll: PollData | null;
   quotedPostId?: string;
   visibility?: PostVisibility;
+  /** Called when the post was created but a secondary part (the poll) failed. */
+  onWarning?: (message: string) => void;
 }
 
 export async function submitPost(input: SubmitInput): Promise<Post> {
@@ -111,14 +105,12 @@ export async function submitPost(input: SubmitInput): Promise<Post> {
   if (input.selectedMedia.length > 0) {
     const prepared = await prepareAttachments(input.selectedMedia);
     postId = prepared.postId;
-    const results = await Promise.all(prepared.uploads.map((u, i) => uploadFile(input.selectedMedia[i], u.uploadUrl)));
-    if (results.some((ok) => !ok)) throw new Error('Failed to upload files');
+    await Promise.all(prepared.uploads.map((u, i) => uploadFile(input.selectedMedia[i], u.uploadUrl)));
     attachments = prepared.uploads.map((u) => ({ key: u.key, kind: u.kind }));
   } else if (input.selectedFile) {
     const prepared = await preparePost(input.selectedFile);
     postId = prepared.postId;
-    const ok = await uploadFile(input.selectedFile, prepared.upload.uploadUrl);
-    if (!ok) throw new Error('Failed to upload file');
+    await uploadFile(input.selectedFile, prepared.upload.uploadUrl);
     if (prepared.upload.kind === 'zip') zipKey = prepared.upload.key;
     else if (prepared.upload.kind === 'swf') swfKey = prepared.upload.key;
     else gifKey = prepared.upload.key;
@@ -136,8 +128,8 @@ export async function submitPost(input: SubmitInput): Promise<Post> {
     if (input.poll) form.append('poll', JSON.stringify(input.poll));
     if (input.quotedPostId) form.append('quotedPostId', input.quotedPostId);
     const response = await fetch('/api/posts/commit', { method: 'POST', credentials: 'include', body: form });
-    if (!response.ok) throw new Error(await errorMessage(response, 'Failed to create post'));
-    return readCreatedPost(response);
+    if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to create post'));
+    return readCreatedPost(response, input.onWarning);
   }
 
   const response = await fetch('/api/posts/commit', {
@@ -157,6 +149,6 @@ export async function submitPost(input: SubmitInput): Promise<Post> {
       quotedPostId: input.quotedPostId,
     }),
   });
-  if (!response.ok) throw new Error(await errorMessage(response, 'Failed to commit post'));
-  return readCreatedPost(response);
+  if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to commit post'));
+  return readCreatedPost(response, input.onWarning);
 }

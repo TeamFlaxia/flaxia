@@ -142,6 +142,7 @@ async function updateAdActive(ad: AdminAd): Promise<void> {
     ad.active = next ? 1 : 0;
   } catch (error) {
     console.error('Update ad error:', error);
+    showToast(t('admin_ads.update_failed'), true);
   }
 }
 
@@ -153,6 +154,7 @@ async function deleteAd(ad: AdminAd): Promise<void> {
     ads = ads.filter((entry) => entry.id !== ad.id);
   } catch (error) {
     console.error('Delete ad error:', error);
+    showToast(t('admin_ads.delete_failed'), true);
   }
 }
 

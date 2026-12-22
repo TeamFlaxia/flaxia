@@ -36,6 +36,7 @@ import {
 } from '../../lib/flaxia-auth';
 import { resumeAuthCredentialChange } from '../../lib/flaxia-auth-credentials';
 import { cancelStaleDirectCredentialChange, resumeDirectCredentialChange } from '../../lib/flaxia-direct-credentials';
+import { loginErrorResponse } from '../../lib/login-errors';
 import { NATIVE_APP_ORIGINS } from '../../lib/native-origins';
 import { checkRateLimit, getClientIp } from '../../lib/rate-limit';
 import { ensureNewcomerTitle } from '../../lib/titles';
@@ -646,8 +647,7 @@ auth.post('/login', async (c) => {
 
     return response;
   } catch (error: unknown) {
-    console.error('Login error:', error);
-    return c.json({ error: 'Invalid credentials' }, 401);
+    return loginErrorResponse(c, error, 'Login error');
   }
 });
 
@@ -718,8 +718,8 @@ auth.post('/login/verify', async (c) => {
     setSessionCookie(response, result.session.id);
     return response;
   } catch (error: unknown) {
-    console.error('SRP login/verify error:', error);
-    return c.json({ error: 'Invalid credentials' }, 401);
+    // verifySrpLogin returns null for bad credentials: a throw is not a wrong password.
+    return loginErrorResponse(c, error, 'SRP login/verify error');
   }
 });
 

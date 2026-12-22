@@ -1,7 +1,8 @@
 // Game upload logic shared by the Svelte modal. Pure helpers are unit tested;
 // the request helpers mirror the legacy three-step prepare → PUT → commit flow.
 import { getMimeType } from '../../../shared/file-extensions.ts';
-import { uploadFileBody } from '../upload.ts';
+import { responseErrorMessage } from '../http-error.ts';
+import { describeUploadFailure, uploadFileBody } from '../upload.ts';
 
 export const GAME_UPLOAD_EXTS = ['zip', 'html', 'htm'] as const;
 export const GAME_THUMBNAIL_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp'] as const;
@@ -64,53 +65,43 @@ export interface PreparedGamePost {
   zipUploadUrl: string;
 }
 
-export async function prepareGamePost(file: File): Promise<PreparedGamePost | null> {
-  try {
-    const response = await fetch('/api/posts/prepare', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        filename: file.name,
-        contentType: file.type || getMimeType(file.name),
-      }),
-    });
-    if (!response.ok) {
-      let errMsg = 'Failed to prepare post';
-      try {
-        const errBody = (await response.json()) as { error?: string };
-        if (errBody?.error) errMsg += `: ${errBody.error}`;
-      } catch {
-        // Keep the generic message when the error body is not JSON.
-      }
-      throw new Error(errMsg);
-    }
-    const result = (await response.json()) as {
-      postId: string;
-      zipUploadUrl?: string;
-      zipKey?: string;
-      swfUploadUrl?: string;
-      swfKey?: string;
-      gifUploadUrl?: string;
-      gifKey?: string;
-    };
-    if (result.zipUploadUrl && result.zipKey) {
-      return { postId: result.postId, zipKey: result.zipKey, zipUploadUrl: result.zipUploadUrl };
-    }
-    if (result.swfUploadUrl && result.swfKey) {
-      return { postId: result.postId, zipKey: result.swfKey, zipUploadUrl: result.swfUploadUrl };
-    }
-    if (result.gifUploadUrl && result.gifKey) {
-      return { postId: result.postId, zipKey: result.gifKey, zipUploadUrl: result.gifUploadUrl };
-    }
-    return null;
-  } catch {
-    return null;
+export async function prepareGamePost(file: File): Promise<PreparedGamePost> {
+  const response = await fetch('/api/posts/prepare', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({
+      filename: file.name,
+      contentType: file.type || getMimeType(file.name),
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, 'Failed to prepare post'));
   }
+  const result = (await response.json()) as {
+    postId: string;
+    zipUploadUrl?: string;
+    zipKey?: string;
+    swfUploadUrl?: string;
+    swfKey?: string;
+    gifUploadUrl?: string;
+    gifKey?: string;
+  };
+  if (result.zipUploadUrl && result.zipKey) {
+    return { postId: result.postId, zipKey: result.zipKey, zipUploadUrl: result.zipUploadUrl };
+  }
+  if (result.swfUploadUrl && result.swfKey) {
+    return { postId: result.postId, zipKey: result.swfKey, zipUploadUrl: result.swfUploadUrl };
+  }
+  if (result.gifUploadUrl && result.gifKey) {
+    return { postId: result.postId, zipKey: result.gifKey, zipUploadUrl: result.gifUploadUrl };
+  }
+  throw new Error('Failed to prepare post: no upload URL in the response');
 }
 
-export async function uploadGameFile(file: File, uploadUrl: string): Promise<boolean> {
-  return uploadFileBody(file, uploadUrl, getMimeType(file.name));
+export async function uploadGameFile(file: File, uploadUrl: string): Promise<void> {
+  const result = await uploadFileBody(file, uploadUrl, getMimeType(file.name));
+  if (!result.ok) throw new Error(describeUploadFailure(result));
 }
 
 export async function commitGamePost(
@@ -118,35 +109,32 @@ export async function commitGamePost(
   zipKey: string,
   title: string,
   thumbnail: File | null,
-): Promise<boolean> {
-  try {
-    if (thumbnail) {
-      const formData = new FormData();
-      formData.append('text', title);
-      formData.append('postId', postId);
-      formData.append('payloadKey', zipKey);
-      formData.append('thumbnail', thumbnail);
-      const response = await fetch('/api/posts/commit', {
-        method: 'POST',
-        credentials: 'include',
-        body: formData,
-      });
-      return response.ok;
-    }
-
+): Promise<void> {
+  if (thumbnail) {
+    const formData = new FormData();
+    formData.append('text', title);
+    formData.append('postId', postId);
+    formData.append('payloadKey', zipKey);
+    formData.append('thumbnail', thumbnail);
     const response = await fetch('/api/posts/commit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({
-        postId,
-        zipKey,
-        text: title,
-        hashtags: extractHashtags(title),
-      }),
+      body: formData,
     });
-    return response.ok;
-  } catch {
-    return false;
+    if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to publish game'));
+    return;
   }
+
+  const response = await fetch('/api/posts/commit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({
+      postId,
+      zipKey,
+      text: title,
+      hashtags: extractHashtags(title),
+    }),
+  });
+  if (!response.ok) throw new Error(await responseErrorMessage(response, 'Failed to publish game'));
 }

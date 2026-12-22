@@ -9,6 +9,7 @@ import { t } from '../i18n.ts';
 import { registerModal } from '../modal-state.js';
 import { nativeApiHref } from '../native-api.ts';
 import { navigate } from '../navigation.ts';
+import { showToast } from '../toast.ts';
 
 interface UserListItem {
   id: string;
@@ -101,6 +102,7 @@ async function toggleFollow(user: UserListItem): Promise<void> {
       users = users.map((entry) =>
         entry.username === user.username ? { ...entry, is_following: wasFollowing } : entry,
       );
+      showToast(t('follower_list.follow_failed'), true);
       return;
     }
     const result = (await response.json()) as { followers_count: number; following_count: number };
@@ -112,6 +114,7 @@ async function toggleFollow(user: UserListItem): Promise<void> {
   } catch (error) {
     console.error('Follow/unfollow error:', error);
     users = users.map((entry) => (entry.username === user.username ? { ...entry, is_following: wasFollowing } : entry));
+    showToast(t('follower_list.follow_failed'), true);
   } finally {
     busy = { ...busy, [user.username]: false };
   }

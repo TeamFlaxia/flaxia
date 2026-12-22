@@ -6,6 +6,7 @@
 import { onDestroy, onMount } from 'svelte';
 import type { Post } from '../../../shared/types/post.ts';
 import { t } from '../i18n.ts';
+import { showToast } from '../toast.ts';
 import { appendUniqueBy, uniqueBy } from '../unique.ts';
 import UserPostCard from './UserPostCard.svelte';
 import type { UserPostCardOptions } from './user-post-card.ts';
@@ -37,6 +38,7 @@ let posts = $state<Post[]>([]);
 let cursor: string | undefined;
 let hasMore = $state(true);
 let loading = $state(false);
+let loadError = $state('');
 let sentinel: HTMLDivElement;
 let observer: IntersectionObserver | null = null;
 let destroyed = false;
@@ -64,6 +66,7 @@ async function fetchPosts(activeCursor?: string) {
 async function loadInitialPosts(): Promise<void> {
   if (loading) return;
   loading = true;
+  loadError = '';
   try {
     const page = await fetchPosts();
     if (destroyed) return;
@@ -72,6 +75,7 @@ async function loadInitialPosts(): Promise<void> {
     hasMore = page.more;
   } catch (error) {
     console.error('Failed to load posts:', error);
+    if (!destroyed) loadError = t('timeline.load_failed');
   } finally {
     loading = false;
   }
@@ -88,6 +92,8 @@ async function loadMorePosts(): Promise<void> {
     hasMore = page.more;
   } catch (error) {
     console.error('Failed to load more posts:', error);
+    // Keep cursor/hasMore so the sentinel can retry on the next scroll.
+    showToast(t('timeline.load_failed'), true);
   } finally {
     loading = false;
   }
@@ -119,6 +125,12 @@ onDestroy(() => {
 </script>
 
 <div class="post-list">
+  {#if loadError && posts.length === 0}
+    <p class="post-list-error">
+      {loadError}
+      <button type="button" onclick={() => void loadInitialPosts()}>{t('common.retry')}</button>
+    </p>
+  {/if}
   {#each posts as post (post.id)}
     <UserPostCard {post} options={cardOptions} />
   {/each}
