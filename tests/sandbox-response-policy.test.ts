@@ -38,9 +38,7 @@ test('game HTML revalidates, prevents edge injection, and retains opaque sandbox
     },
   } as unknown as R2Bucket;
   const response = await worker.fetch(
-    new Request('https://sandbox.example/index.html', {
-      headers: { Referer: 'https://sandbox.example/api/wvfs-zip/policy-game/' },
-    }),
+    new Request('https://sandbox.example/api/wvfs-zip/policy-game/index.html'),
     { BUCKET: bucket, DB: undefined as unknown as D1Database, CACHE: scanCache },
     execution,
   );
@@ -73,9 +71,7 @@ test('unpinned root game assets revalidate and retain CORS', async () => {
     },
   } as unknown as R2Bucket;
   const response = await worker.fetch(
-    new Request('https://sandbox.example/game.wasm', {
-      headers: { Referer: 'https://sandbox.example/api/wvfs-zip/policy-game/' },
-    }),
+    new Request('https://sandbox.example/api/wvfs-zip/policy-game/game.wasm'),
     { BUCKET: bucket, DB: undefined as unknown as D1Database, CACHE: scanCache },
     execution,
   );
