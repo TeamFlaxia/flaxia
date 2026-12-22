@@ -57,7 +57,7 @@ const ZIP_PREVIEW_CSP = [
 
 const PDF_VIEWER_CSP = [
   "default-src 'none'",
-  "script-src 'self' 'sha256-G4/emu0SNnFJECp6THR3fUV6IVS9yM8Y/dhtETHdW+E=' 'wasm-unsafe-eval'",
+  "script-src 'self' 'sha256-ry1VlSIXNC/6Nh3K3r++uax6CMG5r2EjM4ePGJZhCdA=' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self' blob: data:",
@@ -192,7 +192,9 @@ async function serveWvfsFile(
         postResult = await getPubliclyVisiblePost<{ payload_key: string }>(c.env.DB, postId, 'payload_key');
         postResolved = true;
       } catch {
-        // proceed without post lookup on DB failure
+        // Fail closed: this origin has no session context, so an unresolved
+        // post must never reach version/ad/guessed zip+html key resolution.
+        return c.text('Not found', 404);
       }
     }
 
@@ -212,10 +214,9 @@ async function serveWvfsFile(
       }
     }
 
-    // Versioned archives are only reachable when the owning post is publicly
-    // visible (or the posts row could not be resolved, preserving the legacy
-    // DB-failure behavior).
-    if (c.env.DB && versionId && (!postResolved || postResult)) {
+    // Versioned archives are only reachable when the owning post resolved as
+    // publicly visible; an unresolved post can never reach this lookup.
+    if (c.env.DB && versionId && postResult) {
       try {
         const versionResult = (await c.env.DB.prepare(
           'SELECT payload_key FROM game_versions WHERE post_id = ? AND id = ?',
@@ -265,6 +266,10 @@ async function serveWvfsFile(
       // it must never serve `dm/` keys. The legacy `zip/`/`html/` fallback is
       // likewise gated on a publicly visible post: a bare R2 key guess must
       // not serve private payloads.
+      // Fail-closed invariant: with a DB configured the guessed `zip/`/`html/`
+      // fallback may only run for a post that resolved as publicly visible.
+      // A lookup throw returned 404 above; a null (private/draft/hidden) row
+      // is blocked here. No-DB dev/test keeps the legacy fallback.
       if (postResolved && !postResult) {
         return c.text('Not found', 404);
       }
@@ -472,23 +477,11 @@ app.get('/pdf/*', (c) => {
   return withPdfViewerCsp(new Response(body, { headers }));
 });
 
-app.notFound(async (c) => {
-  const referer = c.req.header('Referer') || '';
-  const wvfsMatch = referer.match(/\/api\/wvfs-zip\/([^/?#]+)/);
-  if (wvfsMatch && c.env.BUCKET) {
-    const postId = wvfsMatch[1];
-    const versionId = (() => {
-      try {
-        return new URL(referer).searchParams.get('version') ?? undefined;
-      } catch {
-        return undefined;
-      }
-    })();
-    const filePath = c.req.path.replace(/^\//, '') || 'index.html';
-    return serveWvfsFile(c, postId, filePath, versionId);
-  }
-  return c.text('Not found', 404);
-});
+// Sub-resource requests are served by the explicit `/api/wvfs-zip/:postId/*`
+// route (the injected <base href> keeps them under that prefix). The former
+// Referer-derived fallback is removed: `Referer` is attacker-controlled and
+// must never select a postId for file serving. Fail closed (404).
+app.notFound((c) => c.text('Not found', 404));
 
 export default {
   fetch: (request: Request, env: Bindings, ctx: ExecutionContext) => {

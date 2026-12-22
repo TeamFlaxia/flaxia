@@ -120,10 +120,10 @@ test('active ad payloads keep resolving when the posts row is private or missing
   assert.equal(response.status, 200);
 });
 
-test('a D1 outage preserves the legacy fail-open resolution', async () => {
+test('a D1 outage fails closed instead of serving an unresolved post', async () => {
   const { env } = envWithDb(null, null, { throwOnPosts: true });
   const response = await run(env);
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 404);
 });
 
 test('no DB binding preserves the legacy fallback behavior', async () => {

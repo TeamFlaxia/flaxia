@@ -193,10 +193,45 @@ const ALLOWED_PARENT_ORIGINS = new Set([
   'http://localhost:8787',
   'http://localhost:8788',
 ]);
+// The sandbox CSP also permits Cloudflare Pages preview deployments
+// (https://*.pages.dev) as frame ancestors; their concrete origin is only
+// known at runtime. Keep that in sync with the CSP's frame-ancestors list.
+function isAllowedParentOrigin(origin) {
+  if (ALLOWED_PARENT_ORIGINS.has(origin)) return true;
+  try {
+    const url = new URL(origin);
+    return (
+      url.protocol === 'https:' &&
+      url.hostname.endsWith('.pages.dev') &&
+      url.pathname === '/' &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
 let parentOrigin = null;
 
 function send(message) {
-  window.parent.postMessage(message, parentOrigin || '*');
+  if (parentOrigin) {
+    // Set only after the receive handler validated event.origin above.
+    window.parent.postMessage(message, parentOrigin);
+    return;
+  }
+  // Before the handshake: use the navigation referrer, which the browser
+  // sets from the parent document (not from an incoming message). When it is
+  // absent, post to the fixed allowlist; postMessage to a non-matching
+  // targetOrigin is a no-op, so only the real parent receives the message.
+  let referrerOrigin = null;
+  try {
+    referrerOrigin = new URL(document.referrer).origin;
+  } catch {}
+  const targets =
+    referrerOrigin && isAllowedParentOrigin(referrerOrigin)
+      ? [referrerOrigin]
+      : ALLOWED_PARENT_ORIGINS;
+  for (const origin of targets) window.parent.postMessage(message, origin);
 }
 
 function showStatus(text, isError) {
@@ -331,7 +366,8 @@ window.addEventListener('resize', () => {
 
 // Bytes arrive from the cross-origin parent over the typed bridge.
 window.addEventListener('message', (event) => {
-  if (event.source !== window.parent || !ALLOWED_PARENT_ORIGINS.has(event.origin)) return;
+  if (event.source !== window.parent || !isAllowedParentOrigin(event.origin)) return;
+  parentOrigin = event.origin;
   const data = event.data;
   if (
     !data ||
@@ -340,7 +376,6 @@ window.addEventListener('message', (event) => {
     data.requestId !== requestId ||
     !(data.bytes instanceof ArrayBuffer)
   ) return;
-  parentOrigin = event.origin;
   void openDocument(data.bytes);
 });
 

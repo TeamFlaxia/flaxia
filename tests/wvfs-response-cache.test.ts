@@ -151,18 +151,19 @@ test('HEAD uses the same validator and cache policy as GET without rereading the
   assert.equal(f.reads(), reads);
 });
 
-test('root asset fallback revalidates and checks the current scan verdict', async (t) => {
+test('root asset under the WVFS prefix revalidates and checks the current scan verdict', async (t) => {
   const f = fixture(t);
-  const headers = { Referer: 'https://sandbox.example/api/wvfs-zip/cache-game/' };
-  const cold = await f.fetch('/game.wasm', headers);
+  const cold = await f.fetch('/api/wvfs-zip/cache-game/game.wasm');
   assert.equal(cold.headers.get('Cache-Control'), 'public, no-cache');
   await cold.arrayBuffer();
   await f.flush();
-  const warm = await f.fetch('/game.wasm', headers);
+  const warm = await f.fetch('/api/wvfs-zip/cache-game/game.wasm');
   assert.equal(warm.headers.get('X-WVFS-Cache'), 'HIT');
   await warm.arrayBuffer();
   f.block();
-  const blocked = await f.fetch('/game.wasm', { ...headers, 'If-None-Match': cold.headers.get('ETag')! });
+  const blocked = await f.fetch('/api/wvfs-zip/cache-game/game.wasm', {
+    'If-None-Match': cold.headers.get('ETag')!,
+  });
   assert.equal(blocked.status, 404);
 });
 
