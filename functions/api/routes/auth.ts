@@ -36,6 +36,7 @@ import {
 } from '../../lib/flaxia-auth';
 import { resumeAuthCredentialChange } from '../../lib/flaxia-auth-credentials';
 import { cancelStaleDirectCredentialChange, resumeDirectCredentialChange } from '../../lib/flaxia-direct-credentials';
+import { loginErrorResponse } from '../../lib/login-errors';
 import { NATIVE_APP_ORIGINS } from '../../lib/native-origins';
 import { checkRateLimit, getClientIp } from '../../lib/rate-limit';
 import { ensureNewcomerTitle } from '../../lib/titles';
@@ -646,14 +647,7 @@ auth.post('/login', async (c) => {
 
     return response;
   } catch (error: unknown) {
-    console.error('Login error:', error);
-    if (error instanceof Error && error.message === 'Invalid credentials') {
-      return c.json({ error: 'Invalid credentials' }, 401);
-    }
-    if (error instanceof SyntaxError) return c.json({ error: 'Invalid request body' }, 400);
-    // Anything else (D1 outage, bug) is not a credential problem: saying
-    // "invalid credentials" sends users into a password reset for nothing.
-    return c.json({ error: 'Login failed' }, 500);
+    return loginErrorResponse(c, error, 'Login error');
   }
 });
 
@@ -724,11 +718,8 @@ auth.post('/login/verify', async (c) => {
     setSessionCookie(response, result.session.id);
     return response;
   } catch (error: unknown) {
-    console.error('SRP login/verify error:', error);
-    // verifySrpLogin returns null for bad credentials, so a throw here is an
-    // infrastructure or programming error, not a wrong password.
-    if (error instanceof SyntaxError) return c.json({ error: 'Invalid request body' }, 400);
-    return c.json({ error: 'Login failed' }, 500);
+    // verifySrpLogin returns null for bad credentials: a throw is not a wrong password.
+    return loginErrorResponse(c, error, 'SRP login/verify error');
   }
 });
 
