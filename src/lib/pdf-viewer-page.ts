@@ -42,6 +42,7 @@ export const PDF_VIEWER_HTML = `<!doctype html>
   }
   .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.3rem;
     flex: 0 0 auto;
@@ -57,12 +58,27 @@ export const PDF_VIEWER_HTML = `<!doctype html>
     border: 1px solid transparent;
     border-radius: 6px;
     padding: 0.3rem 0.55rem;
+    min-width: 28px;
+    min-height: 28px;
     font: inherit;
     line-height: 1;
     cursor: pointer;
   }
   .toolbar button:hover:not(:disabled) { background: #2a2e38; border-color: #3a3f4b; }
+  .toolbar button:focus-visible { outline: 2px solid #6ea8fe; outline-offset: 1px; }
   .toolbar button:disabled { opacity: 0.35; cursor: default; }
+  .page-input {
+    width: 3.2rem;
+    padding: 0.25rem;
+    border: 1px solid #2a2e38;
+    border-radius: 6px;
+    background: #0f1115;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .page-input:focus-visible { outline: 2px solid #6ea8fe; outline-offset: 1px; }
   .sep { color: #565c6a; padding: 0 0.2rem; }
   .grow { flex: 1 1 auto; }
   .indicator {
@@ -70,6 +86,11 @@ export const PDF_VIEWER_HTML = `<!doctype html>
     text-align: center;
     color: #b9bfcc;
     font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 560px) {
+    .toolbar { gap: 0.15rem; padding: 0.35rem; }
+    .indicator { min-width: 2.8rem; }
+    .sep { display: none; }
   }
   .stage {
     flex: 1 1 auto;
@@ -104,12 +125,14 @@ export const PDF_VIEWER_HTML = `<!doctype html>
 <body>
 <div class="toolbar" role="toolbar">
   <button id="prev" type="button">&#8249;</button>
-  <span class="indicator" id="indicator">&#8211; / &#8211;</span>
+  <input id="pageInput" class="page-input" type="number" min="1" value="1" inputmode="numeric" />
+  <span class="indicator" id="pageTotal">/ &#8211;</span>
   <button id="next" type="button">&#8250;</button>
   <span class="sep">|</span>
   <button id="zoomOut" type="button">&#8722;</button>
   <span class="indicator" id="zoomLabel">100%</span>
   <button id="zoomIn" type="button">+</button>
+  <button id="fit" type="button">&#8644;</button>
   <span class="grow"></span>
   <button id="download" type="button">&#8595;</button>
   <button id="close" type="button">&#10005;</button>
@@ -128,6 +151,9 @@ const STRINGS = {
     next: 'Next page',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
+    page: 'Page number',
+    fitWidth: 'Fit width',
+    fitPage: 'Fit page',
     download: 'Download',
     close: 'Close viewer',
   },
@@ -141,6 +167,9 @@ const STRINGS = {
     next: '次のページ',
     zoomIn: '拡大',
     zoomOut: '縮小',
+    page: 'ページ番号',
+    fitWidth: '幅に合わせる',
+    fitPage: 'ページ全体を表示',
     download: 'ダウンロード',
     close: 'ビューアを閉じる',
   },
@@ -159,6 +188,7 @@ setLabel('prev', s.prev);
 setLabel('next', s.next);
 setLabel('zoomIn', s.zoomIn);
 setLabel('zoomOut', s.zoomOut);
+setLabel('pageInput', s.page);
 setLabel('download', s.download);
 setLabel('close', s.close);
 
@@ -166,12 +196,14 @@ const stage = document.getElementById('stage');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const status = document.getElementById('status');
-const indicator = document.getElementById('indicator');
+const pageInput = document.getElementById('pageInput');
+const pageTotal = document.getElementById('pageTotal');
 const zoomLabel = document.getElementById('zoomLabel');
 const prevBtn = document.getElementById('prev');
 const nextBtn = document.getElementById('next');
 const zoomOutBtn = document.getElementById('zoomOut');
 const zoomInBtn = document.getElementById('zoomIn');
+const fitBtn = document.getElementById('fit');
 const downloadBtn = document.getElementById('download');
 
 let pdfjs = null;
@@ -179,6 +211,7 @@ let doc = null;
 let pageNum = 1;
 let numPages = 0;
 let zoom = 1;
+let fitMode = 'width';
 let rendering = false;
 let rerender = false;
 
@@ -244,19 +277,29 @@ function hideStatus() {
 }
 
 function updateToolbar() {
-  indicator.textContent = numPages ? pageNum + ' / ' + numPages : '\\u2013 / \\u2013';
+  if (document.activeElement !== pageInput) pageInput.value = String(pageNum);
+  pageInput.max = String(numPages || 1);
+  pageTotal.textContent = '/ ' + (numPages || '\\u2013');
   zoomLabel.textContent = Math.round(zoom * 100) + '%';
   prevBtn.disabled = !doc || pageNum <= 1;
   nextBtn.disabled = !doc || pageNum >= numPages;
   zoomOutBtn.disabled = !doc || zoom <= 0.5;
   zoomInBtn.disabled = !doc || zoom >= 4;
+  fitBtn.disabled = !doc;
+  fitBtn.textContent = fitMode === 'width' ? '\\u2194' : '\\u2921';
+  fitBtn.title = fitMode === 'width' ? s.fitPage : s.fitWidth;
+  fitBtn.setAttribute('aria-label', fitBtn.title);
   downloadBtn.disabled = !doc;
 }
 
 function baseScale(page) {
   const viewport = page.getViewport({ scale: 1 });
-  const available = Math.max(240, stage.clientWidth - 24);
-  return available / viewport.width;
+  const availableWidth = Math.max(240, stage.clientWidth - 24);
+  const availableHeight = Math.max(200, stage.clientHeight - 24);
+  if (fitMode === 'page') {
+    return Math.min(availableWidth / viewport.width, availableHeight / viewport.height);
+  }
+  return availableWidth / viewport.width;
 }
 
 async function renderPage() {
@@ -340,18 +383,52 @@ prevBtn.addEventListener('click', () => goTo(-1));
 nextBtn.addEventListener('click', () => goTo(1));
 zoomOutBtn.addEventListener('click', () => setZoom(zoom / 1.25));
 zoomInBtn.addEventListener('click', () => setZoom(zoom * 1.25));
+fitBtn.addEventListener('click', () => {
+  fitMode = fitMode === 'width' ? 'page' : 'width';
+  updateToolbar();
+  void renderPage();
+});
+pageInput.addEventListener('change', () => {
+  const next = Math.trunc(Number(pageInput.value));
+  if (!doc || !Number.isFinite(next)) {
+    updateToolbar();
+    return;
+  }
+  pageNum = Math.min(numPages, Math.max(1, next));
+  void renderPage();
+});
+stage.addEventListener(
+  'wheel',
+  (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setZoom(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1));
+  },
+  { passive: false },
+);
 downloadBtn.addEventListener('click', () => send({ type: 'VIEWER_DOWNLOAD', requestId: requestId }));
 document.getElementById('close').addEventListener('click', () =>
   send({ type: 'VIEWER_CLOSE', requestId: requestId }),
 );
 
 document.addEventListener('keydown', (event) => {
+  // Typing in the page field owns the keys.
+  if (event.target && event.target.tagName === 'INPUT') return;
   if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
     event.preventDefault();
     goTo(-1);
   } else if (event.key === 'ArrowRight' || event.key === 'PageDown') {
     event.preventDefault();
     goTo(1);
+  } else if (event.key === '+' || event.key === '=') {
+    event.preventDefault();
+    setZoom(zoom * 1.25);
+  } else if (event.key === '-') {
+    event.preventDefault();
+    setZoom(zoom / 1.25);
+  } else if (event.key === '0') {
+    event.preventDefault();
+    setZoom(1);
   } else if (event.key === 'Escape') {
     send({ type: 'VIEWER_CLOSE', requestId: requestId });
   }

@@ -12,15 +12,19 @@ import {
 } from '../composer/draft-visibility.ts';
 import {
   buildPollData,
+  canShrinkMedia,
   canSubmit,
   charMeter,
   fileExtension,
   isGameFile,
+  MIN_SHRINK_BYTES,
   POST_CHAR_LIMIT,
+  shrinkBudget,
   validateSubmission,
 } from '../composer/logic.ts';
 import { mountMediaList } from '../composer/media-list.ts';
 import { submitPost } from '../composer/submit.ts';
+import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import type { AttachPreviewHandle } from '../file-preview.ts';
 import { checkImageSizeLimit, detectAttachKind, renderFilePreview } from '../file-preview.ts';
 import { formatCount } from '../format.ts';
@@ -71,6 +75,8 @@ let text = $state('');
 let submitting = $state(false);
 let errorText = $state('');
 let vaultNotice = $state('');
+let shrinkNotice = $state('');
+let shrinking = $state(false);
 let selectedFile = $state<File | null>(null);
 let selectedMedia = $state<File[]>([]);
 let selectedThumbnail = $state<File | null>(null);
@@ -101,7 +107,7 @@ const maxMedia = $derived(user ? maxMediaAttachmentsForUser(user as never) : 1);
 const maxFileBytes = $derived(maxUploadBytesForUser(user as never));
 const maxTotalBytes = $derived(maxMediaTotalBytesForUser(user as never));
 const char = $derived(charMeter(text.length));
-const canPost = $derived(canSubmit(text, quotedPost, submitting));
+const canPost = $derived(canSubmit(text, quotedPost, submitting) && !shrinking);
 const progress = $derived(char.ratio.toFixed(3));
 
 onMount(() => {
@@ -357,6 +363,39 @@ function onAttachClick(slot: string): void {
   fileInput.click();
 }
 
+function formatMegabytes(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(1);
+}
+
+/**
+ * Offer to re-encode an over-limit video/audio file within `budget` bytes.
+ * Returns the smaller file, or null when the user declines or it cannot fit.
+ */
+async function offerShrink(file: File, budget: number): Promise<File | null> {
+  if (budget < MIN_SHRINK_BYTES) return null;
+  if (!(await confirmDialog(t('composer.shrink_offer', { max: formatMegabytes(budget) })))) return null;
+  shrinking = true;
+  shrinkNotice = t('composer.shrink_progress', { percent: 0 });
+  try {
+    // ffmpeg is heavy: only load it when a file actually needs shrinking.
+    const { shrinkMediaToFit } = await import('../composer/shrink-media.ts');
+    const output = await shrinkMediaToFit(file, Math.floor(budget * 0.95), (ratio) => {
+      const percent = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+      shrinkNotice = t('composer.shrink_progress', { percent });
+    });
+    shrinkNotice = '';
+    showToast(t('composer.shrink_done', { size: formatMegabytes(output.size) }));
+    return output;
+  } catch (error) {
+    console.error('Media shrink failed:', error);
+    shrinkNotice = '';
+    showToast(t('composer.shrink_failed'), true);
+    return null;
+  } finally {
+    shrinking = false;
+  }
+}
+
 async function onFilesPicked(files: File[]): Promise<void> {
   if (files.length === 0) return;
   const games = files.filter((file) => isGameFile(file.name));
@@ -388,16 +427,25 @@ async function onFilesPicked(files: File[]): Promise<void> {
       showToast(dimError, true);
       continue;
     }
-    const total = selectedMedia.reduce((sum, f) => sum + f.size, 0) + file.size;
+    const usedTotalBytes = selectedMedia.reduce((sum, f) => sum + f.size, 0);
+    let candidate = file;
+    if (
+      (candidate.size > maxFileBytes || usedTotalBytes + candidate.size > maxTotalBytes) &&
+      canShrinkMedia(candidate)
+    ) {
+      const shrunk = await offerShrink(candidate, shrinkBudget({ maxFileBytes, maxTotalBytes, usedTotalBytes }));
+      if (shrunk) candidate = shrunk;
+    }
+    const total = usedTotalBytes + candidate.size;
     if (total > maxTotalBytes) {
       showToast(t('composer.error_total_too_large', { max: Math.floor(maxTotalBytes / (1024 * 1024)) }), true);
       break;
     }
-    if (file.size > maxFileBytes) {
+    if (candidate.size > maxFileBytes) {
       showToast(t('composer.attach_over_size'), false);
       continue;
     }
-    selectedMedia = [...selectedMedia, file];
+    selectedMedia = [...selectedMedia, candidate];
   }
   renderMediaList();
 }
@@ -668,7 +716,7 @@ function onDrop(e: DragEvent): void {
 }
 
 async function submit(): Promise<void> {
-  if (submitting) return;
+  if (submitting || shrinking) return;
   const value = text.trim();
   if (!value) return;
   const issue = validateSubmission({
@@ -821,6 +869,9 @@ export function deleteAllDraftsPublic(): void {
 
     {#if errorText}
       <div class="composer-error">{errorText}</div>
+    {/if}
+    {#if shrinkNotice}
+      <div class="composer-vault-notice" role="status">{shrinkNotice}</div>
     {/if}
     {#if vaultNotice}
       <div class="composer-vault-notice">

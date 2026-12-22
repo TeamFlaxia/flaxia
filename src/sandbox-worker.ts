@@ -57,7 +57,7 @@ const ZIP_PREVIEW_CSP = [
 
 const PDF_VIEWER_CSP = [
   "default-src 'none'",
-  "script-src 'self' 'sha256-ry1VlSIXNC/6Nh3K3r++uax6CMG5r2EjM4ePGJZhCdA=' 'wasm-unsafe-eval'",
+  "script-src 'self' 'sha256-yycOqYL9BaNngo5Kyi8uDASsVTTN6jI7oEo5g7Z2x+c=' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self' blob: data:",

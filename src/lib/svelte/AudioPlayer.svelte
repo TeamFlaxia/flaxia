@@ -2,6 +2,8 @@
 import { onMount } from 'svelte';
 import { AudioVisualizer } from '../../components/AudioVisualizer.js';
 import { t } from '../../lib/i18n.ts';
+import { describeMediaError, describePlayRejection } from '../../lib/media/playback-error.ts';
+import { showToast } from '../../lib/toast.ts';
 
 interface Props {
   audioUrl: string;
@@ -50,6 +52,7 @@ let duration = $state(0);
 let bufferedEnd = $state(0);
 let loading = $state(true);
 let failed = $state(false);
+let errorDetail = $state('');
 let loaded = $state(false);
 let speedIndex = $state(1);
 let dragging = $state(false);
@@ -129,6 +132,18 @@ function maybeHideControls(): void {
   if (!audioEl.paused) hideControls();
 }
 
+function handlePlayFailure(error: unknown): void {
+  const message = describePlayRejection(error);
+  if (!message) return;
+  // A blocked autoplay is not a broken file: keep the controls usable.
+  if (error instanceof DOMException && error.name === 'NotAllowedError') {
+    showToast(message, true);
+    return;
+  }
+  errorDetail = message;
+  failed = true;
+}
+
 function togglePlay(): void {
   if (audioEl.paused || audioEl.ended) {
     // The init timer attaches src on a later tick; an early play click must
@@ -140,7 +155,7 @@ function togglePlay(): void {
     // The visualizer must be created after the src is attached, otherwise
     // the Web Audio source node severs the element → graph connection.
     ensureVisualizer();
-    void audioEl.play().catch(() => {});
+    void audioEl.play().catch(handlePlayFailure);
   } else {
     audioEl.pause();
   }
@@ -175,8 +190,12 @@ function cycleSpeed(): void {
 
 function retry(): void {
   failed = false;
+  errorDetail = '';
   loading = true;
-  audioEl.src = `${audioUrl}${audioUrl.includes('?') ? '&' : '?'}_=${Date.now()}`;
+  // blob:/data: URLs break when a query string is appended.
+  audioEl.src = /^https?:/i.test(audioUrl)
+    ? `${audioUrl}${audioUrl.includes('?') ? '&' : '?'}_=${Date.now()}`
+    : audioUrl;
   audioEl.load();
 }
 
@@ -252,7 +271,7 @@ function onKeydown(e: KeyboardEvent): void {
       duration = audioEl.duration;
       loaded = true;
     }}
-    onerror={() => { failed = true; loading = false; }}
+    onerror={() => { failed = true; loading = false; errorDetail = describeMediaError(audioEl.error); }}
     onvolumechange={() => {
       muted = audioEl.muted;
       volume = audioEl.volume;
@@ -264,7 +283,7 @@ function onKeydown(e: KeyboardEvent): void {
   {#if failed}
     <div class="audio-player-error" style="display:flex;">
       <div class="audio-player-error-content">
-        <span class="audio-player-error-text">{t('audio.load_failed', { error: t('common.error') })}</span>
+        <span class="audio-player-error-text">{t('audio.load_failed', { error: errorDetail || t('common.error') })}</span>
         <button class="audio-player-retry-btn" type="button" onclick={retry}>{t('video_player.retry')}</button>
       </div>
     </div>

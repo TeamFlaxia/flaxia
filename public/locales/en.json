@@ -1388,5 +1388,15 @@
   "fullscreen.failed": "Fullscreen is not available here.",
   "mail.partial_unavailable": "{count} message(s) in this thread could not be decrypted.",
   "composer.poll_create_failed": "Your post was published, but the poll could not be created.",
-  "settings.custom_emoji_delete_failed": "Could not delete this emoji."
+  "settings.custom_emoji_delete_failed": "Could not delete this emoji.",
+  "media.error_aborted": "Playback was interrupted.",
+  "media.error_network": "A network error interrupted the media. Check your connection and retry.",
+  "media.error_decode": "This file could not be decoded. It may be corrupted.",
+  "media.error_unsupported": "This format or codec is not supported by your browser.",
+  "media.error_not_allowed": "The browser blocked playback. Tap play again.",
+  "media.error_unknown": "The media could not be played.",
+  "composer.shrink_offer": "This file is over the upload limit. Shrink it to under {max}MB by lowering resolution and quality?",
+  "composer.shrink_progress": "Compressing… {percent}%",
+  "composer.shrink_done": "Compressed to {size}MB.",
+  "composer.shrink_failed": "Could not compress this file. Try a shorter or smaller file."
 }

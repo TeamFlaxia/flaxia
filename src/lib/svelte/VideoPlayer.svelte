@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, type Snippet } from 'svelte';
 import { t } from '../../lib/i18n.ts';
+import { describeMediaError, describePlayRejection } from '../../lib/media/playback-error.ts';
 import {
   clearVideoResumePosition,
   getVideoPlayerPrefs,
@@ -10,6 +11,7 @@ import {
   setVideoResumePosition,
   VIDEO_SPEEDS,
 } from '../../lib/settings.ts';
+import { showToast } from '../../lib/toast.ts';
 
 interface Props {
   videoUrl: string;
@@ -78,6 +80,7 @@ let duration = $state(0);
 let bufferedEnd = $state(0);
 let loading = $state(true);
 let failed = $state(false);
+let errorDetail = $state('');
 let loaded = $state(false);
 let fullscreen = $state(false);
 let dragging = $state(false);
@@ -191,7 +194,7 @@ onMount(() => {
     videoEl.currentTime = Math.max(0, detail.timeMs / 1000);
     currentTime = videoEl.currentTime;
     onCueTime(currentTime, cueRate());
-    void videoEl.play().catch(() => {});
+    void videoEl.play().catch(handlePlayFailure);
   };
 
   document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -263,12 +266,24 @@ function maybeHideControls(): void {
   if (!videoEl.paused) hideControls();
 }
 
+function handlePlayFailure(error: unknown): void {
+  const message = describePlayRejection(error);
+  if (!message) return;
+  // A blocked autoplay is not a broken file: keep the controls usable.
+  if (error instanceof DOMException && error.name === 'NotAllowedError') {
+    showToast(message, true);
+    return;
+  }
+  errorDetail = message;
+  failed = true;
+}
+
 function togglePlay(): void {
   if (videoEl.paused || videoEl.ended) {
     // A restored >100% preference can only be realized from a gesture.
     if (canBoost && volume > 1 && !audioCtx) ensureAudioGraph();
     applyVolume();
-    void videoEl.play().catch(() => {});
+    void videoEl.play().catch(handlePlayFailure);
   } else {
     videoEl.pause();
   }
@@ -397,6 +412,7 @@ function toggleFullscreen(): void {
 
 function retry(): void {
   failed = false;
+  errorDetail = '';
   loading = true;
   // blob:/data: URLs break when a query string is appended.
   videoEl.src = /^https?:/i.test(videoUrl)
@@ -690,7 +706,7 @@ function onKeydown(e: KeyboardEvent): void {
       videoEl.playbackRate = speed;
       restorePosition();
     }}
-    onerror={() => { failed = true; loading = false; }}
+    onerror={() => { failed = true; loading = false; errorDetail = describeMediaError(videoEl.error); }}
     onvolumechange={() => { if (!gainNode) muted = videoEl.muted; }}
   ></video>
 
@@ -709,6 +725,9 @@ function onKeydown(e: KeyboardEvent): void {
     <div class="video-player-error" style="display:flex;">
       <div class="video-player-error-content">
         <span class="video-player-error-text">{t('video_player.load_failed')}</span>
+        {#if errorDetail}
+          <span class="video-player-error-detail">{errorDetail}</span>
+        {/if}
         <button class="video-player-retry-btn" type="button" onclick={retry}>{t('video_player.retry')}</button>
       </div>
     </div>
