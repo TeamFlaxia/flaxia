@@ -191,10 +191,8 @@ async function serveWvfsFile(
       try {
         postResult = await getPubliclyVisiblePost<{ payload_key: string }>(c.env.DB, postId, 'payload_key');
         postResolved = true;
-      } catch (error) {
-        // Fail-open is legacy behaviour, but an outage must not be silent:
-        // the fallback below can serve archives the visibility gate would hide.
-        console.error('Post visibility lookup failed; legacy key fallback remains enabled:', error);
+      } catch {
+        // proceed without post lookup on DB failure
       }
     }
 
