@@ -1,5 +1,6 @@
 import { Unzip, UnzipInflate, unzipSync } from 'fflate';
 import {
+  findEntryPath,
   MAX_FILES,
   MAX_TOTAL_BYTES,
   MAX_ZIP_BYTES,
@@ -11,13 +12,6 @@ import {
 export interface ArchiveFile {
   path: string;
   bytes: ArrayBuffer;
-}
-
-function entryPath(paths: string[]): string {
-  const indexes = paths.filter((path) => /(^|\/)index\.html?$/i.test(path));
-  indexes.sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
-  if (!indexes.length) throw new Error('No index.html found');
-  return indexes[0];
 }
 
 /** Expand a complete archive in one pass (native downloads and small uploads). */
@@ -57,6 +51,7 @@ export function unzipArchive(buffer: ArrayBuffer): { files: ArchiveFile[]; entry
 export async function streamArchive(
   stream: ReadableStream<Uint8Array>,
   onFile: (file: ArchiveFile) => void,
+  { expectedBytes }: { expectedBytes?: number } = {},
 ): Promise<string> {
   const seen = new Set<string>();
   const paths: string[] = [];
@@ -71,6 +66,9 @@ export async function streamArchive(
   const unzipper = new Unzip((file) => {
     if (failure) return;
     try {
+      // Directory entries count toward the entry cap, exactly as the one-shot
+      // filter does.
+      if (++count > MAX_FILES) throw new Error('Too many ZIP entries');
       if (file.name.endsWith('/')) {
         if (!validatePath(file.name.slice(0, -1))) throw new Error('Invalid ZIP directory');
         return;
@@ -78,7 +76,6 @@ export async function streamArchive(
       if (!validatePath(file.name) || !mimeType(file.name)) throw new Error('Unsupported ZIP path or file type');
       if (seen.has(file.name)) throw new Error('Duplicate ZIP entry');
       seen.add(file.name);
-      if (++count > MAX_FILES) throw new Error('Too many ZIP entries');
       const chunks: Uint8Array[] = [];
       let size = 0;
       file.ondata = (error, chunk, final) => {
@@ -130,5 +127,8 @@ export async function streamArchive(
     reader.releaseLock();
   }
   if (failure) throw failure;
-  return entryPath(paths);
+  // A clean end can still be a truncated archive when the cut lands on an
+  // entry boundary; the declared length is the only end-to-end check.
+  if (expectedBytes !== undefined && received !== expectedBytes) throw new Error('ZIP archive is incomplete');
+  return findEntryPath(paths);
 }

@@ -77,14 +77,20 @@ function unzip(bytes) {
 }
 // Expand one entry at a time while the archive downloads. onFile receives each
 // complete file; resolves with the entry point once the stream ends.
-function unzipStream(stream, onFile) {
+function unzipStream(stream, onFile, { expectedBytes } = {}) {
   return new Promise((resolve, reject) => {
     const worker = new Worker('/game-loader/generated/unzip-worker.js', { type: 'module' });
-    const timeout = setTimeout(() => {
-      worker.terminate();
-      reject(new Error('ZIP streaming timed out'));
-    }, 60000);
+    let timeout;
+    let settled = false;
+    const arm = () => {
+      clearTimeout(timeout);
+      // Inactivity timeout: a large archive may legitimately take minutes on a
+      // slow link, but no file completion for two minutes means a stalled worker.
+      timeout = setTimeout(() => finish(new Error('ZIP streaming stalled')), 120000);
+    };
     const finish = (error, entry) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
       worker.terminate();
       if (error) reject(error);
@@ -92,18 +98,29 @@ function unzipStream(stream, onFile) {
     };
     worker.onmessage = (event) => {
       const data = event.data;
-      if (data?.ok && data.type === 'file') {
-        onFile({ path: data.path, bytes: data.bytes });
-        return;
+      try {
+        if (data?.ok && data.type === 'file') {
+          arm();
+          onFile({ path: data.path, bytes: data.bytes });
+          return;
+        }
+        if (data?.ok && data.type === 'done') {
+          finish(undefined, data.entry);
+          return;
+        }
+        finish(new Error(data?.error ?? 'ZIP streaming failed'));
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error('ZIP streaming failed'));
       }
-      if (data?.ok && data.type === 'done') {
-        finish(undefined, data.entry);
-        return;
-      }
-      finish(new Error(data?.error ?? 'ZIP streaming failed'));
     };
     worker.onerror = () => finish(new Error('ZIP worker failed'));
-    worker.postMessage({ type: 'stream', stream }, [stream]);
+    arm();
+    try {
+      worker.postMessage({ type: 'stream', stream, expectedBytes }, [stream]);
+    } catch (error) {
+      void stream.cancel?.().catch(() => {});
+      finish(error instanceof Error ? error : new Error('ZIP stream unavailable'));
+    }
   });
 }
 async function play(files) {

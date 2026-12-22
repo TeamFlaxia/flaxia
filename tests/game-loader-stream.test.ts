@@ -63,6 +63,29 @@ test('streamArchive ignores directory entries', async () => {
   );
 });
 
+test('streamArchive rejects a truncated archive when the declared length is known', async () => {
+  const zip = zipSync({ 'index.html': encode('ok') });
+  const view = new DataView(zip.buffer, zip.byteOffset);
+  // Cut exactly before the central directory: the last entry is complete, so
+  // only the declared length can detect the missing tail.
+  const cdOffset = view.getUint32(zip.length - 22 + 16, true);
+  const truncated = zip.slice(0, cdOffset);
+  assert.equal(await streamArchive(chunked(truncated, 5), () => {}), 'index.html');
+  await assert.rejects(
+    streamArchive(chunked(truncated, 5), () => {}, { expectedBytes: zip.length }),
+    /incomplete/,
+  );
+});
+
+test('streamArchive counts directory entries toward the file cap', async () => {
+  const entries: Record<string, Uint8Array> = { 'index.html': encode('ok') };
+  for (let index = 0; index < 1025; index += 1) entries[`dir-${index}/`] = new Uint8Array(0);
+  await assert.rejects(
+    streamArchive(chunked(zipSync(entries), 4096), () => {}),
+    /Too many ZIP entries/,
+  );
+});
+
 test('streamArchive applies the archive policy to streamed entries', async () => {
   const cases: [Record<string, Uint8Array>, RegExp][] = [
     [{ '../evil.html': encode('x') }, /Unsupported ZIP path or file type/],

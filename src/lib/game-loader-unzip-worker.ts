@@ -16,9 +16,13 @@ self.addEventListener('message', async (event: MessageEvent) => {
     return;
   }
   try {
-    const entry = await streamArchive(data.stream, (file) => {
-      self.postMessage({ ok: true, type: 'file', path: file.path, bytes: file.bytes }, { transfer: [file.bytes] });
-    });
+    const entry = await streamArchive(
+      data.stream,
+      (file) => {
+        self.postMessage({ ok: true, type: 'file', path: file.path, bytes: file.bytes }, { transfer: [file.bytes] });
+      },
+      { expectedBytes: typeof data.expectedBytes === 'number' ? data.expectedBytes : undefined },
+    );
     self.postMessage({ ok: true, type: 'done', entry });
   } catch (error) {
     self.postMessage({ ok: false, error: error instanceof Error ? error.message : 'ZIP extraction failed' });

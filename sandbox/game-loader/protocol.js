@@ -45,6 +45,13 @@ export function mimeType(path) {
   return MIME_TYPES[path.split('.').pop()?.toLowerCase()] ?? null;
 }
 
+export function findEntryPath(paths) {
+  const indexes = [...paths].filter((path) => /(^|\/)index\.html?$/i.test(path));
+  indexes.sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+  if (!indexes.length) throw new Error('No index.html found');
+  return indexes[0];
+}
+
 export function validateFiles(files) {
   if (!Array.isArray(files) || !files.length || files.length > MAX_FILES) throw new Error('Invalid file count');
   const seen = new Set();
@@ -62,10 +69,7 @@ export function validateFiles(files) {
     total += file.bytes.byteLength;
     if (total > MAX_TOTAL_BYTES) throw new Error(`Expanded archive exceeds ${MAX_TOTAL_BYTES / (1024 * 1024)} MB`);
   }
-  const indexes = [...seen].filter((path) => /(^|\/)index\.html?$/i.test(path));
-  indexes.sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
-  if (!indexes.length) throw new Error('No index.html found');
-  return indexes[0];
+  return findEntryPath(seen);
 }
 
 export function resolvePath(raw, base) {
