@@ -4,11 +4,11 @@ import { cors } from 'hono/cors';
 import { servePublicLoader } from '../functions/lib/game-loader-public.ts';
 import { getPubliclyVisiblePost } from '../functions/lib/post-visibility.ts';
 import { isKeyBlocked } from '../functions/lib/scan/db';
+import { injectBaseTag } from '../functions/lib/wvfs-html-inject.ts';
 import { cacheWvfsResponse } from '../functions/lib/wvfs-response-cache.ts';
 import {
   copyHtmlToWvfs,
   ensureFileInWvfs,
-  injectBaseTag,
   persistFileToWvfsR2,
   serveFileFromR2,
   serveFileFromWvfs,

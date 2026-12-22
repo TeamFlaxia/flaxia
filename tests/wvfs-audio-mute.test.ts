@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { injectBaseTag } from '../functions/lib/wvfs-zip-server.ts';
+import { injectBaseTag } from '../functions/lib/wvfs-html-inject.ts';
 import { GAME_AUDIO_MUTE_MESSAGE, GAME_AUDIO_MUTE_RUNTIME } from '../sandbox/zip-preview-protocol.js';
 
 test('WVFS HTML installs the audio mute runtime before game scripts', () => {
