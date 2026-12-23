@@ -76,6 +76,14 @@ test('og:image never percent-encodes the whole media key', async () => {
   }
 });
 
+test('post OGP falls back to the logo, never to the author avatar', async () => {
+  const source = await read('src/routes/thread/[id]/+page.svelte');
+  const block = source.match(/const ogImage = \$derived\.by\(\(\) => \{([\s\S]*?)\n\}\);/)?.[1] ?? '';
+  assert.ok(block, 'thread page must define its og:image');
+  assert.match(block, /DEFAULT_OG_IMAGE/, 'a post without image media must share the logo card');
+  assert.doesNotMatch(block, /avatar_key/, 'an avatar must not be blown up into the share card');
+});
+
 test('app.html carries the static site-wide social tags without a title', async () => {
   const source = await read('src/app.html');
   assert.match(source, /property="og:site_name"/);
