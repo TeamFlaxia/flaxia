@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createWvfsCookieCompatScript } from '../functions/lib/wvfs-cookie-compat.ts';
-import { injectBaseTag } from '../functions/lib/wvfs-zip-server.ts';
+import { injectBaseTag } from '../functions/lib/wvfs-html-inject.ts';
 
 function sandboxDocument() {
   let nativeWrites = 0;

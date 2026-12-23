@@ -5,6 +5,7 @@ import type { Game } from '../../types/game.js';
 import { findAvailableArcadeGame } from '../arcade-availability.js';
 import { ArcadeAvailabilityPrefetch } from '../arcade-availability-prefetch.js';
 import { getRecommendationProfile, type RecommendationProfile } from '../vault/recommendation-profile.js';
+import { prefetchGameContent } from './content-prefetch.js';
 import { buildInitialGamesUrl, buildMoreGamesUrl, type GamesResponse, mergeGamePage, rankGames } from './feed-core.ts';
 
 export interface ArcadeFeedOptions {
@@ -28,6 +29,7 @@ export class ArcadeGameFeed {
 
   private readonly options: ArcadeFeedOptions;
   private readonly availability: ArcadeAvailabilityPrefetch;
+  private readonly contentPrefetch = new AbortController();
   private readonly missingGameIds = new Set<string>();
   private recommendedProfile: RecommendationProfile | null = null;
   private shuffleToken: string | null = null;
@@ -167,10 +169,14 @@ export class ArcadeGameFeed {
     return selection;
   }
 
-  prefetchAhead(count = 2): void {
+  prefetchAhead(count = 3): void {
     for (let offset = 1; offset <= count; offset += 1) {
       const game = this.games[this.index + offset];
-      if (game) void this.availability.prefetch(game).catch(() => {});
+      if (!game) continue;
+      void this.availability.prefetch(game).catch(() => {});
+      // Warm the entry document and its critical assets while the current
+      // game plays; data saver is handled inside prefetchGameContent.
+      void prefetchGameContent(game, this.options.sandboxOrigin, this.contentPrefetch.signal).catch(() => {});
     }
   }
 
@@ -182,5 +188,6 @@ export class ArcadeGameFeed {
   destroy(): void {
     this.destroyed = true;
     this.availability.destroy();
+    this.contentPrefetch.abort();
   }
 }

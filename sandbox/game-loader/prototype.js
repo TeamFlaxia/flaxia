@@ -75,6 +75,54 @@ function unzip(bytes) {
     worker.postMessage(bytes, [bytes]);
   });
 }
+// Expand one entry at a time while the archive downloads. onFile receives each
+// complete file; resolves with the entry point once the stream ends.
+function unzipStream(stream, onFile, { expectedBytes } = {}) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker('/game-loader/generated/unzip-worker.js', { type: 'module' });
+    let timeout;
+    let settled = false;
+    const arm = () => {
+      clearTimeout(timeout);
+      // Inactivity timeout: a large archive may legitimately take minutes on a
+      // slow link, but no file completion for two minutes means a stalled worker.
+      timeout = setTimeout(() => finish(new Error('ZIP streaming stalled')), 120000);
+    };
+    const finish = (error, entry) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      worker.terminate();
+      if (error) reject(error);
+      else resolve(entry);
+    };
+    worker.onmessage = (event) => {
+      const data = event.data;
+      try {
+        if (data?.ok && data.type === 'file') {
+          arm();
+          onFile({ path: data.path, bytes: data.bytes });
+          return;
+        }
+        if (data?.ok && data.type === 'done') {
+          finish(undefined, data.entry);
+          return;
+        }
+        finish(new Error(data?.error ?? 'ZIP streaming failed'));
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error('ZIP streaming failed'));
+      }
+    };
+    worker.onerror = () => finish(new Error('ZIP worker failed'));
+    arm();
+    try {
+      worker.postMessage({ type: 'stream', stream, expectedBytes }, [stream]);
+    } catch (error) {
+      void stream.cancel?.().catch(() => {});
+      finish(error instanceof Error ? error : new Error('ZIP stream unavailable'));
+    }
+  });
+}
 async function play(files) {
   validateFiles(files);
   container.replaceChildren();
@@ -206,7 +254,9 @@ if (publicMode) {
   // A failed SW must not stop a public game's WVFS fallback.
   void swReady.catch(() => {});
   import('./public-player.js')
-    .then(({ startPublicPlayer }) => startPublicPlayer({ cacheRequest, unzip, play, container, status, metrics }))
+    .then(({ startPublicPlayer }) =>
+      startPublicPlayer({ cacheRequest, unzip, unzipStream, play, container, status, metrics }),
+    )
     .catch((error) => {
       status.textContent = String(error);
       status.dataset.state = 'error';

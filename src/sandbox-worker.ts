@@ -4,11 +4,12 @@ import { cors } from 'hono/cors';
 import { servePublicLoader } from '../functions/lib/game-loader-public.ts';
 import { getPubliclyVisiblePost } from '../functions/lib/post-visibility.ts';
 import { isKeyBlocked } from '../functions/lib/scan/db';
+import { injectBaseTag } from '../functions/lib/wvfs-html-inject.ts';
 import { cacheWvfsResponse } from '../functions/lib/wvfs-response-cache.ts';
+import { splitRevisionPath } from '../functions/lib/wvfs-revision-path.ts';
 import {
   copyHtmlToWvfs,
   ensureFileInWvfs,
-  injectBaseTag,
   persistFileToWvfsR2,
   serveFileFromR2,
   serveFileFromWvfs,
@@ -154,15 +155,17 @@ app.get('/zip-preview.html', (c) => serveZipPreviewAsset(c, '/zip-preview.html')
 app.get('/zip-preview.js', (c) => serveZipPreviewAsset(c, '/zip-preview.js'));
 app.get('/zip-preview-protocol.js', (c) => serveZipPreviewAsset(c, '/zip-preview-protocol.js'));
 
-// Only the HTML entry carries `?version=<id>`; sub-resources use `?v=` as an
-// asset cache-buster (e.g. style.css?v=22), never a game version.
+// Only the HTML entry carries `?version=<id>`; sub-resources inherit the
+// `__wvfs__<etag>/` revision segment from the injected base href (see
+// wvfs-html-inject.ts and wvfs-revision-path.ts).
 async function serveWvfsFile(
   c: Context<{ Bindings: Bindings }>,
   postId: string,
-  filePath: string,
+  requestedPath: string,
   requestedVersion?: string,
 ): Promise<Response> {
   try {
+    const { filePath, pinnedEtag } = splitRevisionPath(requestedPath);
     const isHtmlEntry = filePath === '' || filePath === 'index.html' || /\.html?$/i.test(filePath);
     const versionParam = requestedVersion && isHtmlEntry ? requestedVersion : undefined;
     let versionId = versionParam;
@@ -298,7 +301,7 @@ async function serveWvfsFile(
     const source = payloadEtag ? { key: sourceKey, etag: payloadEtag } : undefined;
     const response = await cacheWvfsResponse(
       c.req.raw,
-      { postId, filePath, versionId, payloadKey: sourceKey, payloadEtag },
+      { postId, filePath, versionId, payloadKey: sourceKey, payloadEtag, pinnedEtag },
       async () => {
         // 2. Try pre-extracted R2 files (fast path — persists across workers, CDN-cacheable)
         let response = await serveFileFromR2(c.env.BUCKET, postId, filePath, versionId, source);
@@ -319,7 +322,7 @@ async function serveWvfsFile(
               /<meta[^>]*http-equiv=["']Content-Security-Policy["'][^>]*\/?>/gi,
               '',
             );
-            const modifiedHtml = injectBaseTag(withoutCsp, postId);
+            const modifiedHtml = injectBaseTag(withoutCsp, postId, '', source?.etag);
             c.executionCtx.waitUntil(copyHtmlToWvfs(c.env.BUCKET, sourceKey, postId, source));
             return new Response(modifiedHtml, {
               headers: {

@@ -1,38 +1,29 @@
-import { unzipSync } from 'fflate';
-import {
-  MAX_FILES,
-  MAX_TOTAL_BYTES,
-  MAX_ZIP_BYTES,
-  mimeType,
-  validateFiles,
-  validatePath,
-} from '../../sandbox/game-loader/protocol.js';
+import { streamArchive, unzipArchive } from './game-loader-unzip.ts';
 
-self.addEventListener('message', (event: MessageEvent<ArrayBuffer>) => {
+self.addEventListener('message', async (event: MessageEvent) => {
+  const data = event.data;
+  if (data instanceof ArrayBuffer) {
+    try {
+      const { files, entry } = unzipArchive(data);
+      self.postMessage({ ok: true, files, entry }, { transfer: files.map((file) => file.bytes) });
+    } catch (error) {
+      self.postMessage({ ok: false, error: error instanceof Error ? error.message : 'ZIP extraction failed' });
+    }
+    return;
+  }
+  if (!data || data.type !== 'stream' || !(data.stream instanceof ReadableStream)) {
+    self.postMessage({ ok: false, error: 'Unsupported ZIP message' });
+    return;
+  }
   try {
-    if (!(event.data instanceof ArrayBuffer) || event.data.byteLength > MAX_ZIP_BYTES)
-      throw new Error('ZIP exceeds 128 MB');
-    let total = 0;
-    let count = 0;
-    const seen = new Set<string>();
-    const unpacked = unzipSync(new Uint8Array(event.data), {
-      filter(file) {
-        if (++count > MAX_FILES) throw new Error('Too many ZIP entries');
-        if (file.name.endsWith('/')) {
-          if (!validatePath(file.name.slice(0, -1))) throw new Error('Invalid ZIP directory');
-          return false;
-        }
-        if (!validatePath(file.name) || !mimeType(file.name)) throw new Error('Unsupported ZIP path or file type');
-        if (seen.has(file.name)) throw new Error('Duplicate ZIP entry');
-        seen.add(file.name);
-        total += file.originalSize;
-        if (total > MAX_TOTAL_BYTES) throw new Error('Expanded ZIP exceeds 100 MB');
-        return true;
+    const entry = await streamArchive(
+      data.stream,
+      (file) => {
+        self.postMessage({ ok: true, type: 'file', path: file.path, bytes: file.bytes }, { transfer: [file.bytes] });
       },
-    });
-    const files = Object.entries(unpacked).map(([path, bytes]) => ({ path, bytes: new Uint8Array(bytes).buffer }));
-    const entry = validateFiles(files);
-    self.postMessage({ ok: true, files, entry }, { transfer: files.map((file) => file.bytes) });
+      { expectedBytes: typeof data.expectedBytes === 'number' ? data.expectedBytes : undefined },
+    );
+    self.postMessage({ ok: true, type: 'done', entry });
   } catch (error) {
     self.postMessage({ ok: false, error: error instanceof Error ? error.message : 'ZIP extraction failed' });
   }
