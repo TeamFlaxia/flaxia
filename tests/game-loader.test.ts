@@ -110,3 +110,14 @@ test('prototype SW accepts only trusted loader clients and never serves archive 
   assert.match(source, /event\.origin !== 'null'/);
   assert.doesNotMatch(source, /allow-same-origin/);
 });
+
+test('the opaque game shell tolerates an opaque parent instead of naming an origin', async () => {
+  const shell = await readFile(new URL('../sandbox/game-loader/game-shell.js', import.meta.url), 'utf8');
+  assert.match(shell, /event\.source !== window\.parent/);
+  assert.match(shell, /event\.origin !== 'null'/, 'a sandboxed parent serializes its origin as null');
+  assert.match(
+    shell,
+    /LOCAL_GAME_SHELL_READY[\s\S]{0,40}'\*'/,
+    'posting to a named origin throws when the parent is opaque',
+  );
+});

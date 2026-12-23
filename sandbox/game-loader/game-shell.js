@@ -4,7 +4,9 @@ const parentOrigin = new URL(location.href).origin;
 window.addEventListener('message', function initialize(event) {
   if (
     event.source !== window.parent ||
-    event.origin !== parentOrigin ||
+    // The parent is a sandboxed (opaque) document when the loader runs inside
+    // another sandbox, so its origin serializes as 'null'.
+    (event.origin !== 'null' && event.origin !== parentOrigin) ||
     event.data?.type !== 'START_LOCAL_GAME' ||
     !event.ports[0]
   )
@@ -26,4 +28,7 @@ window.addEventListener('message', function initialize(event) {
     port.close();
   }
 });
-window.parent.postMessage({ type: 'LOCAL_GAME_SHELL_READY' }, parentOrigin);
+// This document is opaque-origin, and so may be its parent: naming an origin
+// would throw and the ready signal carries no data. The parent identifies the
+// sender by event.source.
+window.parent.postMessage({ type: 'LOCAL_GAME_SHELL_READY' }, '*');
