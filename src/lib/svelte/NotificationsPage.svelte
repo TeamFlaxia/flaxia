@@ -11,19 +11,20 @@ import type { Notification } from '../notifications/types.ts';
 
 let {
   notifications,
-  unreadCount,
   onMarkAllRead,
   onNavigateToPost,
 }: {
   notifications: Notification[];
   unreadCount: number;
-  onMarkAllRead: () => Promise<void>;
+  onMarkAllRead: () => Promise<boolean>;
   onNavigateToPost: (postId: string) => void;
 } = $props();
 
-let unread = $state(unreadCount);
 let busy = $state(false);
 let rows = $state(notifications);
+// Derived from the rows actually shown: a `$state(unreadCount)` snapshot
+// would go stale whenever the parent's count changes after mount.
+const unread = $derived(rows.filter((n) => !n.read).length);
 
 function iconHtml(name: IconName): string {
   return icon(name, { width: '16', height: '16' }).outerHTML;
@@ -32,10 +33,12 @@ function iconHtml(name: IconName): string {
 async function markAll(): Promise<void> {
   if (busy) return;
   busy = true;
-  await onMarkAllRead();
-  rows = rows.map((n) => ({ ...n, read: true }));
-  unread = 0;
-  busy = false;
+  try {
+    // Only flip the rows when the server confirmed the read-all.
+    if (await onMarkAllRead()) rows = rows.map((n) => ({ ...n, read: true }));
+  } finally {
+    busy = false;
+  }
 }
 
 function open(n: Notification): void {

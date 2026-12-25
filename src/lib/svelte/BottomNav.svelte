@@ -7,6 +7,7 @@ import { attachPlusBadge } from '../avatar.ts';
 import { t } from '../i18n.ts';
 import { nativeApiHref } from '../native-api.ts';
 import { iconHtml } from '../post/icon-html.ts';
+import { formatBadgeCount } from '../unread-badges.ts';
 import { bottomNavAvatarKey, bottomNavInitial, bottomNavItemsFor } from './bottom-nav-model.ts';
 
 export interface BottomNavUser {
@@ -20,11 +21,12 @@ export interface BottomNavUser {
 interface Props {
   activeItem?: string;
   currentUser?: BottomNavUser | null;
+  unreadCount?: number;
   onNavigate?: (item: string) => void;
   onSignIn?: () => void;
 }
 
-let { activeItem = 'home', currentUser = null, onNavigate, onSignIn }: Props = $props();
+let { activeItem = 'home', currentUser = null, unreadCount = 0, onNavigate, onSignIn }: Props = $props();
 
 // Props seed the imperative API; later changes arrive through
 // setActiveItem()/updateUser(), matching the legacy class semantics.
@@ -32,6 +34,8 @@ let { activeItem = 'home', currentUser = null, onNavigate, onSignIn }: Props = $
 let active = $state(activeItem);
 // svelte-ignore state_referenced_locally
 let user = $state<BottomNavUser | null>(currentUser);
+// svelte-ignore state_referenced_locally
+let unread = $state(unreadCount);
 let avatarEl = $state<HTMLSpanElement>();
 
 const items = $derived(bottomNavItemsFor());
@@ -44,6 +48,11 @@ export function setActiveItem(item: string): void {
 
 export function updateUser(next: BottomNavUser | null | undefined): void {
   user = next ?? null;
+  if (!user) unread = 0;
+}
+
+export function updateUnreadCount(count: number): void {
+  unread = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
 }
 
 export function getActiveItem(): string {
@@ -79,7 +88,12 @@ $effect(() => {
       aria-current={active === item.id ? 'page' : 'false'}
       onclick={() => go(item.id)}
     >
-      <span class="bottom-nav-icon">{@html iconHtml(item.iconName, 16)}</span>
+      <span class="bottom-nav-icon">
+        {@html iconHtml(item.iconName, 16)}
+        {#if item.id === 'notifications' && unread > 0}
+          <span class="bottom-nav-badge" aria-label={formatBadgeCount(unread)}>{formatBadgeCount(unread)}</span>
+        {/if}
+      </span>
       <span class="bottom-nav-label">{t(item.labelKey)}</span>
     </button>
   {/each}

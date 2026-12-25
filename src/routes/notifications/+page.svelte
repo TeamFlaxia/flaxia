@@ -7,6 +7,7 @@ import NotificationsPage from '../../lib/svelte/NotificationsPage.svelte';
 // biome-ignore lint/correctness/noUnusedImports: rendered in markup
 import ShellLayout from '../../lib/svelte/ShellLayout.svelte';
 import { getSessionUser } from '../../lib/svelte/session.ts';
+import { setNotificationUnreadCount } from '../../lib/unread-badges.ts';
 
 let notifications = $state<Notification[]>([]);
 let unreadCount = $state(0);
@@ -25,6 +26,7 @@ onMount(() => {
       const data = await fetchNotifications();
       notifications = data.notifications as Notification[];
       unreadCount = data.unread_count;
+      setNotificationUnreadCount(data.unread_count);
     } catch {
       notifications = [];
       unreadCount = 0;
@@ -33,12 +35,17 @@ onMount(() => {
   })();
 });
 
-async function markAllRead(): Promise<void> {
-  await fetch('/api/notifications/read-all', { method: 'POST', credentials: 'include' });
+async function markAllRead(): Promise<boolean> {
+  // Only clear local/badge state when the server actually marked them read;
+  // a failed request must not hide a still-unread inbox.
+  const res = await fetch('/api/notifications/read-all', { method: 'POST', credentials: 'include' }).catch(() => null);
+  if (!res?.ok) return false;
   invalidateNotificationsCache();
   const { clearNativeBadge } = await import('../../lib/native-notify.ts');
   await clearNativeBadge();
   unreadCount = 0;
+  setNotificationUnreadCount(0);
+  return true;
 }
 </script>
 

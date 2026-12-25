@@ -1199,6 +1199,29 @@
     color: var(--text-primary);
   }
 
+  /* Unread count pinned to the icon's corner (mirrors the LeftNav badge). */
+  .bottom-nav .bottom-nav-icon {
+    position: relative;
+  }
+
+  .bottom-nav-badge {
+    position: absolute;
+    top: -6px;
+    right: -14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    padding: 1px 4px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+  }
+
   .bottom-nav .bottom-nav-item--active {
     color: var(--text-primary);
   }

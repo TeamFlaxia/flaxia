@@ -52,6 +52,32 @@ test('bottom nav user state follows session props', async () => {
   assert.match(source, /updateUser/);
 });
 
+test('shell feeds unread badges to both navs', async () => {
+  const shell = await read('src/lib/svelte/ShellLayout.svelte');
+  // Counts come from the global store (polled + WebSocket-fed), not just the
+  // notifications page's own prop — otherwise the badges vanish elsewhere.
+  assert.match(shell, /subscribeUnreadBadges/);
+  assert.match(shell, /refreshUnreadBadges/);
+  assert.match(shell, /unreadCount: badges\.notifications/);
+  assert.match(shell, /mailUnreadCount: badges\.mail/);
+  assert.match(shell, /updateUnreadCount/);
+});
+
+test('bottom nav renders the notification badge and exposes its updater', async () => {
+  const view = await read('src/lib/svelte/BottomNav.svelte');
+  assert.match(view, /bottom-nav-badge/);
+  assert.match(view, /export function updateUnreadCount/);
+  const bridge = await read('src/components/BottomNav.ts');
+  assert.match(bridge, /updateUnreadCount/);
+});
+
+test('root layout restores the live badge feed', async () => {
+  const layout = await read('src/routes/+layout.svelte');
+  assert.match(layout, /createPushSocket/);
+  assert.match(layout, /setNotificationUnreadCount/);
+  assert.match(layout, /initNativeNotify/);
+});
+
 test('shell layout keeps the three-column landmark structure', async () => {
   const source = await read('src/lib/svelte/ShellLayout.svelte');
   assert.match(source, /class="main-container"/);
