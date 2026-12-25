@@ -1038,8 +1038,9 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       'signed-in nav items',
     );
 
-    // Computers is experimental and lives only in the toolbox: it appears
-    // while the switch is on, and disappears again when it is turned off.
+    // Mail, translate, maps and computers are experimental and live only in
+    // the toolbox: they appear while the switch is on, and the toolbox
+    // disappears again when it is turned off.
     const setExperimental = (enabled) =>
       signed.page.evaluate((value) => {
         localStorage.setItem('flaxia_experimental_features', String(value));
@@ -1058,6 +1059,17 @@ test('the left nav renders guest and signed-in states and routes its menus', {
     await setExperimental(false);
     await signed.page.waitForSelector('.nav-tools-popup-item[data-nav-id="computers"]', {
       state: 'detached',
+      timeout: 10_000,
+    });
+    await signed.page.waitForSelector('.nav-tools', { state: 'detached', timeout: 10_000 });
+    assert.equal(
+      await signed.page.$('.nav-tools'),
+      null,
+      'toolbox is hidden while experimental features are off',
+    );
+    await setExperimental(true);
+    await signed.page.waitForSelector('.nav-tools-popup-item[data-nav-id="computers"]', {
+      state: 'attached',
       timeout: 10_000,
     });
     assert.equal(await signed.page.locator('.nav-tag').count(), 2, 'trending tags');
@@ -1080,7 +1092,7 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       await signed.page
         .locator('.nav-tools-popup-item')
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-nav-id'))),
-      ['mail', 'translate', 'maps'],
+      ['mail', 'translate', 'maps', 'computers'],
       'toolbox tools',
     );
     await signed.page.keyboard.press('Escape');
@@ -1177,6 +1189,13 @@ test('the compact left rail opens its footer menus beside the rail', {
       );
       assert.ok(account.hitTestable, `${testCase.label}: account popup is clipped or covered`);
 
+      // The toolbox only carries experimental tools now, so enable the
+      // switch before opening it.
+      await page.evaluate(() => {
+        localStorage.setItem('flaxia_experimental_features', 'true');
+        window.dispatchEvent(new CustomEvent('flaxia:experimental-features-change', { detail: true }));
+      });
+      await page.waitForSelector('.nav-tools-toggle', { timeout: 10_000 });
       await page.click('.nav-tools-toggle');
       const tools = await measure('.nav-tools-toggle', '.nav-tools-popup--open');
       assert.ok(tools, `${testCase.label}: toolbox popup missing`);
