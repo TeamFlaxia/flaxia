@@ -1062,11 +1062,7 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       timeout: 10_000,
     });
     await signed.page.waitForSelector('.nav-tools', { state: 'detached', timeout: 10_000 });
-    assert.equal(
-      await signed.page.$('.nav-tools'),
-      null,
-      'toolbox is hidden while experimental features are off',
-    );
+    assert.equal(await signed.page.$('.nav-tools'), null, 'toolbox is hidden while experimental features are off');
     await setExperimental(true);
     await signed.page.waitForSelector('.nav-tools-popup-item[data-nav-id="computers"]', {
       state: 'attached',
