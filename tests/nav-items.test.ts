@@ -46,14 +46,14 @@ describe('navToolItemsFor', () => {
     assert.deepEqual(navToolItemsFor(false), []);
   });
 
-  it('lists mail, translate and maps for signed-in users', () => {
+  it('keeps mail, translate and maps out of the toolbox until experimental features are on', () => {
     assert.deepEqual(
       navToolItemsFor(true).map((item) => item.id),
-      ['mail', 'translate', 'maps'],
+      [],
     );
   });
 
-  it('adds computers only when experimental features are on', () => {
+  it('adds mail, translate, maps and computers only when experimental features are on', () => {
     assert.deepEqual(
       navToolItemsFor(true, { experimentalFeatures: true }).map((item) => item.id),
       ['mail', 'translate', 'maps', 'computers'],
@@ -69,7 +69,7 @@ describe('navToolItemsFor', () => {
   });
 
   it('labels every tool through the locale files', () => {
-    for (const item of navToolItemsFor(true)) {
+    for (const item of navToolItemsFor(true, { experimentalFeatures: true })) {
       assert.match(item.labelKey, /^nav\./);
       assert.ok(item.icon, `${item.id} needs an icon`);
     }

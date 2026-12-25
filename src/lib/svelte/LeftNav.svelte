@@ -239,6 +239,7 @@ const popupItems = [
 
   <div class="nav-footer">
     {#if user}
+      {#if toolItems.length > 0}
       <div class="nav-tools">
         <button type="button" class="nav-tools-toggle" aria-expanded={toolsOpen} aria-haspopup="menu" onclick={toggleTools}>
           <span class="nav-tools-icon">{@html iconHtml('wrench', 18)}</span>
@@ -269,6 +270,7 @@ const popupItems = [
           {/each}
         </div>
       </div>
+      {/if}
 
       <div class="nav-user-area" onclick={togglePopup}>
         <div class="nav-user-avatar" bind:this={avatarEl} style={avatarStyle}>

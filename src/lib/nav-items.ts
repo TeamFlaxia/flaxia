@@ -13,7 +13,7 @@ export interface NavItemDef {
 }
 
 export interface NavItemsOptions {
-  /** Opt-in experimental features; Computers is hidden from the toolbox until enabled. */
+  /** Opt-in experimental features; Mail, Translate, Maps and Computers are hidden from the toolbox until enabled. */
   experimentalFeatures?: boolean;
 }
 
@@ -43,13 +43,14 @@ export function navToolItemsFor(
   { experimentalFeatures = false }: NavItemsOptions = {},
 ): NavItemDef[] {
   if (!signedIn) return [];
-  const items: NavItemDef[] = [
-    { id: 'mail', labelKey: 'nav.mail', icon: 'mail' },
-    { id: 'translate', labelKey: 'nav.translate', icon: 'translate' },
-    { id: 'maps', labelKey: 'nav.maps', icon: 'maps' },
-  ];
+  const items: NavItemDef[] = [];
   if (experimentalFeatures) {
-    items.push({ id: 'computers', labelKey: 'nav.computers', icon: 'monitor' });
+    items.push(
+      { id: 'mail', labelKey: 'nav.mail', icon: 'mail' },
+      { id: 'translate', labelKey: 'nav.translate', icon: 'translate' },
+      { id: 'maps', labelKey: 'nav.maps', icon: 'maps' },
+      { id: 'computers', labelKey: 'nav.computers', icon: 'monitor' },
+    );
   }
   return items;
 }
