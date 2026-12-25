@@ -119,17 +119,70 @@ onMount(() => {
   const onLocale = () => (localeVersion += 1);
   window.addEventListener('localechange', onLocale);
   sync();
-  // Boot work (locale files + session) runs in parallel with mount. Once it
-  // settles, re-render head metadata and re-sync the nav with the real user.
+  // Live unread badges: the legacy main.ts connected the notifications
+  // WebSocket (and initialised the native notify/badge channels) once the
+  // session was known. Removing main.ts (#420) dropped that wiring, so the
+  // server kept pushing unread_count to nobody and the nav badges vanished.
+  // The root layout persists across route changes, so it owns the socket.
+  let disposed = false;
+  let pushSocket: { connect: () => void; disconnect: () => void } | null = null;
   void bootShell()
-    .then(() => {
+    .then(async () => {
       localeVersion += 1;
       sync();
+      if (disposed) return;
+      try {
+        const [nativeNotify, session, nativeApi, pushSocketMod, badges] = await Promise.all([
+          import('../lib/native-notify.ts'),
+          import('../lib/svelte/session.ts'),
+          import('../lib/native-api.ts'),
+          import('../lib/push-socket.ts'),
+          import('../lib/unread-badges.ts'),
+        ]);
+        if (disposed) return;
+        void nativeNotify.initNativeNotify();
+        void nativeNotify.initNativePushRegistration();
+        if (!session.getSessionUser() || nativeApi.isNativeApp()) return;
+        pushSocket = pushSocketMod.createPushSocket(
+          () => {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            return `${protocol}//${window.location.host}/api/ws/notifications`;
+          },
+          {
+            onOpen: () => {
+              void badges.refreshUnreadBadges({ force: true });
+            },
+            onMessage: (raw) => {
+              const data = raw as {
+                type?: string;
+                unread_count?: number;
+                push?: { title: string; body: string };
+                title?: string;
+                body?: string;
+              };
+              if (data.type === 'notification') {
+                if (typeof data.unread_count === 'number') {
+                  badges.setNotificationUnreadCount(data.unread_count);
+                }
+                if (data.push) nativeNotify.notifyViaTauri(data.push.title, data.push.body);
+              } else if (data.title) {
+                nativeNotify.notifyViaTauri(data.title, data.body || 'New notification');
+                void badges.refreshUnreadBadges({ force: true });
+              }
+            },
+          },
+        );
+        pushSocket.connect();
+      } catch {
+        // Badges fall back to the ShellLayout poll; never break boot over them.
+      }
     })
     .catch(() => {
       // Already handled by the fire-and-forget starter in +layout.ts.
     });
   return () => {
+    disposed = true;
+    pushSocket?.disconnect();
     window.removeEventListener('popstate', sync);
     window.removeEventListener('localechange', onLocale);
   };

@@ -48,6 +48,8 @@ const groups = {
     'mail-contract-wiring',
     // Pure unit test for notification text formatting (no dev server required).
     'notification-format',
+    // Pure unit test for the global unread-badge store (fetch stubbed, no dev server required).
+    'unread-badges',
     // Pure unit test for the analytics chart geometry (no dev server required).
     'analytics-chart',
     // Pure unit test for the Arcade view dwell clock (no dev server required).

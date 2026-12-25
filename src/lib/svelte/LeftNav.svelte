@@ -15,6 +15,7 @@ import { navigate } from '../navigation.ts';
 import { iconHtml } from '../post/icon-html.ts';
 import { EXPERIMENTAL_FEATURES_CHANGE_EVENT, getExperimentalFeaturesEnabled } from '../settings.ts';
 import { loadTrendingTags, type TrendingTag } from '../tags/trending.ts';
+import { formatBadgeCount } from '../unread-badges.ts';
 
 interface LeftNavUser {
   id: string;
@@ -192,7 +193,7 @@ const popupItems = [
           <span class="nav-item-icon">{@html iconHtml(item.icon, 18)}</span>
           <span class="nav-item-label">{t(item.labelKey)}</span>
           {#if item.id === 'notifications' && unread > 0}
-            <span class="nav-dm-badge">{unread >= 99 ? '99+' : unread}</span>
+            <span class="nav-dm-badge">{formatBadgeCount(unread)}</span>
           {/if}
         </button>
       {/each}
@@ -262,7 +263,7 @@ const popupItems = [
               <span class="nav-popup-icon">{@html iconHtml(item.icon, 16)}</span>
               <span>{t(item.labelKey)}</span>
               {#if item.id === 'mail' && mailUnread > 0}
-                <span class="nav-dm-badge">{mailUnread >= 99 ? '99+' : mailUnread}</span>
+                <span class="nav-dm-badge">{formatBadgeCount(mailUnread)}</span>
               {/if}
             </button>
           {/each}

@@ -12,6 +12,7 @@ export interface BottomNavProps {
     avatar_key?: string;
     badge_type?: string | null;
   } | null;
+  unreadCount?: number;
   onNavigate?: (item: string) => void;
   onSignIn?: () => void;
   onSignUp?: () => void;
@@ -20,6 +21,7 @@ export interface BottomNavProps {
 interface Instance {
   setActiveItem: (item: string) => void;
   updateUser: (user: BottomNavProps['currentUser']) => void;
+  updateUnreadCount: (count: number) => void;
   getActiveItem: () => string;
 }
 
@@ -35,6 +37,7 @@ export class BottomNav {
       props: {
         activeItem: props.activeItem || 'home',
         currentUser: props.currentUser ?? null,
+        unreadCount: props.unreadCount ?? 0,
         onNavigate: props.onNavigate,
         onSignIn: props.onSignIn,
       },
@@ -47,6 +50,10 @@ export class BottomNav {
 
   public updateUser(user: BottomNavProps['currentUser']): void {
     this.instance.updateUser(user ?? null);
+  }
+
+  public updateUnreadCount(count: number): void {
+    this.instance.updateUnreadCount(count);
   }
 
   public getActiveItem(): string {
