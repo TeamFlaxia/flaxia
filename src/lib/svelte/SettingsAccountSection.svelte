@@ -9,6 +9,7 @@ import { attachPlusBadge } from '../avatar.js';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { t } from '../i18n.ts';
 import { nativeApiHref } from '../native-api.ts';
+import { createPromptDialog as promptDialog } from '../prompt-dialog.js';
 import { showToast } from '../toast.ts';
 
 interface AccountUser {
@@ -48,7 +49,13 @@ async function logout(): Promise<void> {
 
 async function deleteAccount(): Promise<void> {
   if (!(await confirmDialog(t('settings.delete_account_confirm', { username: currentUser.username })))) return;
-  const password = window.prompt(t('settings.current_password') || 'Enter your current password to confirm deletion');
+  const password = await promptDialog(
+    t('settings.current_password') || 'Enter your current password to confirm deletion',
+    {
+      inputType: 'password',
+      autocomplete: 'current-password',
+    },
+  );
   if (!password) return;
   try {
     const current_srp = await srpProofFor(password);

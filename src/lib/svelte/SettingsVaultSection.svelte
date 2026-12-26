@@ -8,6 +8,7 @@ import { encodeB64 } from '../../../shared/vault/primitives.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { getLocale, t } from '../i18n.ts';
 import { passwordLengthError } from '../password-policy.js';
+import { createPromptDialog as promptDialog } from '../prompt-dialog.js';
 import {
   approvePairing,
   cancelPairing,
@@ -225,9 +226,17 @@ async function unlock(): Promise<void> {
 
 async function revoke(device: DeviceSummary): Promise<void> {
   if (!(await confirmDialog(t('settings.vault_revoke_confirm')))) return;
-  const password = window.prompt(t('settings.vault_password')) ?? '';
+  const password =
+    (await promptDialog(t('settings.vault_password'), {
+      inputType: 'password',
+      autocomplete: 'current-password',
+    })) ?? '';
   if (!password) return;
-  const phrase = window.prompt(t('settings.vault_phrase_title')) ?? '';
+  const phrase =
+    (await promptDialog(t('settings.vault_phrase_title'), {
+      inputType: 'password',
+      autocomplete: 'off',
+    })) ?? '';
   if (!phrase) return;
   if (await revokeDeviceWithRotation(device.id, password, phrase)) {
     devices = await listDevices();

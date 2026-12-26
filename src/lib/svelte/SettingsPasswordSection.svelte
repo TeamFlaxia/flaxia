@@ -10,6 +10,7 @@ import { createSrpProof as srpProofFor, storeSrpSalt } from '../auth-srp.js';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { t } from '../i18n.ts';
 import { passwordLengthError } from '../password-policy.js';
+import { createPromptDialog as promptDialog } from '../prompt-dialog.js';
 import { computeVerifier, DEFAULT_SRP_KDF, generateSalt } from '../srp.js';
 import { fetchVaultKeys, prepareVaultRewrap } from '../vault/client.js';
 import { syncVaultVersionAfterRewrap } from '../vault/session.js';
@@ -49,7 +50,10 @@ function toneColor(): string | undefined {
 }
 
 async function enrollRecovery(): Promise<void> {
-  const password = window.prompt(t('settings.recovery_current_password'));
+  const password = await promptDialog(t('settings.recovery_current_password'), {
+    inputType: 'password',
+    autocomplete: 'current-password',
+  });
   if (!password) return;
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const code = b64(bytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -123,7 +127,10 @@ async function savePassword(): Promise<void> {
       const keys = await fetchVaultKeys();
       if (!keys) throw new Error('Vault unavailable');
       if (keys.enabled) {
-        const phrase = window.prompt(t('settings.recovery_vault_phrase'));
+        const phrase = await promptDialog(t('settings.recovery_vault_phrase'), {
+          inputType: 'password',
+          autocomplete: 'off',
+        });
         if (!phrase) return;
         vaultSecret = phrase;
       }
