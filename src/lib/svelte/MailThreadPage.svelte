@@ -10,7 +10,8 @@ import {
   type MailSecurity,
   type MailThreadDetail,
 } from '../mail/api.ts';
-import { mailBack } from '../mail/navigation.ts';
+import { mailAvatarTintClass } from '../mail/inbox.ts';
+import { goToMailThread, mailBack } from '../mail/navigation.ts';
 import { type DecryptedMessage, MailReader } from '../mail/reader.ts';
 import { sendCompose } from '../mail/send.ts';
 import { downloadMailAttachment, mountMailHtml } from '../mail/thread-media.ts';
@@ -22,9 +23,12 @@ import { isVaultUnlocked, tryDeviceUnlock } from '../vault/session.ts';
 interface Props {
   currentUser: { id: string; username: string } | null;
   threadId: string;
+  panel?: boolean;
+  onClose?: () => void;
+  onRefresh?: () => void;
 }
 
-let { currentUser, threadId }: Props = $props();
+let { currentUser, threadId, panel = false, onClose, onRefresh }: Props = $props();
 
 type Thread = Pick<MailThreadDetail, 'id' | 'subject' | 'security' | 'labels'> & { messages: MailMessage[] };
 
@@ -55,6 +59,8 @@ const participants = $derived(
     ? Array.from(new Set(thread.messages.map((message) => message.from_name || message.from_address))).join(', ')
     : '',
 );
+
+const replyTarget = $derived(thread && thread.messages.length > 0 ? thread.messages[thread.messages.length - 1] : null);
 
 function securityIcon(security: MailSecurity): string {
   return security === 'e2ee' ? 'shield' : security === 'at_rest' ? 'lock' : 'mail-open';
@@ -96,11 +102,12 @@ async function loadThread(): Promise<void> {
       loadError = t('mail.key_unavailable') || 'Encrypted mail could not be opened on this device.';
       return;
     }
-    decryptedMessages = decrypted.messages;
+    const ordered = [...decrypted.messages].sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || 0);
+    decryptedMessages = ordered;
     undecryptable = decrypted.undecryptable;
-    const payloadList = await Promise.all(decrypted.messages.map((message) => reader.decryptPayload(message)));
+    const payloadList = await Promise.all(ordered.map((message) => reader.decryptPayload(message)));
     if (destroyed) return;
-    const messages: MailMessage[] = decrypted.messages.map((message, index) => {
+    const messages: MailMessage[] = ordered.map((message, index) => {
       const payload = payloadList[index];
       return {
         id: message.id,
@@ -155,10 +162,14 @@ function toggleStar(event?: MouseEvent): void {
   void applyMessageAction(
     turningOn ? 'star' : 'unstar',
     thread.messages.map((message) => message.id),
-  ).catch(() => {
-    starred = !turningOn;
-    replyStatus = t('mail.action_failed');
-  });
+  )
+    .then(() => {
+      if (panel) onRefresh?.();
+    })
+    .catch(() => {
+      starred = !turningOn;
+      replyStatus = t('mail.action_failed');
+    });
 }
 
 function runAction(action: 'archive' | 'trash'): void {
@@ -167,12 +178,24 @@ function runAction(action: 'archive' | 'trash'): void {
     action,
     thread.messages.map((message) => message.id),
   )
-    .then(() => mailBack())
+    .then(() => {
+      if (panel) {
+        if (onClose) onClose();
+        else mailBack();
+      } else {
+        mailBack();
+      }
+    })
     .catch((error) => {
       replyStatus = isMailNotImplemented(error)
         ? t('mail.not_ready_action') || 'This action arrives with the next Mail release.'
         : t('mail.action_failed') || 'Could not apply this action.';
     });
+}
+
+function closePanel(): void {
+  if (onClose) onClose();
+  else mailBack();
 }
 
 async function download(
@@ -240,7 +263,65 @@ onDestroy(() => {
 });
 </script>
 
-<div class="mail-thread-page">
+<div class="mail-thread-page" class:mail-thread-page--panel={panel}>
+  {#if panel}
+    <header class="mail-panel-head">
+      <span class="mail-panel-title">{t('mail.message_view') || 'Message'}</span>
+      <div class="mail-panel-tools" role="toolbar" aria-label={t('mail.bulk_actions') || 'Mail actions'}>
+        <button
+          type="button"
+          class="mail-icon-button"
+          aria-label={t('mail.archive') || 'Archive'}
+          title={t('mail.archive') || 'Archive'}
+          disabled={!thread}
+          onclick={() => runAction('archive')}
+        >
+          {@html iconHtml('archive', 17)}
+        </button>
+        <button
+          type="button"
+          class="mail-icon-button"
+          aria-label={t('mail.delete') || 'Delete'}
+          title={t('mail.delete') || 'Delete'}
+          disabled={!thread}
+          onclick={() => runAction('trash')}
+        >
+          {@html iconHtml('trash', 17)}
+        </button>
+        <span class="mail-panel-tools__sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="mail-icon-button mail-star"
+          class:mail-star--active={starred}
+          aria-label={starred ? t('mail.unstar') || 'Unstar' : t('mail.star') || 'Star'}
+          aria-pressed={starred}
+          title={starred ? t('mail.unstar') || 'Unstar' : t('mail.star') || 'Star'}
+          disabled={!thread}
+          onclick={toggleStar}
+        >
+          {@html iconHtml('star', 17)}
+        </button>
+        <button
+          type="button"
+          class="mail-icon-button"
+          aria-label={t('mail.open_full') || 'Open in full page'}
+          title={t('mail.open_full') || 'Open in full page'}
+          onclick={() => goToMailThread(threadId)}
+        >
+          {@html iconHtml('maximize', 16)}
+        </button>
+        <button
+          type="button"
+          class="mail-icon-button"
+          aria-label={t('mail.close') || 'Close'}
+          title={t('mail.close') || 'Close'}
+          onclick={closePanel}
+        >
+          {@html iconHtml('close', 16)}
+        </button>
+      </div>
+    </header>
+  {:else}
   <header class="page-header mail-thread-header">
     <button
       type="button"
@@ -287,6 +368,7 @@ onDestroy(() => {
       </button>
     </div>
   </header>
+  {/if}
 
   <div class="mail-thread-body">
     {#if !currentUser}
@@ -328,7 +410,11 @@ onDestroy(() => {
               'Reading mail arrives in the next Mail release. Your address and encryption keys are ready.'
             : loadError || t('mail.thread_not_found') || 'This thread could not be found.'}
         </p>
-        <button type="button" class="mail-button mail-button--secondary" onclick={() => mailBack()}>
+        <button
+          type="button"
+          class="mail-button mail-button--secondary"
+          onclick={() => (panel ? closePanel() : mailBack())}
+        >
           {@html iconHtml('arrow-left', 15)}
           <span>{t('mail.back_to_mail') || 'Back to Mail'}</span>
         </button>
@@ -359,7 +445,10 @@ onDestroy(() => {
       {#each thread.messages as message (message.id)}
         <article class="mail-message">
           <div class="mail-message-head">
-            <span class="mail-avatar mail-avatar--sm" aria-hidden="true">
+            <span
+              class={`mail-avatar mail-avatar--sm ${mailAvatarTintClass(message.from_name || message.from_address)}`}
+              aria-hidden="true"
+            >
               {mailInitials(message.from_name || message.from_address)}
             </span>
             <div class="mail-message-identity">
@@ -410,29 +499,54 @@ onDestroy(() => {
       {/each}
 
       <section class="mail-reply">
-        <label class="mail-reply-label" for="mail-reply-input">{t('mail.reply') || 'Reply'}</label>
-        <textarea
-          id="mail-reply-input"
-          class="mail-reply-input"
-          rows="4"
-          placeholder={t('mail.reply_placeholder') || 'Write a reply…'}
-          bind:value={replyText}
-        ></textarea>
-        <div class="mail-reply-toolbar">
-          <span class={chipClass(thread.security)}>
-            {@html iconHtml(securityIcon(thread.security), 11)}
-            <span>{securityLabel(thread.security)}</span>
-          </span>
-          <span class="mail-reply-status">{replyStatus}</span>
-          <button
-            type="button"
-            class="mail-button mail-button--primary"
-            disabled={replyBusy}
-            onclick={() => void sendReply()}
-          >
-            {@html iconHtml('send', 15)}
-            <span>{t('mail.send_reply') || 'Send reply'}</span>
-          </button>
+        <div class="mail-reply-card">
+          <div class="mail-reply-head">
+            {@html iconHtml('reply', 14)}
+            {#if replyTarget}
+              <span class="mail-reply-to">
+                <span
+                  class={`mail-avatar mail-avatar--sm ${mailAvatarTintClass(replyTarget.from_name || replyTarget.from_address)}`}
+                  aria-hidden="true"
+                >
+                  {mailInitials(replyTarget.from_name || replyTarget.from_address)}
+                </span>
+                <span dir="auto" title={replyTarget.from_name || replyTarget.from_address}>
+                  {replyTarget.from_name || replyTarget.from_address}
+                </span>
+              </span>
+            {/if}
+            <span class="mail-reply-secure">
+              <span class={chipClass(thread.security)}>
+                {@html iconHtml(securityIcon(thread.security), 11)}
+                <span>{securityLabel(thread.security)}</span>
+              </span>
+            </span>
+          </div>
+          <label class="mail-reply-label" for="mail-reply-input">{t('mail.reply') || 'Reply'}</label>
+          <textarea
+            id="mail-reply-input"
+            class="mail-reply-input"
+            rows="3"
+            aria-label={t('mail.reply') || 'Reply'}
+            placeholder={replyTarget
+              ? t('mail.reply_to_placeholder', {
+                  name: replyTarget.from_name || replyTarget.from_address,
+                }) || 'Write a reply…'
+              : t('mail.reply_placeholder') || 'Write a reply…'}
+            bind:value={replyText}
+          ></textarea>
+          <div class="mail-reply-toolbar">
+            <span class="mail-reply-status">{replyStatus}</span>
+            <button
+              type="button"
+              class="mail-button mail-button--primary"
+              disabled={replyBusy}
+              onclick={() => void sendReply()}
+            >
+              {@html iconHtml('send', 15)}
+              <span>{t('mail.send_reply') || 'Send reply'}</span>
+            </button>
+          </div>
         </div>
       </section>
     {/if}
