@@ -1,3 +1,11 @@
+<script module lang="ts">
+let menuPanelCounter = 0;
+
+function nextMenuPanelId(): number {
+  return ++menuPanelCounter;
+}
+</script>
+
 <script lang="ts">
 import { type Snippet, tick, useId } from 'svelte';
 
@@ -48,7 +56,7 @@ let menuLeft = $state(0);
 let menuTop = $state(0);
 let above = $state(false);
 
-const panelId = useId();
+const panelId = `fx-menu-panel-${nextMenuPanelId()}`;
 
 const EXIT_MS = 120;
 
