@@ -56,6 +56,13 @@ const groups = {
     'arcade-dwell',
     // Pure unit test for the composer commit response unwrap (no dev server required).
     'submit-post',
+    // Pure unit tests for mention suggestion, dropzone validation, and command palette matching.
+    'mention-suggest',
+    'dropzone',
+    'command-palette-filter',
+    'shortcuts',
+    // Guard against native alert/confirm/prompt regressions in src/.
+    'ui-dialog-guard',
     'no-npm-publish',
     'crowd-node-entry',
     'computers',

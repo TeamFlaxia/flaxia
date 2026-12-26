@@ -175,6 +175,7 @@
   z-index: 40;
   width: 6px;
   height: 100vh;
+  height: 100dvh;
   display: none;
   cursor: col-resize;
   touch-action: none;

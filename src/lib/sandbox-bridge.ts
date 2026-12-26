@@ -154,12 +154,17 @@ export class SandboxBridge {
 
     const formattedScore = Number(score).toLocaleString();
 
-    toast.innerHTML = `
-      <div class="score-content">
-        <span class="score-label">${this.escapeHtml(label)}</span>
-        <span class="score-value">${formattedScore}</span>
-      </div>
-    `;
+    const content = document.createElement('div');
+    content.className = 'score-content';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'score-label';
+    labelEl.textContent = label;
+    const valueEl = document.createElement('span');
+    valueEl.className = 'score-value';
+    valueEl.textContent = formattedScore;
+    content.appendChild(labelEl);
+    content.appendChild(valueEl);
+    toast.appendChild(content);
 
     // Position toast relative to the iframe
     const iframeRect = this.iframe.getBoundingClientRect();

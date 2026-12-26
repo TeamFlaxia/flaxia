@@ -22,6 +22,7 @@ import { navigate } from '../navigation.ts';
 import { showToast } from '../toast.ts';
 import { markRecommendationProfileDirty } from '../vault/recommendation-profile.ts';
 import { getSessionUser } from './session.ts';
+import Dropzone from './ui/Dropzone.svelte';
 
 interface CurrentUser {
   username: string;
@@ -220,21 +221,6 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
-function onPaste(e: ClipboardEvent): void {
-  const items = e.clipboardData?.items;
-  if (!items) return;
-  for (const item of items) {
-    if (item.type.includes('image')) {
-      const file = item.getAsFile();
-      if (file) {
-        e.preventDefault();
-        void selectFile(file);
-      }
-      break;
-    }
-  }
-}
-
 function openFilePicker(audio: boolean): void {
   fileInput.accept = audio ? '.mp3,.wav,.ogg,.m4a,.opus' : '.gif,.png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,.pdf';
   fileInput.click();
@@ -277,13 +263,6 @@ function clearFile(): void {
   selectedFile = null;
   if (fileInput) fileInput.value = '';
   renderPreview();
-}
-
-function onDrop(e: DragEvent): void {
-  e.preventDefault();
-  dropActive = false;
-  const file = e.dataTransfer?.files?.[0];
-  if (file) void selectFile(file);
 }
 
 async function submit(): Promise<void> {
@@ -340,15 +319,21 @@ export function insertText(value: string): void {
 }
 </script>
 
+<Dropzone
+  clickable={false}
+  multiple={false}
+  bind:isDragActive={dropActive}
+  onDropAccepted={(files) => {
+    const file = files[0];
+    if (file) void selectFile(file);
+  }}
+>
 <div
   bind:this={root}
   class="reply-composer"
   class:reply-composer--dragover={dropActive}
   data-meter-state={char.state}
   style="--fx-progress: {char.ratio.toFixed(3)};"
-  ondragover={(e) => { e.preventDefault(); dropActive = true; }}
-  ondragleave={() => (dropActive = false)}
-  ondrop={onDrop}
   role="group"
 >
   <div class="reply-composer-body">
@@ -385,7 +370,6 @@ export function insertText(value: string): void {
         value={text}
         oninput={onInput}
         onkeydown={onKeydown}
-        onpaste={onPaste}
       ></textarea>
       {#if mentionOpen}
         <div bind:this={mentionDropdown} class="mention-dropdown" style="display:block;">
@@ -476,3 +460,4 @@ export function insertText(value: string): void {
     </div>
   </div>
 </div>
+</Dropzone>

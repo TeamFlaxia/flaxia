@@ -19,10 +19,11 @@
    text). `body` still takes `--font-sans` from `legacy/theme.css`.
    ------------------------------------------------------------ */
 
-/* Reserve the scrollbar gutter so content does not shift sideways when a
-   scrollbar appears or when a modal's scroll lock removes it. */
+/* Reserve the scrollbar gutter on both edges so content stays centered and
+   does not shift sideways when a scrollbar appears or when a modal's scroll
+   lock removes it. */
 html {
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   /* No grey flash on tap; each pressable surface provides its own :active feedback. */
   -webkit-tap-highlight-color: transparent;
 }
