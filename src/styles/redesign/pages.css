@@ -23,10 +23,11 @@
   width: 100%;
   max-width: 400px;
   padding: 28px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-sm);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .auth-back {
@@ -146,8 +147,9 @@
 .auth-error {
   margin-top: 4px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 0;
+  border-left: 2px solid var(--danger-text);
+  border-radius: 0;
   background: var(--danger-soft);
   text-align: start;
 }
@@ -233,17 +235,24 @@
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-secondary);
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.5;
   cursor: pointer;
 }
 
+.consent-label:hover {
+  background: var(--bg-hover);
+}
+
 .consent-label:has(input:checked) {
   border-color: var(--border-strong);
+  border-left-color: var(--primary);
   background: var(--bg-secondary);
 }
 
@@ -874,13 +883,14 @@
   line-height: 1.6;
 }
 
-/* Section cards */
+/* Section blocks */
 .settings-page .settings-section {
   padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   overflow-wrap: anywhere;
 }
 
@@ -901,9 +911,10 @@
   gap: 10px;
   margin-bottom: 12px;
   padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-secondary);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .settings-user-avatar {
@@ -984,11 +995,11 @@
   }
 }
 
-/* Radio cards: selected = bg-secondary + 1px primary border */
+/* Radio rows: flat rows, selected = left primary accent + bg-secondary */
 .settings-choice-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
   margin: 8px 0 12px;
 }
 
@@ -999,9 +1010,11 @@
   gap: 8px;
   min-height: 48px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-primary);
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
@@ -1015,7 +1028,7 @@
 }
 
 .settings-radio-card:has(input:checked) {
-  border-color: var(--primary);
+  border-left-color: var(--primary);
   background: var(--bg-secondary);
 }
 
@@ -1708,13 +1721,15 @@
   padding-bottom: 24px;
 }
 
-/* Trending list card */
+/* Trending list section */
 .explore-trending-tags {
   margin: 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   overflow: hidden;
 }
 
@@ -2185,22 +2200,24 @@
 .bookmark-card {
   flex-shrink: 0;
   width: 148px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   cursor: pointer;
   overflow: hidden;
   scroll-snap-align: start;
   transition:
-    box-shadow var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard),
     border-color var(--duration-base) var(--ease-standard);
 }
 
 @media (hover: hover) {
   .bookmark-card:hover {
-    border-color: var(--border-strong);
-    box-shadow: var(--shadow-sm);
+    border-bottom-color: var(--border-strong);
+    background: var(--bg-hover);
+    box-shadow: none;
   }
 }
 
@@ -2420,10 +2437,11 @@
   width: 100%;
   max-width: 420px;
   padding: 32px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-sm);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   text-align: center;
 }
 
@@ -2516,10 +2534,11 @@
   max-width: 70ch;
   margin: 0 auto;
   padding: 32px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .legal-title {
@@ -2712,9 +2731,10 @@
   gap: 12px;
   min-height: 48px;
   padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-primary);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
@@ -2724,7 +2744,7 @@
 @media (hover: hover) {
   .docs-list-item:hover {
     background: var(--bg-hover);
-    border-color: var(--border-strong);
+    border-bottom-color: var(--border-strong);
   }
 }
 
@@ -3004,9 +3024,10 @@ body:has(.computers-page) {
 .translate-pane {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-secondary);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   overflow: hidden;
 }
 .translate-input {

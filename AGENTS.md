@@ -86,6 +86,7 @@ CI run with npm).
 - New API routes go in `functions/api/routes/*.ts` and are mounted in `functions/api/[[route]].ts`
 - New SNS UI code uses `flaxia-render` (source `packages/flaxia-render/`, app boundary `src/lib/render/index.ts`) and `src/lib/layout/`; `innerHTML` is not a rendering primitive for dynamic content (see `docs/rendering.md`)
 - UI colours come from the Flaxia design language (`@flaxia/design-language`, spec in the `flaxia-design-language` repo); do not add raw colour literals. `npm run check:design` enforces it (see `design/README.md`)
+- Card-style surfaces are banned: no card shells (no positive `border-radius`, no `box-shadow`, no full `border`). Use flat rows/sections with 1px bottom hairlines; `npm run check:cards` enforces it (see `docs/rendering.md` → Card-free surfaces)
 
 ## Important Constraints
 - Post text: ≤ 200 characters for every stored post

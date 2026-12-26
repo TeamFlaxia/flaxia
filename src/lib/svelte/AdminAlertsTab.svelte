@@ -292,9 +292,10 @@ onMount(() => {
   .alerts-backfill {
     margin-bottom: 24px;
     padding: 16px;
-    background: #0f172a;
-    border: 1px solid #334155;
-    border-radius: 8px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #334155;
+    border-radius: 0;
   }
 
   .alerts-backfill p {
@@ -338,8 +339,10 @@ onMount(() => {
   }
 
   .alerts-card {
-    background: #1e293b;
-    border-radius: 8px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #334155;
+    border-radius: 0;
     padding: 16px;
     margin-bottom: 12px;
   }
@@ -369,8 +372,9 @@ onMount(() => {
   }
 
   .alerts-dmca {
-    background: #0f172a;
-    border-radius: 4px;
+    background: transparent;
+    border-left: 2px solid #334155;
+    border-radius: 0;
     padding: 12px;
     margin-bottom: 12px;
     font-size: 13px;
@@ -383,8 +387,9 @@ onMount(() => {
 
   .alerts-warning {
     background: #451a1a;
-    border: 1px solid #ef4444;
-    border-radius: 4px;
+    border: 0;
+    border-left: 3px solid #ef4444;
+    border-radius: 0;
     padding: 12px;
     margin-bottom: 12px;
     font-size: 13px;
@@ -398,7 +403,7 @@ onMount(() => {
   .alerts-warning code {
     background: #0f172a;
     padding: 8px;
-    border-radius: 4px;
+    border-radius: 0;
     display: block;
     overflow-x: auto;
   }

@@ -10,21 +10,23 @@
    ============================================================ */
 .post-composer {
   position: relative;
-  margin: 0.75rem 0.75rem 1rem;
+  margin: 0;
   padding: 1rem;
   background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   transition:
-    border-color var(--duration-base) var(--ease-standard),
-    box-shadow var(--duration-base) var(--ease-standard);
+    background-color var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard);
 }
 
-/* Focus = primary hairline + 2px neutral ring. */
+/* Focus = primary hairline + 2px neutral ring (outline, never a card shadow). */
 .post-composer:focus-within {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--ring);
+  border-bottom-color: var(--primary);
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 /* Inside the post modal the dialog is already the surface: stay flat. */
@@ -682,9 +684,10 @@
 .composer-quoted-post {
   margin-top: 0.5rem;
   padding: 0.6rem 0.75rem;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  background: transparent;
+  border: 0;
+  border-left: 2px solid var(--border);
+  border-radius: 0;
 }
 
 .composer-error {
@@ -702,17 +705,19 @@
   margin-top: 0.75rem;
   padding: 0.75rem;
   background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   transition:
-    border-color var(--duration-base) var(--ease-standard),
-    box-shadow var(--duration-base) var(--ease-standard);
+    background-color var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard);
 }
 
 .reply-composer:focus-within {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--ring);
+  border-bottom-color: var(--primary);
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 /* Sticky reply bar: hairline rules only. */
@@ -950,9 +955,9 @@
    ============================================================ */
 @media (max-width: 640px) {
   .post-composer {
-    margin: 0.5rem 0.5rem 0.75rem;
+    margin: 0;
     padding: 0.85rem;
-    border-radius: var(--radius-xl);
+    border-radius: 0;
   }
 
   .composer-header {
@@ -1017,9 +1022,9 @@
    single-line input until the user engages with it.
    ============================================================ */
 .post-composer {
-  margin: 8px 10px 6px;
+  margin: 0;
   padding: 8px 10px 6px;
-  border-radius: 10px;
+  border-radius: 0;
 }
 
 .post-composer .composer-avatar {
@@ -1062,7 +1067,7 @@
 
 @media (max-width: 640px) {
   .post-composer {
-    margin: 8px 8px 6px;
+    margin: 0;
   }
 }
 

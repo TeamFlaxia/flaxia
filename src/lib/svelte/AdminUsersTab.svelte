@@ -182,9 +182,10 @@ onMount(() => {
   }
 
   .users-count {
-    background: #1e293b;
-    border: 1px solid #334155;
-    border-radius: 8px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #334155;
+    border-radius: 0;
     padding: 16px;
     margin-bottom: 16px;
     display: flex;
@@ -224,8 +225,10 @@ onMount(() => {
     display: flex;
     align-items: center;
     padding: 12px 16px;
-    background: #0f172a;
-    border-radius: 8px 8px 0 0;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #334155;
+    border-radius: 0;
     gap: 12px;
     font-size: 12px;
     color: #64748b;
@@ -250,15 +253,16 @@ onMount(() => {
   }
 
   .users-body {
-    background: #1e293b;
-    border-radius: 0 0 8px 8px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
   }
 
   .users-row {
     display: flex;
     align-items: center;
     padding: 12px 16px;
-    border-bottom: 1px solid #1e293b;
+    border-bottom: 1px solid #334155;
     gap: 12px;
     flex-wrap: wrap;
   }
