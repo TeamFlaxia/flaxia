@@ -6,6 +6,7 @@ import type { AdminUser } from '../admin/users-types.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
+import { createPromptDialog as promptDialog } from '../prompt-dialog.js';
 import { showToast } from '../toast.ts';
 
 let users = $state<AdminUser[]>([]);
@@ -85,7 +86,7 @@ async function toggleFreeze(user: AdminUser): Promise<void> {
   const isFrozen = Boolean(user.frozen_at);
   let reason = '';
   if (!isFrozen) {
-    const enteredReason = window.prompt(t('admin_users.freeze_reason_prompt'));
+    const enteredReason = await promptDialog(t('admin_users.freeze_reason_prompt'));
     if (enteredReason === null) return;
     reason = enteredReason.trim();
     if (!reason) {
