@@ -1362,6 +1362,7 @@
   "computers.power_off": "電源を切る",
   "computers.reset": "PCをリセット",
   "computers.reset_confirm": "このPCをリセットしますか？ゲスト内の変更はすべて削除され、次回はFlaxia Computersイメージから起動します。",
+  "computers.reboot_confirm": "Flaxia Computersを再起動しますか？",
   "computers.account_pc": "@{username} のPC",
   "computers.portable": "ポータブルモード",
   "computers.unsupported_title": "このブラウザではFlaxia Computersを実行できません",
