@@ -514,6 +514,13 @@
   font-size: 0.875rem;
 }
 
+/* Command palette dialog (ui mounting in CommandPalette.svelte). */
+.fx-dialog.fx-command-palette-dialog {
+  max-width: 560px;
+  padding: 0;
+  overflow: hidden;
+}
+
 .fx-confirm__actions {
   display: flex;
   flex-wrap: wrap;
