@@ -7,7 +7,7 @@ function nextMenuPanelId(): number {
 </script>
 
 <script lang="ts">
-import { type Snippet, tick, useId } from 'svelte';
+import { type Snippet, tick } from 'svelte';
 
 export interface MenuItem {
   key: string;
