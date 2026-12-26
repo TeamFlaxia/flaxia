@@ -1,19 +1,12 @@
-<script module lang="ts">
-let nextActionDropdownId = 0;
-
-export function nextPostActionsDropdownId(): number {
-  return ++nextActionDropdownId;
-}
-</script>
-
 <script lang="ts">
-import { onDestroy, tick } from 'svelte';
+import { onDestroy } from 'svelte';
 import type { PostActionsProps } from '../../../shared/types/post.ts';
 import { openStampPicker } from '../../components/StampPicker.ts';
 import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
 import type { IconName } from '../icons.ts';
 import { iconHtml } from '../post/icon-html.ts';
+import Menu, { type MenuItem } from './ui/Menu.svelte';
 
 type ActionPop = 'fresh' | 'bookmark' | 'reload';
 
@@ -28,12 +21,7 @@ let props: PostActionsProps = $props();
  */
 const POP_FALLBACK_MS = 300;
 
-let triggerEl = $state<HTMLButtonElement>();
-let menuEl = $state<HTMLDivElement>();
-let dropdownOpen = $state(false);
-let dropdownClosing = $state(false);
-let menuLeft = $state(0);
-let menuTop = $state(0);
+let menuOpen = $state(false);
 let poppingAction = $state<ActionPop | null>(null);
 let poppingReaction = $state<string | null>(null);
 let poppingActionTimer = 0;
@@ -61,8 +49,6 @@ onDestroy(() => {
   window.clearTimeout(poppingReactionTimer);
 });
 
-const dropdownId = `post-action-dropdown-${nextPostActionsDropdownId()}`;
-
 const menuActions = $derived<Array<{ key: string; label: string; iconName: IconName; onClick: () => void }>>([
   {
     key: 'reload',
@@ -76,6 +62,15 @@ const menuActions = $derived<Array<{ key: string; label: string; iconName: IconN
   { key: 'quote', label: t('post_actions.quote'), iconName: 'quote', onClick: () => props.onQuote?.() },
   { key: 'share', label: t('post_actions.share'), iconName: 'share', onClick: () => props.onShare?.() },
 ]);
+
+const menuItems: MenuItem[] = $derived(
+  menuActions.map((action) => ({
+    key: action.key,
+    label: action.label,
+    iconHtml: iconHtml(action.iconName),
+    onSelect: action.onClick,
+  })),
+);
 
 function getIconNameForType(type: ActionButtonType): IconName {
   switch (type) {
@@ -111,101 +106,6 @@ function buttonLabel(type: ActionButtonType): string {
 function toggleReaction(emoji: string): void {
   props.onReactionToggle(emoji);
 }
-
-/**
- * Move the menu to <body>. `.post-card` is transformed and paint-contained, so
- * a `position: fixed` menu inside it is positioned against the card and clipped
- * to it instead of appearing next to its trigger.
- */
-function portalToBody(node: HTMLElement): { destroy(): void } {
-  document.body.appendChild(node);
-  return {
-    destroy() {
-      node.remove();
-    },
-  };
-}
-
-function positionDropdown(): void {
-  if (!triggerEl || !menuEl) return;
-
-  const triggerRect = triggerEl.getBoundingClientRect();
-  // offsetWidth/offsetHeight ignore the entrance animation's scale transform,
-  // which would otherwise make the measured menu smaller than it ends up.
-  const menuWidth = menuEl.offsetWidth;
-  const menuHeight = menuEl.offsetHeight;
-  const margin = 8;
-  const maxLeft = Math.max(margin, window.innerWidth - menuWidth - margin);
-  const maxTop = Math.max(margin, window.innerHeight - menuHeight - margin);
-  menuLeft = Math.min(Math.max(margin, triggerRect.left), maxLeft);
-  const openAbove = triggerRect.top >= menuHeight + margin * 2;
-  const desiredTop = openAbove ? triggerRect.top - menuHeight - 2 : triggerRect.bottom + 2;
-  menuTop = Math.min(Math.max(margin, desiredTop), maxTop);
-}
-
-async function toggleDropdown(event: MouseEvent): Promise<void> {
-  event.stopPropagation();
-  if (dropdownOpen) {
-    closeDropdown();
-    return;
-  }
-  dropdownOpen = true;
-  await tick();
-  positionDropdown();
-  menuEl?.querySelector<HTMLButtonElement>('.post-action-dropdown-item')?.focus({ preventScroll: true });
-}
-
-function closeDropdown(focusTrigger = false): void {
-  if (!dropdownOpen || dropdownClosing) return;
-  const finish = () => {
-    dropdownOpen = false;
-    dropdownClosing = false;
-    if (focusTrigger) triggerEl?.focus();
-  };
-  // Let the exit animation play before the menu leaves the DOM.
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    dropdownClosing = true;
-    window.setTimeout(finish, 100);
-    return;
-  }
-  finish();
-}
-
-function runMenuAction(action: { onClick: () => void }): void {
-  closeDropdown();
-  action.onClick();
-}
-
-$effect(() => {
-  if (!dropdownOpen) return;
-
-  const onPointerDown = (event: PointerEvent) => {
-    const target = event.target;
-    if (!(target instanceof Node)) return;
-    if (triggerEl?.contains(target) || menuEl?.contains(target)) return;
-    closeDropdown();
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    event.stopPropagation();
-    closeDropdown(true);
-  };
-
-  const onReflow = () => positionDropdown();
-
-  document.addEventListener('pointerdown', onPointerDown, true);
-  document.addEventListener('keydown', onKeyDown);
-  window.addEventListener('resize', onReflow);
-  window.addEventListener('scroll', onReflow, true);
-
-  return () => {
-    document.removeEventListener('pointerdown', onPointerDown, true);
-    document.removeEventListener('keydown', onKeyDown);
-    window.removeEventListener('resize', onReflow);
-    window.removeEventListener('scroll', onReflow, true);
-  };
-});
 </script>
 
 <div class="post-actions">
@@ -237,47 +137,21 @@ $effect(() => {
     </button>
 
     <div class="post-action-dropdown">
-      <button
-        bind:this={triggerEl}
-        type="button"
-        class={buttonClass('reload', props.isReloaded, poppingAction === 'reload' ? 'is-popping' : '')}
-        aria-label={t('post_actions.more_actions')}
-        title={t('post_actions.more_actions')}
-        aria-expanded={dropdownOpen}
-        aria-controls={dropdownId}
-        onclick={toggleDropdown}
+      <Menu
+        bind:open={menuOpen}
+        label={t('post_actions.more_actions')}
+        items={menuItems}
+        panelClass="post-action-dropdown-menu"
+        triggerClass={buttonClass('reload', props.isReloaded, poppingAction === 'reload' ? 'is-popping' : '')}
+        onTriggerClick={() => {
+          if (!menuOpen && !props.isReloaded) popAction('reload');
+        }}
       >
-        <span class="action-icon">{@html iconHtml(getIconNameForType('reload'))}</span>
-        <span class="action-count">{formatCount(props.reloadCount)}</span>
-      </button>
-
-      {#if dropdownOpen}
-        <div
-          bind:this={menuEl}
-          use:portalToBody
-          id={dropdownId}
-          class="post-action-dropdown-menu"
-          class:is-closing={dropdownClosing}
-          role="group"
-          aria-label={t('post_actions.more_actions')}
-          style="left: {menuLeft}px; top: {menuTop}px;"
-        >
-          {#each menuActions as action (action.key)}
-            <button
-              type="button"
-              class="post-action-dropdown-item"
-              style="display: flex; align-items: center; gap: 0.5rem;"
-              onclick={(event) => {
-                event.stopPropagation();
-                runMenuAction(action);
-              }}
-            >
-              <span class="post-action-dropdown-icon">{@html iconHtml(action.iconName)}</span>
-              <span class="post-action-dropdown-label">{action.label}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
+        {#snippet triggerContent()}
+          <span class="action-icon">{@html iconHtml(getIconNameForType('reload'))}</span>
+          <span class="action-count">{formatCount(props.reloadCount)}</span>
+        {/snippet}
+      </Menu>
     </div>
   </div>
 
