@@ -11,6 +11,7 @@ import { beginNavigation, endNavigation } from '../lib/nav-loading.ts';
 import { pageTitle } from '../lib/page-title.ts';
 import { parseCurrentRoute } from '../lib/router.ts';
 import { renderWebSiteJsonLd, SEO_ORIGIN } from '../lib/seo-jsonld.ts';
+import CommandPalette from '../lib/svelte/CommandPalette.svelte';
 import { bootShell } from '../lib/svelte/shell-boot.ts';
 import { viewToBottomNavId } from '../lib/view-nav.ts';
 
@@ -217,5 +218,7 @@ onMount(() => {
 </svelte:head>
 
 {@render children()}
+
+<CommandPalette />
 
 <div id="flaxia-game-stash" aria-hidden="true" hidden style="position:absolute;width:1px;height:1px;left:-10px;bottom:0;border:0;overflow:hidden;opacity:0;pointer-events:none"></div>

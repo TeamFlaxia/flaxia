@@ -1,12 +1,11 @@
 // Keyboard shortcut sheet — the help card's "基本操作・ショートカット" entry.
 //
-// Only bindings with a live handler are listed. The command palette and its
-// ⌘K / N / T bindings were removed without handlers, so they are not
-// advertised here; Alt+1/2/3 (timeline feed switch) is the only live binding
-// and is scoped to the timeline page. Re-add rows only together with the
-// handler that implements them.
+// Rows come from the live-bindings registry (src/lib/shortcuts.ts): only
+// bindings with handlers are listed — ⌘K (command palette, global) and
+// Alt+1/2/3 (timeline feed switch, timeline page only).
 import { t } from './i18n.js';
 import { createModalOverlay } from './modal-overlay.js';
+import { liveShortcutRows } from './shortcuts.ts';
 
 export function openShortcutSheet(): void {
   const { overlay, dialog, close } = createModalOverlay('420px', { label: t('shortcuts.title') });
@@ -18,7 +17,7 @@ export function openShortcutSheet(): void {
   const list = document.createElement('div');
   list.className = 'shortcut-sheet-list';
 
-  const rows: Array<[string, string]> = [['Alt+1/2/3', t('shortcuts.feed')]];
+  const rows: Array<[string, string]> = liveShortcutRows().map((row) => [row.keys, t(row.labelKey)]);
 
   for (const [keys, text] of rows) {
     const row = document.createElement('div');
