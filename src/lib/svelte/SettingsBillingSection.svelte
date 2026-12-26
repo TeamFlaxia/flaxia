@@ -3,6 +3,7 @@
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 import { onMount } from 'svelte';
 import { getLocale, t } from '../i18n.ts';
+import { showToast } from '../toast.ts';
 
 interface Plan {
   plan: string | null;
@@ -131,9 +132,9 @@ async function manage(): Promise<void> {
       window.location.href = data.url;
       return;
     }
-    alert(data.error || t('settings.billing_error') || 'Failed to start billing');
+    showToast(data.error || t('settings.billing_error') || 'Failed to start billing', true);
   } catch {
-    alert(t('settings.network_error') || 'Network error');
+    showToast(t('settings.network_error') || 'Network error', true);
   } finally {
     busy = false;
   }

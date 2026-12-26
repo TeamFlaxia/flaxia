@@ -2,6 +2,7 @@
 // biome-ignore-all lint/correctness/noUnusedImports: types and markup-only helpers
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 import { onMount } from 'svelte';
+import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { t } from '../i18n.ts';
 import { openAddStampModal } from '../settings/stamp-modal.ts';
 import { showToast } from '../toast.ts';
@@ -45,7 +46,12 @@ async function loadStamps(): Promise<void> {
 }
 
 async function remove(stamp: Stamp): Promise<void> {
-  if (!confirm(t('settings.custom_emoji_delete_confirm', { name: stamp.name }) || `Delete ${stamp.name}?`)) return;
+  if (
+    !(await confirmDialog(t('settings.custom_emoji_delete_confirm', { name: stamp.name }) || `Delete ${stamp.name}?`, {
+      destructive: true,
+    }))
+  )
+    return;
   try {
     const response = await fetch(`/api/stamps/${stamp.id}`, { method: 'DELETE', credentials: 'include' });
     if (!response.ok) throw new Error(`delete failed: ${response.status}`);

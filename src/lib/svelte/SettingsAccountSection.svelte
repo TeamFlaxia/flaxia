@@ -9,6 +9,7 @@ import { attachPlusBadge } from '../avatar.js';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { t } from '../i18n.ts';
 import { nativeApiHref } from '../native-api.ts';
+import { showToast } from '../toast.ts';
 
 interface AccountUser {
   id: string;
@@ -37,11 +38,11 @@ async function logout(): Promise<void> {
       clearMeCache();
       window.location.href = '/';
     } else {
-      alert(t('auth.logout_failed'));
+      showToast(t('auth.logout_failed'), true);
     }
   } catch (error) {
     console.error('Logout error:', error);
-    alert(t('auth.logout_error'));
+    showToast(t('auth.logout_error'), true);
   }
 }
 
@@ -52,7 +53,7 @@ async function deleteAccount(): Promise<void> {
   try {
     const current_srp = await srpProofFor(password);
     if (!current_srp) {
-      alert(t('settings.password_proof_failed') || 'Could not verify your password');
+      showToast(t('settings.password_proof_failed') || 'Could not verify your password', true);
       return;
     }
     const operation = deletionOperationFor(currentUser.id);
@@ -70,11 +71,11 @@ async function deleteAccount(): Promise<void> {
     } else {
       const data = (await response.json().catch(() => ({}))) as { cancelled?: boolean };
       if (data.cancelled) clearDeletionOperation();
-      alert(t('settings.delete_account_failed'));
+      showToast(t('settings.delete_account_failed'), true);
     }
   } catch (error) {
     console.error('Delete account error:', error);
-    alert(t('settings.delete_account_error'));
+    showToast(t('settings.delete_account_error'), true);
   }
 }
 

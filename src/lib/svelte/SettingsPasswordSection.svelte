@@ -66,9 +66,10 @@ async function enrollRecovery(): Promise<void> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ salt: b64(salt), verifier: b64(verifier), kdf: DEFAULT_SRP_KDF, current_srp: proof }),
     });
-    window.alert(t(response.ok ? 'settings.recovery_enabled' : 'settings.recovery_failed'));
+    if (response.ok) show(t('settings.recovery_enabled'), 'success');
+    else show(t('settings.recovery_failed'));
   } catch {
-    window.alert(t('settings.recovery_failed'));
+    show(t('settings.recovery_failed'));
   } finally {
     recoveryBusy = false;
   }
