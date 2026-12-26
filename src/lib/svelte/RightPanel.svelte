@@ -5,7 +5,6 @@ import { t } from '../i18n.ts';
 import { nativeApiHref } from '../native-api.ts';
 import { navigate } from '../navigation.ts';
 import { iconHtml } from '../post/icon-html.ts';
-import { commandShortcutLabel } from '../shortcut-label.ts';
 import { openShortcutSheet } from '../shortcut-sheet.ts';
 import { loadTrendingTags, type TrendingTag } from '../tags/trending.ts';
 
@@ -30,7 +29,6 @@ let gamesLoading = $state(true);
 let showGames = $state(false);
 
 const maxCount = $derived(Math.max(...tags.map((tag) => tag.count), 1));
-const shortcut = commandShortcutLabel();
 
 function submitSearch(): void {
   const query = search.trim();
@@ -94,7 +92,6 @@ onMount(() => {
         }}
       />
       <span class="search-icon">{@html iconHtml('search', 15)}</span>
-      <kbd class="search-kbd">{shortcut}</kbd>
     </div>
   </section>
 
