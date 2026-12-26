@@ -84,13 +84,16 @@ onMount(() => {
     align-items: flex-start;
     gap: 0.875rem;
     padding: 0.875rem 1rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-secondary);
+    border: 0;
+    border-left: 3px solid transparent;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
   }
 
   .settings-title-card--equipped {
-    border-color: var(--accent);
+    border-left-color: var(--accent);
+    background: var(--bg-secondary);
   }
 
   .settings-title-text {

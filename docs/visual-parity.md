@@ -58,8 +58,13 @@ redesign):
 | content column | 600px |
 | `.right-panel` | 350px, hidden <= 1024px |
 | `.post-card` | `padding: 16px`, `margin: 0`, `border-radius: 0`, bottom hairline |
-| `.right-card` | `padding: 16px`, `border-radius: 8px` |
+| `.right-card` | `padding: 16px`, `border-radius: 0`, bottom hairline |
 | body | `line-height: 25.6px`, 16px type scale |
+
+All card surfaces are flat: radius 0, `box-shadow: none`, and hairline
+separators (no full `border`). The card-free rule is enforced by
+`npm run check:cards` (`scripts/check-card-free.mjs`); `.right-card` no longer
+uses its earlier `border-radius: 8px`.
 
 `tests/app-shell.browser.mjs` asserts these same numbers (and that the shipped
 CSS contains no `@layer` block), so a future cascade change fails in CI instead

@@ -210,9 +210,10 @@ onMount(() => {
 
   .vault-note {
     padding: 0.65rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg-secondary);
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
   }
 
   .vault-note-text {

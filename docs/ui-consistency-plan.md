@@ -3,6 +3,7 @@
 - 調査日: 2026-12-26（`flaxia` HEAD `18846dff` 時点の作業ツリー）
 - 対象: SNS本体UI（SvelteKit 5）。Flaxia Computers（XPスキン）とArcadeは意図的サブブランドとして本文の統一対象外（§6例外登録表）
 - 結論: **色は既に統制済みで、不整合の本体は色ではない。** 共有プリミティブ不在、3世代CSSの重なり、コンポーネント毎の ad-hoc な状態／モーション／ドロップダウン実装、そして「広告されているのに存在しない ⌘K」が実害である。React製ライブラリは直接導入せず、仕様・API・レビュー観点をSvelteネイティブに移植する。
+- 注: 2026-12-26 のカードフリー化により、カード面は radius 0・`box-shadow: none`・hairline 区切りのみとする規則を `npm run check:cards`（`scripts/check-card-free.mjs`）で強制している（`docs/rendering.md` の Card-free surfaces）。
 
 ---
 
@@ -13,7 +14,7 @@
 | リポジトリ | 中身 | 判定 | 理由と採用範囲 |
 |---|---|---|---|
 | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | エージェント向けデザインスキル＋決定的検出器（63ルール、CLI/SARIF対応）、`critique`/`audit`コマンド。Apache-2.0、SvelteKitのlive mode対応 | **採用（パイロット導入）** | 既存の `check:design`・`visual-parity` と重ならない（コントラスト、見出し階層、タイニーテキスト、詰まったpadding等）。ただし検出器の自動ダウンロード、テレメトリ、production CSPを弱めるlive modeはガード必須（§4 Phase 1） |
-| [LeoStehlik/no-slop-ui](https://github.com/LeoStehlik/no-slop-ui) | フレームワーク非依存のレビュー用スキル。PASS/REVISE/ESCALATEチェックリスト。MIT | **採用（チェックリストとして）** | 「glass禁止・グラデ禁止・巨大radius禁止・spring hover禁止・ボタン6–10px・ソリッド面＋細境界線」等の既定値が、Flaxiaのlegacyスキン（post-card radius 0＋hairline、right-card 8px、--radius-button 6px）とほぼ一致する。PRレビュー観点としてそのまま使える最も安い採用 |
+| [LeoStehlik/no-slop-ui](https://github.com/LeoStehlik/no-slop-ui) | フレームワーク非依存のレビュー用スキル。PASS/REVISE/ESCALATEチェックリスト。MIT | **採用（チェックリストとして）** | 「glass禁止・グラデ禁止・巨大radius禁止・spring hover禁止・ボタン6–10px・ソリッド面＋細境界線」等の既定値が、Flaxiaのlegacyスキン（post-card radius 0＋hairline、カード面はすべて radius 0＋hairline、--radius-button 6px）とほぼ一致する。PRレビュー観点としてそのまま使える最も安い採用 |
 | [emilkowalski/skills](https://github.com/emilkowalski/skills) | `review-animations` / `improve-animations` / `break-ui` / `fix-layout-shift` / `remove-animations` 等のスキル集。MIT、68k star | **採用（選択したスキルをプロジェクト参照として）** | 実行コードではなくプロンプトなのでランタイム依存にならない。Flaxiaの実態（トークン不在の生duration/ease、CLS予算の運用）と噛み合うものだけを固定参照する（§4 Phase 1/3） |
 | [prathameshagrawal/design-anti-slop](https://github.com/prathameshagrawal/design-anti-slop) | Visual(V1–V9)/Structural(S1–S9)/Conceptual(C1–C7)の25パターン分類と3層監査。MIT、4コミット | **パターン採用（導入はしない）** | 分類法として優れるが、対象がLP/ダッシュボード生成寄りでS層（hero、bento等）はFlaxiaのアプリUIにほぼ無関係。小規模リポジトリを丸ごと入れるより、C7「missing functional states」等の観点を自前チェックリストに取り込む |
 | [flohoeller/affectui](https://github.com/flohoeller/affectui) | React 19 / shadcn registry の単一ファイル `.tsx` コンポーネント75種以上。MIT | **参照のみ（コード移植はしない）** | コードはReact前提でSvelteに入らない。ただしコンポーネント棚卸し（EmptyState、Skeleton、FormField、SegmentedControl、ReactionBar、Dialog、Menu、Tooltip、Kbd等）と「clean/classic」2系統の考え方は、Flaxiaに欠けているプリミティブの仕様書として価値がある（§4 Phase 2の目次にする） |
@@ -88,7 +89,7 @@
 ### 既に良いもの（壊さないこと）
 
 - `npm run check:design` による色のラチェット（ベースラインは減るだけ）。
-- `docs/visual-parity.md` と `tests/visual-parity.mjs` / `tests/app-shell.browser.mjs` による見た目の数値固定（3カラム240/600/350、post-card padding 16px・radius 0・hairline等）。skin変更時は「ゲート」ではなく「レビュー用ハーネス」として使う運用も明記済み。
+- `docs/visual-parity.md` と `tests/visual-parity.mjs` / `tests/app-shell.browser.mjs` による見た目の数値固定（3カラム240/600/350、post-card padding 16px・radius 0・hairline等）。skin変更時は「ゲート」ではなく「レビュー用ハーネス」として使う運用も明記済み。カード面はすべて radius 0・影なし・hairline で統一済みで、`npm run check:cards` が再加入を止める。
 - `docs/rendering.md` のレイアウト契約（`.fx-box`、`MediaBox`/`Skeleton` の予約枠、CLS予算）。
 - `createConfirmDialog` と `toast.ts` のアクセシビリティ品質（フォーカス管理、live region、reduced-motion）。
 - foundation のモーション基盤（`fx-fade-*` 等）と `prefers-reduced-motion` のグローバルリセット。
@@ -97,7 +98,7 @@
 
 ## 3. 修正方針
 
-1. **skinは変えない。** legacyの見た目（緑のブランド色＋青リンク、フラットな投稿カード、角丸の非対称性）は `visual-parity` で固定された意図的設計であり、anti-slop系の禁止リストで上書きしない。統一するのは「部品・トークン・状態・キーボード」であり、色面の再設計ではない。
+1. **skinは変えない。** legacyの見た目（緑のブランド色＋青リンク、フラットな投稿カード）は `visual-parity` で固定された意図的設計であり、anti-slop系の禁止リストで上書きしない。ただしカード面は 2026-12-26 のカードフリー化で radius 0・`box-shadow: none`・hairline 区切りに統一済みであり、`npm run check:cards` が radius/shadow/全辺borderの再来を止める（`docs/rendering.md` の Card-free surfaces）。統一するのは「部品・トークン・状態・キーボード」であり、色面の再設計ではない。
 2. **React製部品を持ち込まず、Svelteネイティブプリミティブを作る。** affectui の棚卸しを目次、cmdk と react-dropzone をインタラクション／状態仕様として参照する。
 3. **トークンのラチェットを色以外にも広げる。** 色で実績のある「ベースラインは減るだけ」方式を、radius／shadow／duration／ease／生フォントスタック／静的インラインスタイルにも適用する。
 4. **広告と実体を一致させる。** ショートカットは単一レジストリから描画し、「シートに載っているもの＝ハンドラがあるもの」をテストで担保する。
@@ -174,7 +175,7 @@
 
 ### Phase 7 — 運用への固定
 
-- CI: `check:design`（色）＋新規 `check:ui` ラチェット（トークン・`alert`禁止・ベースライン縮小のみ）＋impeccable SARIF（新規のみ失敗）＋shell画面の `visual-parity` / `app-shell.browser`。
+- CI: `check:design`（色）＋`check:cards`（カード面フラット化）＋新規 `check:ui` ラチェット（トークン・`alert`禁止・ベースライン縮小のみ）＋impeccable SARIF（新規のみ失敗）＋shell画面の `visual-parity` / `app-shell.browser`。
 - PRテンプレートに no-slop-ui 形式の判定（PASS / REVISE / ESCALATE）とスクリーンショット添付を必須化する。
 - 正典の一本化: `AGENTS.md` のUI節から、本プラン→プリミティブカタログ（`docs/ui.md` を完了時に新設）→例外登録表へ一本に辿れるようにする。`Before_implementing.md` の旧UI記述はアーカイブ扱いを明記し、`CLAUDE.MD` は同期方針を明記する（内容の二重管理をやめる）。
 - 定期監査: 四半期ごとに Phase 1 の検出を再実行し、`ui-baseline` の残量と `color-baseline` の残量を進捗として記録する。

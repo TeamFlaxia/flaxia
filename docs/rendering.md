@@ -158,6 +158,32 @@ Rules:
 - Fonts: self-host with `unicode-range` and `font-display` chosen per surface;
   a late font swap is a layout shift.
 
+## Card-free surfaces
+
+Card-style surfaces are banned. A "card surface" is any class whose base token
+ends in `card` (for example `.post-card`, `.quoted-post-card`, `.right-card`,
+`.fx-report__card`, `.analytics-card`, `.skeleton-card`, `.mail-settings-card`,
+`.arcade-tutorial-card`) plus the flattened surface roots listed in
+`scripts/check-card-free.mjs` (`settings-section`, `download-hero`, `fx-box`,
+`mail-message`, `legal-content`, ...). None of them may declare:
+
+1. a positive `border-radius` (`0`, `0px`, `0%`, `none` and `var(--radius-none)`
+   are allowed),
+2. a `box-shadow` other than `none`,
+3. a full four-sided `border` shorthand with a non-zero width.
+
+Instead, card surfaces are flat rows and sections separated by a 1px bottom
+hairline (`border-bottom: 1px solid var(--border)`). Quotes and insets use a
+2px left hairline; choice and radio rows use a left accent border; surfaces sit
+directly on the canvas (`transparent` or `var(--bg-primary)`) rather than
+elevated panels. Modals, overlays, toasts, menus, tooltips, buttons, pills,
+inputs, avatars and media previews may keep their chrome; they are not card
+surfaces. `.fx-box` is a zero-radius media reservation primitive, not a card.
+The `forced-colors` accessibility override is exempt.
+
+Enforcement is `npm run check:cards` (`scripts/check-card-free.mjs`), covered by
+`tests/card-free-ui.test.ts` and wired into CI's `lint` job.
+
 ## Diagnostics
 
 Open the app with `?render-debug=1` (or set

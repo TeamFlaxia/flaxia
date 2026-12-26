@@ -453,8 +453,10 @@ onDestroy(() => {
   }
 
   .ads-card {
-    background: #1e293b;
-    border-radius: 8px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #334155;
+    border-radius: 0;
     padding: 16px;
     margin-bottom: 24px;
   }
@@ -508,8 +510,10 @@ onDestroy(() => {
   }
 
   .ads-table {
-    background: #1e293b;
-    border-radius: 8px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #334155;
+    border-radius: 0;
     overflow: hidden;
   }
 
@@ -521,14 +525,15 @@ onDestroy(() => {
     display: grid;
     grid-template-columns: 2fr 1fr 1fr 80px 100px 100px 80px 120px 120px 80px;
     gap: 1px;
-    background: #1e293b;
+    background: transparent;
+    border-bottom: 1px solid #334155;
     padding: 12px 16px;
     font-size: 14px;
     align-items: center;
   }
 
   .ads-row--header {
-    background: #0f172a;
+    background: transparent;
     font-size: 0.875rem;
     color: var(--text-muted);
   }
@@ -613,8 +618,10 @@ onDestroy(() => {
     font-size: 14px;
     padding: 24px;
     text-align: center;
-    background: #1e293b;
-    border-radius: 8px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #334155;
+    border-radius: 0;
   }
 
   .ads-modal {
@@ -702,8 +709,9 @@ onDestroy(() => {
   }
 
   .ads-stats {
-    background: #0f172a;
-    border-radius: 4px;
+    background: transparent;
+    border-left: 2px solid #334155;
+    border-radius: 0;
     padding: 12px;
     display: grid;
     grid-template-columns: 1fr 1fr 1fr 1fr;

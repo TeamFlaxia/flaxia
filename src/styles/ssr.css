@@ -2,10 +2,12 @@
 .ssr-post {
   position: relative;
   background: var(--bg-primary);
-  border-radius: 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   padding: 16px;
   margin-bottom: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: none;
 }
 /* Stretch the existing thread link over the card so SSR posts are clickable
    before hydration — no JS, no extra wrapper (nested anchors are invalid). */
@@ -156,8 +158,10 @@
   text-align: center;
   padding: 32px 16px;
   background: var(--bg-primary);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   margin-bottom: 16px;
 }
 .ssr-profile-header h1 {

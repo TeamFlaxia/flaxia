@@ -294,6 +294,7 @@ jobs:
       - run: npx @biomejs/biome ci .
       - run: npm run check:file-size
       - run: npm run check:design
+      - run: npm run check:cards
 
   guardrails:
     runs-on: ubuntu-latest
