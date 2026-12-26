@@ -631,7 +631,7 @@
 }
 
 .mail-star.is-popping svg {
-  animation: bookmark-hop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: bookmark-hop 260ms var(--ease-spring) both;
 }
 
 .mail-chip {
