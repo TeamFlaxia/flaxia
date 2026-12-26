@@ -7,8 +7,8 @@ import { attachPlusBadge } from '../avatar.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.ts';
 import { t } from '../i18n.ts';
 import { blockedAvatarPath, removeBlockedUser, unblockEndpoint } from '../modals/dialog-logic.ts';
-import { attachModalBehavior, type ModalBehavior } from '../modals/modal-behavior.ts';
 import { nativeApiHref } from '../native-api.ts';
+import Dialog from './ui/Dialog.svelte';
 
 interface BlockedUser {
   id: string;
@@ -26,9 +26,6 @@ interface Props {
 
 let { onUnblock, onClose }: Props = $props();
 
-let overlayEl: HTMLDivElement;
-let dialogEl: HTMLDivElement;
-let controller: ModalBehavior | null = null;
 let users = $state<BlockedUser[]>([]);
 let loading = $state(true);
 let loadFailed = $state(false);
@@ -100,36 +97,16 @@ async function unblock(user: BlockedUser): Promise<void> {
 }
 
 onMount(() => {
-  controller = attachModalBehavior({
-    overlay: overlayEl,
-    dialog: dialogEl,
-    onClose,
-    animated: true,
-  });
   void load();
-  return () => controller?.destroy();
 });
 </script>
 
-<div
-  class="blocked-overlay"
-  bind:this={overlayEl}
-  role="presentation"
-  onclick={(event) => {
-    if (event.target === event.currentTarget) controller?.close();
-  }}
->
-  <div
-    class="blocked-dialog"
-    bind:this={dialogEl}
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="blocked-users-title"
-    tabindex="-1"
-  >
+<Dialog bare labelledBy="blocked-users-title" {onClose}>
+  {#snippet children({ close })}
+  <div class="blocked-dialog">
     <div class="blocked-header">
       <h2 id="blocked-users-title">{t('settings.blocked_users')}</h2>
-      <button type="button" class="blocked-close" aria-label={t('common.close')} onclick={() => controller?.close()}>
+      <button type="button" class="blocked-close" aria-label={t('common.close')} onclick={close}>
         ×
       </button>
     </div>
@@ -174,19 +151,10 @@ onMount(() => {
       {/if}
     </div>
   </div>
-</div>
+  {/snippet}
+</Dialog>
 
 <style>
-  .blocked-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 3000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, 0.5);
-  }
-
   .blocked-dialog {
     display: flex;
     flex-direction: column;
