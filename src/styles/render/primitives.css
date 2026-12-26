@@ -11,7 +11,7 @@
   inline-size: 100%;
   aspect-ratio: var(--fx-ratio, auto);
   min-block-size: var(--fx-min, 0px);
-  border-radius: 0;
+  border-radius: var(--radius-lg, 12px);
   background: var(--bg-tertiary, #f1f5f9);
   contain: layout paint;
   overflow: hidden;
@@ -108,9 +108,8 @@
 .post-link-preview-skeleton {
   min-block-size: 84px;
   margin: 0.75rem 0 1rem;
-  border: 0;
-  border-bottom: 1px solid var(--border, #e2e8f0);
-  border-radius: 0;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
   background: var(--bg-tertiary, #f1f5f9);
   contain: layout paint;
 }

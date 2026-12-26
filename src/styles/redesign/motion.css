@@ -395,17 +395,13 @@ html.is-theme-switching *::after {
   background: transparent;
 }
 
-/* Panels that assumed a white page sit on the canvas on night. */
+/* Panels that assumed a white page get the elevated surface on night. */
+:root[data-theme="dark"] .right-card,
 :root[data-theme="dark"] .composer-shell,
 :root[data-theme="dark"] .modal-dialog,
 :root[data-theme="dark"] .post-modal-dialog,
 :root[data-theme="dark"] .settings-panel {
   background: var(--bg-elevated);
-  border-color: var(--border);
-}
-
-:root[data-theme="dark"] .right-card {
-  background: transparent;
   border-color: var(--border);
 }
 

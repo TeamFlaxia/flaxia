@@ -111,10 +111,8 @@ onMount(() => {
   }
 
   .counter-card {
-    background: transparent;
-    border: 0;
-    border-bottom: 1px solid #334155;
-    border-radius: 0;
+    background: #1e293b;
+    border-radius: 8px;
     padding: 16px;
     margin-bottom: 12px;
   }
@@ -150,9 +148,8 @@ onMount(() => {
   }
 
   .counter-details {
-    background: transparent;
-    border-left: 2px solid #334155;
-    border-radius: 0;
+    background: #0f172a;
+    border-radius: 4px;
     padding: 12px;
     margin-bottom: 12px;
     font-size: 13px;

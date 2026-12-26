@@ -219,9 +219,8 @@ onDestroy(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
   }
 
   .ad-admax {
