@@ -77,7 +77,7 @@ async function fetchAds(): Promise<AdminAd[]> {
     const response = await fetch('/api/admin/ads', { credentials: 'include' });
     if (response.status === 403) {
       console.error('Admin access denied - check if user has admin privileges');
-      alert(t('admin_ads.access_denied'));
+      showToast(t('admin_ads.access_denied'), true);
       return [];
     }
     if (!response.ok) {
@@ -89,7 +89,7 @@ async function fetchAds(): Promise<AdminAd[]> {
     return data.ads || [];
   } catch (error) {
     console.error('Fetch ads error:', error);
-    alert(t('admin_ads.load_failed', { error: error instanceof Error ? error.message : t('common.error') }));
+    showToast(t('admin_ads.load_failed', { error: error instanceof Error ? error.message : t('common.error') }), true);
     return [];
   }
 }
