@@ -20,7 +20,9 @@ interface Props {
    */
   animate?: boolean;
   class?: string;
-  children: Snippet;
+  /** Drops the card chrome (padding/border/shadow) when the child brings its own panel. */
+  bare?: boolean;
+  children: Snippet<[{ close: () => void }]>;
 }
 
 let {
@@ -31,6 +33,7 @@ let {
   closeOnBackdrop = true,
   animate = true,
   class: className = '',
+  bare = false,
   children,
 }: Props = $props();
 
@@ -137,11 +140,6 @@ function onOverlayClick(event: MouseEvent): void {
   if (!closeOnBackdrop) return;
   if (event.target === event.currentTarget) requestClose();
 }
-
-/** Programmatic close for children (close buttons): exported for bind:this callers. */
-export function close(): void {
-  requestClose();
-}
 </script>
 
 {#if open || closing}
@@ -154,14 +152,14 @@ export function close(): void {
   >
     <div
       bind:this={dialogEl}
-      class={`fx-dialog ${className}`.trim()}
+      class={`fx-dialog ${bare ? 'fx-dialog--bare' : ''} ${className}`.trim()}
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy}
       aria-label={labelledBy ? undefined : ariaLabel}
       tabindex="-1"
     >
-      {@render children()}
+      {@render children({ close: requestClose })}
     </div>
   </div>
 {/if}
@@ -170,5 +168,14 @@ export function close(): void {
   .fx-no-anim,
   .fx-no-anim .fx-dialog {
     animation: none;
+  }
+
+  .fx-dialog--bare {
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
+    max-height: none;
   }
 </style>
