@@ -157,6 +157,7 @@
 }
 
 .post-menu-dropdown.is-closing,
+.fx-menu-panel.is-closing,
 .post-action-dropdown-menu.is-closing {
   animation: menu-pop-out 100ms var(--ease-in) both;
   pointer-events: none;

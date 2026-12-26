@@ -247,6 +247,7 @@
    Shared shell for every menu surface; rows come from createMenuItem()
    in src/lib/modal-overlay.ts.
    ------------------------------------------------------------ */
+.fx-menu-panel,
 .post-action-dropdown-menu,
 .composer-attach-menu,
 .composer-drafts-dropdown {
@@ -261,6 +262,28 @@
 .post-action-dropdown-menu {
   transform-origin: bottom left;
   z-index: 120;
+}
+
+.fx-menu-panel {
+  position: fixed;
+  z-index: 120;
+  min-width: 140px;
+}
+
+.fx-menu-panel[data-side="bottom"] {
+  transform-origin: top left;
+}
+
+.fx-menu-panel[data-side="bottom"][data-align="end"] {
+  transform-origin: top right;
+}
+
+.fx-menu-panel[data-side="top"] {
+  transform-origin: bottom left;
+}
+
+.fx-menu-panel[data-side="top"][data-align="end"] {
+  transform-origin: bottom right;
 }
 
 .composer-attach-menu {
@@ -385,6 +408,27 @@
     background: var(--bg-hover);
     color: var(--danger-text);
   }
+}
+
+.fx-menu-item__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 1.2em;
+}
+
+.fx-menu-item__icon svg {
+  display: block;
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.fx-menu-item__label {
+  flex: 1;
+}
+
+.fx-menu-item__check {
+  margin-left: auto;
 }
 
 .fx-menu-divider {
