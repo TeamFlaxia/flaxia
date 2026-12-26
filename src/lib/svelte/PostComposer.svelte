@@ -23,6 +23,7 @@ import {
   validateSubmission,
 } from '../composer/logic.ts';
 import { mountMediaList } from '../composer/media-list.ts';
+import { fetchMentionSuggestions, parseMentionToken } from '../composer/mention-suggest.ts';
 import { submitPost } from '../composer/submit.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import type { AttachPreviewHandle } from '../file-preview.ts';
@@ -578,72 +579,38 @@ function openEmoji(target: HTMLElement): void {
 }
 
 function handleMentionInput(): void {
-  const pos = textarea.selectionStart;
-  const before = text.slice(0, pos);
-  const at = before.match(/@([a-zA-Z0-9_]*)(?:@([a-zA-Z0-9.-]*))?$/);
-  const tag = at ? null : before.match(/#([^\s]*)$/);
+  const token = parseMentionToken(text.slice(0, textarea.selectionStart));
   if (mentionTimer) clearTimeout(mentionTimer);
-  if (at) {
-    const username = at[1];
-    const remote = at[2] !== undefined;
-    const query = remote && at[2] ? `${username}@${at[2]}` : username;
-    mentionTimer = setTimeout(async () => {
-      const token = ++mentionToken;
-      try {
-        const url = remote
-          ? `/api/remote/lookup?q=${encodeURIComponent(query)}`
-          : query
-            ? `/api/search?type=users&q=${encodeURIComponent(query)}&limit=5`
-            : '/api/search?type=users&q=a&limit=5';
-        const res = await fetch(url, { credentials: 'include' });
-        if (!res.ok || token !== mentionToken) return;
-        if (remote) {
-          const data = (await res.json()) as { handle?: string; displayName?: string; actorUrl?: string };
-          mentionItems = data.handle
-            ? [{ label: data.handle.replace(/^@/, ''), sub: data.displayName, remote: true }]
-            : [];
-        } else {
-          const data = (await res.json()) as { results?: Array<{ username: string; display_name: string }> };
-          mentionItems = (data.results ?? []).map((u) => ({ label: u.username, sub: u.display_name }));
-        }
-        mentionIndex = 0;
-        mentionOpen = mentionItems.length > 0;
-        if (mentionOpen) {
-          // The {#if} creates the list in the next DOM update; measuring now
-          // would find no element and leave it overlapping the textarea.
-          await tick();
-          if (mentionOpen) positionMentionDropdown();
-        }
-      } catch {
-        mentionOpen = false;
-      }
-    }, 200);
-  } else if (tag) {
-    const query = tag[1];
-    mentionTimer = setTimeout(async () => {
-      const token = ++mentionToken;
-      try {
-        const res = await fetch(`/api/tags/suggest?q=${encodeURIComponent(query)}&limit=5`);
-        if (!res.ok || token !== mentionToken) return;
-        const data = (await res.json()) as
-          | Array<{ tag: string; count: number }>
-          | { tags: Array<{ tag: string; count: number }> };
-        const tags = Array.isArray(data) ? data : data.tags;
-        mentionItems = tags.map((item) => ({ label: item.tag, sub: String(item.count) }));
-        mentionIndex = 0;
-        mentionOpen = mentionItems.length > 0;
-        if (mentionOpen) {
-          await tick();
-          if (mentionOpen) positionMentionDropdown();
-        }
-      } catch {
-        mentionOpen = false;
-      }
-    }, 200);
-  } else {
+  if (!token) {
     mentionToken++;
     mentionOpen = false;
+    return;
   }
+  mentionTimer = setTimeout(async () => {
+    const myToken = ++mentionToken;
+    try {
+      const found = await fetchMentionSuggestions(token, { emptyUserQuery: 'a' });
+      if (myToken !== mentionToken) return;
+      mentionItems = found.map((s) => ({
+        label: s.value,
+        // Remote rows previously showed the display name (or nothing) as the
+        // subline; the unified shape carries the handle there, so map the
+        // display name back when one exists.
+        sub: s.kind === 'remote' ? (s.display.startsWith('@') ? undefined : s.display) : s.sub,
+        remote: s.kind === 'remote',
+      }));
+      mentionIndex = 0;
+      mentionOpen = mentionItems.length > 0;
+      if (mentionOpen) {
+        // The {#if} creates the list in the next DOM update; measuring now
+        // would find no element and leave it overlapping the textarea.
+        await tick();
+        if (mentionOpen) positionMentionDropdown();
+      }
+    } catch {
+      mentionOpen = false;
+    }
+  }, 200);
 }
 
 function positionMentionDropdown(): void {
@@ -660,14 +627,11 @@ function selectMention(index: number): void {
   const item = mentionItems[index];
   if (!item) return;
   const pos = textarea.selectionStart;
-  const before = text.slice(0, pos);
-  const atMatch = before.match(/@([a-zA-Z0-9_]*)(?:@([a-zA-Z0-9.-]*))?$/);
-  const tagMatch = atMatch ? null : before.match(/#([^\s]*)$/);
-  const match = atMatch ?? tagMatch;
-  if (!match) return;
-  const prefix = atMatch ? '@' : '#';
+  const token = parseMentionToken(text.slice(0, pos));
+  if (!token) return;
+  const prefix = token.kind === 'tag' ? '#' : '@';
   const replacement = `${prefix}${item.label} `;
-  textarea.value = text.slice(0, pos - match[0].length) + replacement + text.slice(pos);
+  textarea.value = text.slice(0, token.start) + replacement + text.slice(pos);
   text = textarea.value;
   mentionOpen = false;
   textarea.focus();
