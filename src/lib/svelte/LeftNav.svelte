@@ -58,7 +58,8 @@ const mailUnread = $derived(props.mailUnreadCount ?? 0);
 const navItems = $derived(navItemsFor(Boolean(user)));
 const toolItems = $derived(navToolItemsFor(Boolean(user), { experimentalFeatures }));
 const displayName = $derived(user?.display_name || user?.username || '');
-const userInitial = $derived((user?.display_name || user?.username || '?').charAt(0).toUpperCase());
+// First grapheme (not charAt(0), which splits surrogate pairs in emoji names).
+const userInitial = $derived(Array.from(user?.display_name || user?.username || '?')[0]?.toUpperCase() ?? '?');
 const avatarStyle = $derived(
   user?.avatar_key ? `background-image: url(${nativeApiHref(`/api/images/${user.avatar_key}`)})` : '',
 );
