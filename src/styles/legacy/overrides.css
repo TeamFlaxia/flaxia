@@ -694,3 +694,17 @@ html.arcade-immersive #app .main-container:has(.arcade-page) .arcade-page {
   margin-inline: 0;
   border-right: 0;
 }
+
+/* ------------------------------------------------------------
+   Touch inputs — 16px floor on coarse pointers.
+   iOS Safari zooms the page when a focused input's font-size is under 16px
+   and does not zoom back on blur. Several surfaces use denser 13-15px input
+   text on desktop; on touch pointers only, lift every input to 16px instead
+   of disabling user scaling. !important because the per-surface rules above
+   (loaded earlier) win on specificity.
+   ------------------------------------------------------------ */
+@media (pointer: coarse) {
+  :is(input, textarea, select) {
+    font-size: 16px !important;
+  }
+}
