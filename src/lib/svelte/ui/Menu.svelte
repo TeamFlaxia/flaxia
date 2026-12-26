@@ -31,6 +31,7 @@ interface Props {
   triggerClass?: string;
   triggerTitle?: string;
   panelClass?: string;
+  itemClass?: string;
   /** Called when the trigger is clicked, in addition to toggling (e.g. pop feedback). */
   onTriggerClick?: () => void;
   triggerContent: Snippet;
@@ -44,6 +45,7 @@ let {
   triggerClass = '',
   triggerTitle,
   panelClass = '',
+  itemClass = '',
   onTriggerClick,
   triggerContent,
 }: Props = $props();
@@ -222,7 +224,7 @@ $effect(() => {
     {#each items as item (item.key)}
       <button
         type="button"
-        class="fx-menu-item"
+        class={`fx-menu-item ${itemClass}`.trim()}
         data-menu-item
         data-danger={item.danger || undefined}
         role={item.checked !== undefined ? 'menuitemradio' : 'menuitem'}

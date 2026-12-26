@@ -142,6 +142,7 @@ function toggleReaction(emoji: string): void {
         label={t('post_actions.more_actions')}
         items={menuItems}
         panelClass="post-action-dropdown-menu"
+        itemClass="post-action-dropdown-item"
         triggerClass={buttonClass('reload', props.isReloaded, poppingAction === 'reload' ? 'is-popping' : '')}
         onTriggerClick={() => {
           if (!menuOpen && !props.isReloaded) popAction('reload');
