@@ -124,6 +124,11 @@ async function toggle(event: MouseEvent): Promise<void> {
   window.clearTimeout(closeTimer);
   closeTimer = 0;
   closing = false;
+  if (triggerEl) {
+    const triggerRect = triggerEl.getBoundingClientRect();
+    menuLeft = Math.max(8, triggerRect.left);
+    menuTop = triggerRect.bottom + 2;
+  }
   open = true;
   await tick();
   positionPanel();
