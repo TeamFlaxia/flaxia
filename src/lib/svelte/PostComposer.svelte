@@ -762,7 +762,7 @@ export function deleteAllDraftsPublic(): void {
         {#if user?.avatar_key}
           <div class="composer-avatar-img" style="background-image: url({nativeApiHref(`/api/images/${user.avatar_key}`)})"></div>
         {:else}
-          {user?.username?.charAt(0).toUpperCase() ?? '?'}
+          {Array.from(user?.username || '?')[0]?.toUpperCase() ?? '?'}
         {/if}
       </div>
       <textarea
