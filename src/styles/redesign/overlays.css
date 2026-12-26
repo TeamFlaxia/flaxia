@@ -194,6 +194,29 @@
   background: var(--danger);
 }
 
+.fx-toast[data-variant="warning"] .fx-toast__dot {
+  background: var(--warning);
+}
+
+.fx-toast[data-variant="info"] .fx-toast__dot {
+  background: var(--link);
+}
+
+.fx-toast__action {
+  flex: 0 0 auto;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fx-toast__action:hover {
+  text-decoration: underline;
+}
+
 .fx-toast__message {
   min-width: 0;
 }
@@ -209,8 +232,9 @@
   animation: fx-toast-progress 3s linear forwards;
 }
 
-/* Hovering the toast pauses both its lifetime (toast.ts) and this line. */
-.fx-toast:hover .fx-toast__progress {
+/* Hovering or focusing the toast pauses both its lifetime (toast.ts) and this line. */
+.fx-toast:hover .fx-toast__progress,
+.fx-toast:focus-within .fx-toast__progress {
   animation-play-state: paused;
 }
 
