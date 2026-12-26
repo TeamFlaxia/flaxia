@@ -76,6 +76,12 @@ function portalToBody(node: HTMLElement): { destroy(): void } {
 function positionPanel(): void {
   if (!triggerEl || !panelEl) return;
   const triggerRect = triggerEl.getBoundingClientRect();
+  // Fixed panels resolve horizontally against the initial containing block,
+  // which `scrollbar-gutter: stable both-edges` insets from the viewport, while
+  // getBoundingClientRect() is viewport-relative. Only the horizontal axis is
+  // affected, and the root rect itself scrolls vertically, so keep `top`
+  // viewport-relative and clamp vertically against the viewport.
+  const originLeft = document.documentElement.getBoundingClientRect().left;
   // offsetWidth/offsetHeight ignore the entrance animation's scale transform,
   // which would otherwise make the measured panel smaller than it ends up.
   const menuWidth = panelEl.offsetWidth;
@@ -83,7 +89,8 @@ function positionPanel(): void {
   const margin = 8;
   const maxLeft = Math.max(margin, window.innerWidth - menuWidth - margin);
   const maxTop = Math.max(margin, window.innerHeight - menuHeight - margin);
-  const desiredLeft = align === 'end' ? triggerRect.right - menuWidth : triggerRect.left;
+  const desiredLeft =
+    (align === 'end' ? triggerRect.right - menuWidth : triggerRect.left) - originLeft;
   menuLeft = Math.min(Math.max(margin, desiredLeft), maxLeft);
   above = triggerRect.top >= menuHeight + margin * 2;
   const desiredTop = above ? triggerRect.top - menuHeight - 2 : triggerRect.bottom + 2;
@@ -126,7 +133,8 @@ async function toggle(event: MouseEvent): Promise<void> {
   closing = false;
   if (triggerEl) {
     const triggerRect = triggerEl.getBoundingClientRect();
-    menuLeft = Math.max(8, triggerRect.left);
+    const originLeft = document.documentElement.getBoundingClientRect().left;
+    menuLeft = Math.max(8, triggerRect.left - originLeft);
     menuTop = triggerRect.bottom + 2;
   }
   open = true;
