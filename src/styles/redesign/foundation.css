@@ -19,6 +19,21 @@
    text). `body` still takes `--font-sans` from `legacy/theme.css`.
    ------------------------------------------------------------ */
 
+/* Reserve the scrollbar gutter on both edges so the desktop three-column
+   shell stays centered and does not shift sideways when a scrollbar appears
+   or when a modal's scroll lock removes it. */
+html {
+  scrollbar-gutter: stable both-edges;
+  /* No grey flash on tap; each pressable surface provides its own :active feedback. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 768px) {
+  html {
+    scrollbar-gutter: auto;
+  }
+}
+
 code,
 pre,
 kbd,
@@ -276,13 +291,13 @@ img {
   animation: fx-fade-down var(--duration-slow) var(--ease-out) both;
 }
 .fx-scale-in {
-  animation: fx-scale-in var(--duration-slow) var(--ease-spring) both;
+  animation: fx-scale-in var(--duration-slow) var(--ease-out) both;
 }
 .fx-pop {
-  animation: fx-pop 280ms var(--ease-spring) both;
+  animation: fx-pop 280ms var(--ease-out) both;
 }
 .fx-pop-in {
-  animation: fx-pop-in 320ms var(--ease-spring) both;
+  animation: fx-pop-in 320ms var(--ease-out) both;
 }
 .fx-slide-in-left {
   animation: fx-slide-in-left var(--duration-slow) var(--ease-out) both;
@@ -328,7 +343,7 @@ img {
 }
 
 .fx-press {
-  transition: transform var(--duration-fast) var(--ease-spring);
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .fx-press:active:not(:disabled) {
@@ -550,7 +565,7 @@ img {
 }
 
 .fx-wiggle {
-  animation: fx-wiggle 420ms var(--ease-spring);
+  animation: fx-wiggle 420ms var(--ease-out);
 }
 
 .fx-marquee {
@@ -584,7 +599,7 @@ img {
 }
 
 /* Tactile lift: content rises, shadow deepens. */
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .fx-lift:hover {
     transform: translate3d(0, -3px, 0) scale(1.006);
     box-shadow: var(--shadow-md);
@@ -593,7 +608,7 @@ img {
 
 .fx-lift {
   transition:
-    transform var(--duration-base) var(--ease-spring),
+    transform var(--duration-base) var(--ease-out),
     box-shadow var(--duration-base) var(--ease-out);
 }
 

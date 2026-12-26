@@ -6,6 +6,7 @@ import type { AdminUser } from '../admin/users-types.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
+import { createPromptDialog as promptDialog } from '../prompt-dialog.js';
 import { showToast } from '../toast.ts';
 
 let users = $state<AdminUser[]>([]);
@@ -76,7 +77,7 @@ async function setUserFrozen(user: AdminUser, frozen: boolean, reason = ''): Pro
     return true;
   } catch (error) {
     console.error('Update account status error:', error);
-    alert(t('admin_users.freeze_failed'));
+    showToast(t('admin_users.freeze_failed'), true);
     return false;
   }
 }
@@ -85,15 +86,15 @@ async function toggleFreeze(user: AdminUser): Promise<void> {
   const isFrozen = Boolean(user.frozen_at);
   let reason = '';
   if (!isFrozen) {
-    const enteredReason = window.prompt(t('admin_users.freeze_reason_prompt'));
+    const enteredReason = await promptDialog(t('admin_users.freeze_reason_prompt'));
     if (enteredReason === null) return;
     reason = enteredReason.trim();
     if (!reason) {
-      alert(t('admin_users.freeze_reason_required'));
+      showToast(t('admin_users.freeze_reason_required'), true);
       return;
     }
     if (reason.length > 500) {
-      alert(t('admin_users.freeze_reason_too_long'));
+      showToast(t('admin_users.freeze_reason_too_long'), true);
       return;
     }
   }

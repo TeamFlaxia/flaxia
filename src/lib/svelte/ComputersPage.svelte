@@ -8,6 +8,7 @@
 // the shortcuts and the app runtime. Keep the shell's own DOM outside
 // wland's container: wland owns its children and removes them on dispose.
 import { onMount, tick } from 'svelte';
+import { createConfirmDialog as confirmDialog } from '../../lib/confirm-dialog.js';
 import { t } from '../../lib/i18n.ts';
 import { navigate } from '../../lib/navigation.ts';
 import '../computers/xp.css';
@@ -705,9 +706,9 @@ async function powerOff(): Promise<void> {
   await navigate('/home').catch(() => {});
 }
 
-function reset(): void {
+async function reset(): Promise<void> {
   startOpen = false;
-  if (!window.confirm(t('computers.reset_confirm'))) return;
+  if (!(await confirmDialog(t('computers.reset_confirm')))) return;
   void run(async () => {
     await runtime?.reset();
   });
@@ -725,7 +726,7 @@ async function retry(): Promise<void> {
 }
 
 async function reboot(): Promise<void> {
-  if (!window.confirm('Reboot Flaxia Computers?')) return;
+  if (!(await confirmDialog(t('computers.reboot_confirm')))) return;
   await run(async () => {
     await runtime?.shutdown();
     await retry();

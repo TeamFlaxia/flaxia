@@ -1457,6 +1457,12 @@ test('the reload dropdown anchors to its trigger and fires the reload request', 
     await page.click('.post-card .action-button--reload');
     await page.waitForSelector('.post-action-dropdown-item');
 
+    // The panel plays a 120ms scale-in (fx-scale-in); measuring while it runs
+    // reads the half-scaled rect, so wait for the entrance animation to settle.
+    await page
+      .locator('.post-action-dropdown-menu')
+      .evaluate((menu) => Promise.all(menu.getAnimations().map((animation) => animation.finished.catch(() => {}))));
+
     // The menu must be portaled out of the card: .post-card is transformed and
     // paint-contained, so a menu rendered inside it would be positioned against
     // the card (not the trigger) and clipped by it.

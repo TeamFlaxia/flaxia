@@ -1,7 +1,6 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedImports: types and markup-only helpers
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
-import { onMount } from 'svelte';
 import { FREE_UPLOAD_MAX_BYTES } from '../../../shared/upload-limits.ts';
 import { t } from '../i18n.ts';
 import {
@@ -14,8 +13,9 @@ import {
   thumbnailFileError,
   uploadGameFile,
 } from '../modals/game-upload.ts';
-import { attachModalBehavior, type ModalBehavior } from '../modals/modal-behavior.ts';
 import { showToast } from '../toast.ts';
+import Dialog from './ui/Dialog.svelte';
+import Dropzone from './ui/Dropzone.svelte';
 
 interface Props {
   onUploaded: (postId: string) => void;
@@ -25,10 +25,7 @@ interface Props {
 
 let { onUploaded, maxUploadBytes, onClose }: Props = $props();
 
-let overlayEl: HTMLDivElement;
-let dialogEl: HTMLDivElement;
-let controller: ModalBehavior | null = null;
-let fileInputEl: HTMLInputElement;
+let dialog = $state<{ close: () => void }>();
 let thumbnailInputEl: HTMLInputElement;
 let title = $state('');
 let selectedFile = $state<File | null>(null);
@@ -38,25 +35,11 @@ let submitting = $state(false);
 const maxBytes = $derived(maxUploadBytes ?? FREE_UPLOAD_MAX_BYTES);
 const canSubmit = $derived(canSubmitGameUpload({ hasFile: Boolean(selectedFile), title, submitting }));
 
-function pickFile(): void {
-  fileInputEl?.click();
-}
-
 function pickThumbnail(): void {
   thumbnailInputEl?.click();
 }
 
-function onFileAreaKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    pickFile();
-  }
-}
-
-function onFileChange(event: Event): void {
-  const input = event.currentTarget as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
+function acceptGameFile(file: File): void {
   const error = gameUploadFileError(file, maxBytes);
   if (error === 'file_too_large') {
     showToast(t('arcade.upload_file_too_large'), true);
@@ -67,6 +50,14 @@ function onFileChange(event: Event): void {
     return;
   }
   selectedFile = file;
+}
+
+function onGameFileRejected(rejections: Array<{ code: string }>): void {
+  for (const rejection of rejections) {
+    if (rejection.code === 'file-too-large') showToast(t('arcade.upload_file_too_large'), true);
+    else if (rejection.code === 'invalid-type') showToast(t('arcade.upload_file_type_error'), true);
+    // too-many-files: the first file is accepted; extras are silently dropped.
+  }
 }
 
 function onThumbnailChange(event: Event): void {
@@ -114,7 +105,7 @@ async function submit(): Promise<void> {
 
     showToast(t('arcade.upload_success'));
     submitting = false;
-    controller?.close();
+    dialog?.close();
     onUploaded(prepared.postId);
   } catch (error) {
     console.error('Game upload failed:', error);
@@ -123,35 +114,16 @@ async function submit(): Promise<void> {
     submitting = false;
   }
 }
-
-onMount(() => {
-  controller = attachModalBehavior({
-    overlay: overlayEl,
-    dialog: dialogEl,
-    onClose,
-    animated: true,
-    canClose: () => !submitting,
-  });
-  return () => controller?.destroy();
-});
 </script>
 
-<div
-  class="game-upload-overlay"
-  bind:this={overlayEl}
-  role="presentation"
-  onclick={(event) => {
-    if (event.target === event.currentTarget) controller?.close();
-  }}
+<Dialog
+  bind:this={dialog}
+  bare
+  labelledBy="game-upload-title"
+  canClose={() => !submitting}
+  {onClose}
 >
-  <div
-    class="game-upload-dialog"
-    bind:this={dialogEl}
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="game-upload-title"
-    tabindex="-1"
-  >
+  <div class="game-upload-dialog">
     <div class="game-upload-header">
       <div class="game-upload-heading">
         <span class="game-upload-title" id="game-upload-title">{t('arcade.upload_title')}</span>
@@ -162,7 +134,7 @@ onMount(() => {
         class="game-upload-close"
         title={t('common.close')}
         aria-label={t('common.close')}
-        onclick={() => controller?.close()}
+        onclick={() => dialog?.close()}
       >
         ✕
       </button>
@@ -181,12 +153,17 @@ onMount(() => {
         />
       </div>
 
-      <div
+      <Dropzone
         class="game-upload-drop"
-        role="button"
-        tabindex="0"
-        onclick={pickFile}
-        onkeydown={onFileAreaKeydown}
+        accept=".zip,.html,.htm"
+        multiple={false}
+        maxSize={maxBytes}
+        ariaLabel={t('arcade.upload_file_hint')}
+        onDropAccepted={(files) => {
+          const file = files[0];
+          if (file) acceptGameFile(file);
+        }}
+        onDropRejected={onGameFileRejected}
       >
         <div class="game-upload-filelabel">
           <span class="game-upload-emoji">📦</span>
@@ -199,14 +176,7 @@ onMount(() => {
             <div>{t('arcade.upload_file_hint')}</div>
           {/if}
         </div>
-        <input
-          bind:this={fileInputEl}
-          class="game-upload-fileinput"
-          type="file"
-          accept=".zip,.html,.htm"
-          onchange={onFileChange}
-        />
-      </div>
+      </Dropzone>
 
       <div class="game-upload-thumbrow">
         <button type="button" class="game-upload-thumbbtn" onclick={pickThumbnail}>
@@ -224,7 +194,7 @@ onMount(() => {
     </div>
 
     <div class="game-upload-footer">
-      <button type="button" class="game-upload-cancel" onclick={() => controller?.close()}>
+      <button type="button" class="game-upload-cancel" onclick={() => dialog?.close()}>
         {t('common.cancel')}
       </button>
       <button type="button" class="game-upload-submit" disabled={!canSubmit} onclick={() => void submit()}>
@@ -232,19 +202,9 @@ onMount(() => {
       </button>
     </div>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .game-upload-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, 0.5);
-  }
-
   .game-upload-dialog {
     display: flex;
     flex-direction: column;
@@ -319,18 +279,6 @@ onMount(() => {
     font-size: 0.9rem;
   }
 
-  .game-upload-drop {
-    padding: 1.2rem;
-    border: 1.5px dashed var(--border);
-    border-radius: 10px;
-    color: var(--text-muted);
-    text-align: center;
-    cursor: pointer;
-    transition:
-      border-color 0.2s,
-      background 0.2s;
-  }
-
   .game-upload-filelabel {
     display: flex;
     flex-direction: column;
@@ -356,7 +304,6 @@ onMount(() => {
     font-size: 0.75rem;
   }
 
-  .game-upload-fileinput,
   .game-upload-thumbinput {
     display: none;
   }
