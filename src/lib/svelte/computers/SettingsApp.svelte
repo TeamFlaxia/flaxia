@@ -17,6 +17,7 @@ import {
   type SettingsFacts,
   type SettingsSectionId,
 } from '../../computers/shell/settings-model.ts';
+import { createConfirmDialog as confirmDialog } from '../../confirm-dialog.js';
 import { t } from '../../i18n.ts';
 
 let {
@@ -87,8 +88,8 @@ async function onRailKeydown(event: KeyboardEvent): Promise<void> {
   focusSelected();
 }
 
-function resetPc(): void {
-  if (!window.confirm(t('computers.reset_confirm'))) return;
+async function resetPc(): Promise<void> {
+  if (!(await confirmDialog(t('computers.reset_confirm')))) return;
   void actions.reset();
 }
 </script>
