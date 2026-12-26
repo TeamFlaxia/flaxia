@@ -251,9 +251,9 @@
 }
 
 .consent-label:has(input:checked) {
+  border-color: var(--border-strong);
   border-left-color: var(--primary);
   background: var(--bg-secondary);
-  border-color: var(--border-strong);
 }
 
 .consent-checkbox {

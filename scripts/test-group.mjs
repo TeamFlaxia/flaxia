@@ -46,6 +46,8 @@ const groups = {
     'timeline-pull-to-refresh',
     'media-upload-ports',
     'mail-contract-wiring',
+    // Pure unit test for the card-free UI guardrail (no dev server required).
+    'card-free-ui',
     // Pure unit test for notification text formatting (no dev server required).
     'notification-format',
     // Pure unit test for the global unread-badge store (fetch stubbed, no dev server required).
