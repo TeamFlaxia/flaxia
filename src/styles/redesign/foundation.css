@@ -19,6 +19,12 @@
    text). `body` still takes `--font-sans` from `legacy/theme.css`.
    ------------------------------------------------------------ */
 
+/* Reserve the scrollbar gutter so content does not shift sideways when a
+   scrollbar appears or when a modal's scroll lock removes it. */
+html {
+  scrollbar-gutter: stable;
+}
+
 code,
 pre,
 kbd,
