@@ -749,11 +749,10 @@
 
 .right-card {
   padding: 14px;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  box-shadow: none;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-xs);
 }
 
 .right-panel > .right-card {
@@ -861,7 +860,7 @@
   min-height: 40px;
   padding: 3px 8px;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-standard);
 }

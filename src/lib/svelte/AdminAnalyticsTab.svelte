@@ -208,11 +208,9 @@ onMount(() => {
   }
 
   .analytics-card {
-    background: transparent;
+    background: #1e293b;
     padding: 16px;
-    border: 0;
-    border-bottom: 1px solid #334155;
-    border-radius: 0;
+    border-radius: 8px;
   }
 
   .analytics-card strong {

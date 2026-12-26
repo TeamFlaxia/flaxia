@@ -832,7 +832,7 @@
 .fx-report__cats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0;
+  gap: 6px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -851,11 +851,9 @@
   gap: 10px;
   min-height: 40px;
   padding: 8px 10px;
-  border: 0;
-  border-left: 3px solid transparent;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
   color: var(--text-primary);
   font-size: 0.8125rem;
   font-weight: 400;
@@ -873,7 +871,7 @@
 }
 
 .fx-report__card.is-selected {
-  border-left-color: var(--primary);
+  border-color: var(--primary);
   background: var(--bg-secondary);
 }
 
