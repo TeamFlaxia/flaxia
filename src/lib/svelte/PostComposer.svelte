@@ -35,6 +35,7 @@ import { nativeApiHref } from '../native-api.ts';
 import { showToast } from '../toast.ts';
 import { deleteVaultItem, deleteVaultItems, listVaultItems, newVaultItemId, saveVaultItem } from '../vault/items.ts';
 import { getVaultKey, isVaultUnlocked, subscribeVault, tryDeviceUnlock } from '../vault/session.ts';
+import Dropzone from './ui/Dropzone.svelte';
 
 interface CurrentUser {
   username: string;
@@ -656,29 +657,6 @@ function onTextareaKeydown(e: KeyboardEvent): void {
   }
 }
 
-function onPaste(e: ClipboardEvent): void {
-  const items = e.clipboardData?.items;
-  if (!items) return;
-  const files: File[] = [];
-  for (const item of items) {
-    if (item.kind === 'file') {
-      const file = item.getAsFile();
-      if (file) files.push(file);
-    }
-  }
-  if (files.length > 0) {
-    e.preventDefault();
-    void onFilesPicked(files);
-  }
-}
-
-function onDrop(e: DragEvent): void {
-  e.preventDefault();
-  dragOver = false;
-  const files = Array.from(e.dataTransfer?.files ?? []);
-  void onFilesPicked(files);
-}
-
 async function submit(): Promise<void> {
   if (submitting || shrinking) return;
   const value = text.trim();
@@ -766,22 +744,17 @@ export function deleteAllDraftsPublic(): void {
 }
 </script>
 
+<Dropzone
+  clickable={false}
+  bind:isDragActive={dragOver}
+  onDropAccepted={(files) => void onFilesPicked(files)}
+>
 <div
   bind:this={root}
   class="post-composer"
   class:post-composer--dragover={dragOver}
   data-meter-state={char.state}
   style="--fx-progress: {progress};"
-  ondragover={(e) => {
-    e.preventDefault();
-    dragOver = true;
-  }}
-  ondragleave={(e) => {
-    // Ignore the leave events fired when crossing into a child element.
-    const next = e.relatedTarget;
-    if (!(next instanceof Node) || !e.currentTarget.contains(next)) dragOver = false;
-  }}
-  ondrop={onDrop}
 >
   <div class="composer-body">
     <div class="composer-header">
@@ -800,7 +773,6 @@ export function deleteAllDraftsPublic(): void {
         value={text}
         oninput={onTextInput}
         onkeydown={onTextareaKeydown}
-        onpaste={onPaste}
       ></textarea>
       {#if mentionOpen}
         <div bind:this={mentionDropdown} class="mention-dropdown" style="display:block;">
@@ -980,3 +952,4 @@ export function deleteAllDraftsPublic(): void {
     </div>
   </div>
 </div>
+</Dropzone>
