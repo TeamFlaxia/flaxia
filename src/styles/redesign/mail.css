@@ -192,7 +192,7 @@
 
 .mail-count--visible {
   display: inline-flex;
-  animation: fx-pop-in 200ms var(--ease-spring) both;
+  animation: fx-pop-in 200ms var(--ease-out) both;
 }
 
 .mail-search-row {
