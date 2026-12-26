@@ -1,4 +1,5 @@
 <script lang="ts">
+// biome-ignore-all lint/correctness/noUnusedVariables: props and handlers are wired in markup below
 import type { Snippet } from 'svelte';
 import { type FileRejection, type FileValidator, validateDropFiles } from '../../upload/dropzone.ts';
 
@@ -129,7 +130,7 @@ function onDragLeave(event: DragEvent): void {
   }
 }
 
-function onDrop(event: DragEvent): void {
+function handleDrop(event: DragEvent): void {
   if (disabled || noDrag) return;
   event.preventDefault();
   dragCounter = 0;
@@ -203,7 +204,7 @@ $effect(() => {
   ondragover={onDragOver}
   ondragenter={onDragEnter}
   ondragleave={onDragLeave}
-  ondrop={onDrop}
+  ondrop={handleDrop}
   onpaste={onPaste}
   onclick={onRootClick}
   onkeydown={onRootKeydown}
