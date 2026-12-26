@@ -592,7 +592,7 @@ img {
 }
 
 /* Tactile lift: content rises, shadow deepens. */
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .fx-lift:hover {
     transform: translate3d(0, -3px, 0) scale(1.006);
     box-shadow: var(--shadow-md);
