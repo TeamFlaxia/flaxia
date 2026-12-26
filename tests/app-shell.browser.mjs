@@ -970,6 +970,13 @@ test('the Svelte mail pages render settings, compose and the locked reader', {
     await mailbox.page.waitForSelector('.mail-compose-button', { timeout: 30_000 });
     await mailbox.page.waitForSelector('input[type="password"]', { timeout: 10_000 });
     assert.ok(await mailbox.page.$('.mail-topbar-actions .mail-icon-button'), 'the settings button is styled');
+    assert.ok(await mailbox.page.$('.mail-page .mail-side'), 'the mailbox has a folder sidebar');
+    assert.ok(await mailbox.page.$('.mail-side .mail-folder-tabs'), 'the folder nav is in the sidebar');
+    assert.equal(await mailbox.page.locator('.mail-side .mail-folder-tab').count(), 6, 'all six folders render');
+    assert.ok(await mailbox.page.$('.mail-head .mail-path'), 'the path header renders');
+    assert.ok(await mailbox.page.$('.mail-tools .mail-box'), 'the address box renders');
+    assert.ok(await mailbox.page.$('.mail-tools details.mail-menu'), 'the filter menu renders');
+    assert.ok(await mailbox.page.$('.mail-tools .mail-switch'), 'the grouping switch renders');
     assert.equal(
       await mailbox.page.evaluate(
         () => getComputedStyle(document.querySelector('.mail-compose-button')).backgroundColor,
