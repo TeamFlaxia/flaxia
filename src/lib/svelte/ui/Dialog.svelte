@@ -14,6 +14,8 @@ interface Props {
   ariaLabel?: string;
   /** Backdrop click and Escape close the dialog. Default true. */
   closeOnBackdrop?: boolean;
+  /** When set and returning false, close requests are refused (e.g. while submitting). */
+  canClose?: () => boolean;
   /**
    * Set false for keyboard-initiated surfaces (command palette): surfaces
    * opened hundreds of times a day must not animate.
@@ -31,6 +33,7 @@ let {
   labelledBy,
   ariaLabel,
   closeOnBackdrop = true,
+  canClose,
   animate = true,
   class: className = '',
   bare = false,
@@ -61,6 +64,7 @@ function finishClose(): void {
 
 function requestClose(): void {
   if (closing || !open) return;
+  if (canClose && !canClose()) return;
   if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     finishClose();
     return;
@@ -135,6 +139,11 @@ $effect(() => {
   window.addEventListener('keydown', onKeyDown);
   return () => window.removeEventListener('keydown', onKeyDown);
 });
+
+/** Programmatic close for bind:this callers (script-side actions like submit-success). */
+export function close(): void {
+  requestClose();
+}
 
 function onOverlayClick(event: MouseEvent): void {
   if (!closeOnBackdrop) return;
