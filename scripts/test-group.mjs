@@ -46,6 +46,9 @@ const groups = {
     'timeline-pull-to-refresh',
     'media-upload-ports',
     'mail-contract-wiring',
+    // Pure unit tests for the redesigned inbox helpers and UI contract (no dev server required).
+    'mail-inbox',
+    'mail-inbox-ui',
     // Pure unit test for notification text formatting (no dev server required).
     'notification-format',
     // Pure unit test for the global unread-badge store (fetch stubbed, no dev server required).
