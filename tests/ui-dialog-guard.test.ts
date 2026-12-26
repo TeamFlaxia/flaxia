@@ -1,8 +1,10 @@
-// UI consistency guard: native alert()/confirm() dialogs are banned in app
-// source. They ignore the design language, block the page, cannot be styled
-// or localized consistently, and bypass the shared toast/confirm-dialog
-// accessibility behaviour (focus trap, restore, live regions).
-// Use showToast() for results and createConfirmDialog() for confirmations.
+// UI consistency guard: native alert()/confirm()/prompt() dialogs are banned
+// in app source. They ignore the design language, block the page, cannot be
+// styled or localized consistently, and bypass the shared toast/dialog
+// accessibility behaviour (focus trap, restore, live regions). Native
+// prompt() additionally shows passwords and recovery phrases in plain text.
+// Use showToast() for results, createConfirmDialog() for confirmations, and
+// createPromptDialog() for single-line input.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -32,10 +34,10 @@ function scanableSource(source: string): string {
 }
 
 // The lookbehind excludes Svelte's `{#each items as alert (key)}` syntax.
-const NATIVE_DIALOG = /(?<!as )\b(?:window\.)?(?:alert|confirm)\s*\(/;
+const NATIVE_DIALOG = /(?<!as )\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/;
 
 describe('ui dialog guard', () => {
-  it('never uses native alert()/confirm() in app source', () => {
+  it('never uses native alert()/confirm()/prompt() in app source', () => {
     const files = walk(join(ROOT, 'src'));
     const offenders = files
       .filter((file) => NATIVE_DIALOG.test(scanableSource(readFileSync(file, 'utf8'))))
@@ -43,7 +45,7 @@ describe('ui dialog guard', () => {
     assert.deepEqual(
       offenders,
       [],
-      `native alert()/confirm() is banned (use showToast / createConfirmDialog): ${offenders.join(', ')}`,
+      `native alert()/confirm()/prompt() is banned (use showToast / createConfirmDialog / createPromptDialog): ${offenders.join(', ')}`,
     );
   });
 });
