@@ -343,12 +343,14 @@ body {
 }
 
 .auth-card {
-  background: var(--bg-primary);
-  border-radius: 0.5rem;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   padding: 2rem;
   width: 100%;
   max-width: 400px;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  box-shadow: none;
 }
 
 .auth-back {
@@ -1137,9 +1139,12 @@ h1 {
 
 .settings-category-list {
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--bg-primary);
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .settings-category {
@@ -1227,9 +1232,11 @@ h1 {
 
 .settings-page .settings-section {
   padding: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--bg-primary);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   overflow-wrap: anywhere;
 }
 
@@ -1260,10 +1267,10 @@ h1 {
 
 .settings-bug-report-public-notice {
   padding: 0.875rem 1rem;
-  border: 1px solid var(--border);
+  border: 0;
   border-left: 4px solid var(--accent);
-  border-radius: 10px;
-  background: var(--bg-primary);
+  border-radius: 0;
+  background: transparent;
   color: var(--text-secondary);
   font-size: 0.875rem;
   line-height: 1.6;
@@ -1309,12 +1316,20 @@ h1 {
   gap: 0.65rem;
   margin-top: 0.75rem;
   padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   color: var(--text-secondary);
   font-size: 0.875rem;
   line-height: 1.5;
   cursor: pointer;
+}
+
+.settings-bug-report-consent:has(input:checked) {
+  border-left-color: var(--primary);
+  background: var(--bg-secondary);
 }
 
 .settings-bug-report-consent input {
@@ -1343,9 +1358,11 @@ h1 {
 .settings-bug-report-confirmation {
   margin-top: 1rem;
   padding: 1rem;
-  border: 1px solid var(--accent);
-  border-radius: 12px;
-  background: var(--bg-primary);
+  border: 0;
+  border-left: 3px solid var(--accent);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .settings-bug-report-confirmation h3 {
@@ -2019,10 +2036,11 @@ h1 {
 
 .trending-list,
 .follow-list {
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  overflow: visible;
 }
 
 .trending-item {
@@ -2137,7 +2155,10 @@ h1 {
 /* PostCard Styles */
 .post-card {
   background: var(--bg-primary);
+  border: 0;
   border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   margin-bottom: 0;
   padding: 1rem;
   transition: background-color 0.2s ease;
@@ -2419,9 +2440,10 @@ h1 {
   align-items: center;
   gap: 0.35rem;
   padding: 1rem 1.5rem;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   font-family: var(--font-sans);
   color: var(--text-muted);
   text-decoration: none;
@@ -3904,14 +3926,20 @@ emoji-picker {
 /* PostComposer Styles */
 .post-composer {
   background: var(--bg-primary);
+  border: 0;
   border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   margin-bottom: 0;
   padding: 1rem;
 }
 
 .timeline-promo {
   background: var(--bg-primary);
+  border: 0;
   border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   padding: 1.25rem 1rem;
   display: flex;
   flex-direction: column;
@@ -4461,9 +4489,10 @@ emoji-picker {
 .composer-thumbnail-section {
   margin-top: 0.75rem;
   padding: 0.75rem;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
 }
 
 .thumbnail-header {
@@ -5220,8 +5249,10 @@ html {
 
 .reply-composer {
   background: var(--bg-primary);
-  border: 1px solid var(--border);
+  border: 0;
+  border-bottom: 1px solid var(--border);
   border-radius: 0;
+  box-shadow: none;
   padding: 1rem;
   margin-top: 0.75rem;
 }
@@ -5591,8 +5622,10 @@ html {
 .post-poll {
   margin: 12px 0;
   padding: 12px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid var(--border);
+  border-radius: 0;
 }
 
 .poll-question {
@@ -5604,16 +5637,18 @@ html {
 .poll-option {
   position: relative;
   padding: 8px 12px;
-  margin-bottom: 6px;
-  border-radius: 6px;
-  background: var(--bg-primary);
+  margin-bottom: 0;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   overflow: hidden;
   transition: opacity 0.2s;
-  border: 1px solid var(--border);
 }
 
 .poll-option:hover {
-  border-color: var(--accent);
+  border-left-color: var(--accent);
 }
 
 .poll-bar {
@@ -5622,7 +5657,7 @@ html {
   left: 0;
   height: 100%;
   transition: transform 0.5s ease;
-  border-radius: 5px;
+  border-radius: 0;
 }
 
 .poll-option-label {
@@ -5915,9 +5950,10 @@ html {
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem 1.25rem;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   color: var(--text-primary);
   text-decoration: none;
   transition:
@@ -5926,8 +5962,8 @@ html {
 }
 
 .docs-list-item:hover {
-  background: var(--bg-hover, rgba(0, 0, 0, 0.04));
-  border-color: var(--accent);
+  background: var(--bg-hover, rgba(0, 0, 0, 0.02));
+  border-bottom-color: var(--accent);
 }
 
 .docs-list-title {
@@ -6167,14 +6203,15 @@ html {
 /* Quoted post card (shown inside a post that quotes another post) */
 .quoted-post-card {
   margin: 0 0 1rem 0;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border: 0;
+  border-left: 2px solid var(--border);
+  border-radius: 0;
   padding: 0.75rem;
-  background: var(--bg-secondary, rgba(0, 0, 0, 0.02));
+  background: transparent;
 }
 
 .quoted-post-card:hover {
-  border-color: var(--text-muted);
+  border-left-color: var(--border-strong);
 }
 
 .quoted-post-card .quoted-post-author {
@@ -6197,11 +6234,12 @@ html {
   display: flex;
   gap: 0.5rem;
   align-items: flex-start;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border: 0;
+  border-left: 2px solid var(--border);
+  border-radius: 0;
   padding: 0.75rem;
   margin-bottom: 0.75rem;
-  background: var(--bg-secondary, rgba(0, 0, 0, 0.02));
+  background: transparent;
 }
 
 .composer-quoted-post .quoted-post-body {
@@ -6417,13 +6455,15 @@ audio.audio-player-element {
 
 .download-hero {
   padding: 1.1rem 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-secondary);
+  border: 0;
+  border-left: 3px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .download-hero--recommended {
-  border-color: var(--accent);
+  border-left-color: var(--accent);
 }
 
 .download-hero-title {
@@ -6441,14 +6481,17 @@ audio.audio-player-element {
 
 .download-card {
   padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   background: var(--bg-primary);
+  box-shadow: none;
 }
 
 .download-card--recommended {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-left-color: var(--accent);
+  box-shadow: none;
 }
 
 .download-card-header {
@@ -6581,9 +6624,11 @@ audio.audio-player-element {
   gap: 0.5rem;
   margin-top: 1.25rem;
   padding: 0.85rem 0.9rem;
-  border: 1px solid var(--accent);
-  border-radius: 12px;
-  background: var(--bg-secondary);
+  border: 0;
+  border-left: 3px solid var(--accent);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   color: var(--text-primary);
   font-size: 0.8125rem;
   line-height: 1.5;
@@ -6594,7 +6639,7 @@ audio.audio-player-element {
 }
 
 .nav-app-promo:hover {
-  border-color: var(--accent-dark);
+  border-left-color: var(--accent-dark);
   background: var(--bg-hover);
 }
 

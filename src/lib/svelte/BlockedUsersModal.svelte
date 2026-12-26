@@ -222,8 +222,10 @@ onMount(() => {
     align-items: center;
     gap: 0.75rem;
     padding: 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
     transition:
       opacity 0.3s,
       transform 0.3s;

@@ -729,11 +729,12 @@
 
 .mail-message {
   padding: 16px;
-  margin-bottom: 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
+  margin-bottom: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   animation: fx-fade-up var(--duration-slow) var(--ease-out) backwards;
 }
 
@@ -826,8 +827,9 @@
   display: block;
   width: 100%;
   height: 240px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   background: var(--bg-primary);
   animation: fx-fade-in var(--duration-slow) var(--ease-out) backwards;
 }
@@ -964,10 +966,11 @@ button.mail-attachment svg {
   gap: 12px;
   margin: 16px;
   padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   animation: overlay-in 180ms var(--ease-out) backwards;
 }
 
@@ -1096,10 +1099,11 @@ button.mail-attachment svg {
 
 .mail-settings-card {
   padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   animation: overlay-in 180ms var(--ease-out) backwards;
 }
 
@@ -1157,9 +1161,10 @@ button.mail-attachment svg {
   align-items: center;
   gap: 12px;
   padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-secondary);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .mail-settings-identity {

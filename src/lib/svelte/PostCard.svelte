@@ -781,9 +781,10 @@ onDestroy(() => {
   .edit-container {
     margin: 0.5rem 0;
     padding: 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-secondary);
+    border: 0;
+    border-left: 2px solid var(--border);
+    border-radius: 0;
+    background: transparent;
   }
 
   .edit-textarea {

@@ -192,9 +192,10 @@ onMount(() => {
   .billing-plan {
     padding: 1rem;
     margin-bottom: 1rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg-secondary);
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
   }
 
   .billing-plan-label {
@@ -218,8 +219,10 @@ onMount(() => {
   .billing-plus {
     padding: 1rem;
     margin-bottom: 1rem;
-    border: 2px solid var(--border);
-    border-radius: 8px;
+    border: 0;
+    border-left: 3px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
   }
 
   .billing-plus-title {

@@ -146,9 +146,10 @@ onMount(() => {
     align-items: center;
     min-width: 0;
     padding: 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg-secondary);
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
     overflow: hidden;
     text-align: center;
   }

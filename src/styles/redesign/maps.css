@@ -458,10 +458,11 @@
   align-items: center;
   gap: 8px;
   padding: 4px 6px 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-primary) 18%, transparent);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--bg-elevated);
+  box-shadow: none;
 }
 
 .maps-place-search-icon {

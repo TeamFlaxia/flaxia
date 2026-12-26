@@ -290,10 +290,11 @@ const PRODUCTS = [
 
   .aboutus-value {
     padding: 18px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--bg-primary);
-    box-shadow: var(--shadow-xs);
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   .aboutus-value-index {
@@ -378,9 +379,11 @@ const PRODUCTS = [
   .aboutus-cta {
     margin-top: 40px;
     padding: 28px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--bg-secondary);
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
   }
 
   .aboutus-cta-title {

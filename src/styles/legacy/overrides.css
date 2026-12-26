@@ -182,7 +182,8 @@ body {
 
 #app .timeline .post-card:focus-within,
 #app .post-list > .post-card:focus-within {
-  border-color: var(--border);
+  border-bottom-color: var(--primary);
+  background: var(--bg-secondary);
   box-shadow: none;
 }
 
@@ -251,12 +252,14 @@ body {
 }
 
 /* ------------------------------------------------------------
-   Right rail cards — the legacy `.trending-list` card shell
+   Right rail sections — flat rows separated by a hairline
    ------------------------------------------------------------ */
 #app .right-card {
   padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
 }
 
@@ -443,9 +446,11 @@ body {
   margin: 0.75rem 0 0.625rem;
   padding: 0.875rem;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--bg-secondary);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 #app .nav-promo-art {
@@ -515,7 +520,7 @@ body {
 #app .mail-message,
 #app .mail-list,
 #app .maps-note {
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   box-shadow: none;
 }
 
