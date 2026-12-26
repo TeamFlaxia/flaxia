@@ -438,6 +438,25 @@
   overflow-wrap: anywhere;
 }
 
+/* Prompt dialog (prompt-dialog.ts): label sits above the input; the 16px
+   floor only applies on coarse pointers via legacy/overrides.css. */
+.fx-prompt__label {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.fx-prompt__input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 18px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+}
+
 .fx-confirm__actions {
   display: flex;
   flex-wrap: wrap;
