@@ -7,10 +7,10 @@ import { maxUploadBytesForUser } from '../../../shared/upload-limits.ts';
 import { showSignInPrompt } from '../../components/SignInPrompt.ts';
 import { attachPlusBadge } from '../avatar.ts';
 import { charMeter, POST_CHAR_LIMIT } from '../composer/logic.ts';
+import { fetchMentionSuggestions, type MentionSuggestion, parseMentionToken } from '../composer/mention-suggest.ts';
 import { AuthRequiredError, submitReply } from '../composer/reply-submit.ts';
 import type { AttachPreviewHandle } from '../file-preview.ts';
 import { checkImageSizeLimit, renderFilePreview } from '../file-preview.ts';
-import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
 import { attachIcons } from '../icons.ts';
 // Shared http(s) check for remote ActivityPub media, used by the mention
@@ -31,15 +31,7 @@ interface CurrentUser {
   badge_type?: string | null;
 }
 
-interface Suggestion {
-  key: string;
-  kind: 'user' | 'tag' | 'remote';
-  value: string;
-  display: string;
-  sub: string;
-  avatarKey?: string | null;
-  avatarUrl?: string | null;
-}
+type Suggestion = MentionSuggestion;
 
 interface Props {
   postId: string;
@@ -138,76 +130,20 @@ function onInput(): void {
 }
 
 function handleMentionInput(): void {
-  const pos = textarea.selectionStart;
-  const before = text.slice(0, pos);
-  // A second '@' switches the token to a cross-instance handle.
-  const remote = before.match(/@([a-zA-Z0-9_]{1,30})@([a-zA-Z0-9.-]*)$/);
-  const at = remote ? null : before.match(/@([a-zA-Z0-9_]*)$/);
-  const tag = remote || at ? null : before.match(/#([^\s]*)$/);
+  const token = parseMentionToken(text.slice(0, textarea.selectionStart));
   if (mentionTimer) clearTimeout(mentionTimer);
-  if (!remote && !at && !tag) {
+  if (!token) {
     hideDropdown();
     return;
   }
-  mentionType = remote || at ? 'user' : 'tag';
-  mentionStartPos = pos - (remote ?? at ?? tag)![0].length;
-  const query = (remote ?? at ?? tag)![1] || '';
-  const remoteQuery = remote ? `${query}@${remote[2]}` : null;
-  const token = ++mentionToken;
+  mentionType = token.kind === 'tag' ? 'tag' : 'user';
+  mentionStartPos = token.start;
+  const myToken = ++mentionToken;
   mentionTimer = setTimeout(async () => {
     try {
-      if (remoteQuery !== null) {
-        const res = await fetch(`/api/remote/lookup?q=${encodeURIComponent(`@${remoteQuery}`)}`, {
-          credentials: 'include',
-        });
-        if (!res.ok || token !== mentionToken) return;
-        const payload = (await res.json()) as {
-          handle?: string;
-          displayName?: string | null;
-          avatarUrl?: string | null;
-        };
-        if (token !== mentionToken) return;
-        const handle = (payload.handle ?? `@${remoteQuery}`).replace(/^@/, '');
-        suggestions = [
-          {
-            key: `remote:${handle}`,
-            kind: 'remote' as const,
-            value: handle,
-            display: payload.displayName || `@${handle}`,
-            sub: `@${handle}`,
-            avatarUrl: payload.avatarUrl ?? null,
-          },
-        ];
-      } else if (at) {
-        const res = await fetch(`/api/search?type=users&q=${encodeURIComponent(query)}&limit=5`, {
-          credentials: 'include',
-        });
-        if (!res.ok || token !== mentionToken) return;
-        const payload = (await res.json()) as Record<string, unknown>;
-        if (token !== mentionToken) return;
-        suggestions = (
-          (payload.results ?? []) as Array<{ username: string; display_name: string; avatar_key: string | null }>
-        ).map((u) => ({
-          key: `user:${u.username}`,
-          kind: 'user' as const,
-          value: u.username,
-          display: u.display_name || u.username,
-          sub: `@${u.username}`,
-          avatarKey: u.avatar_key,
-        }));
-      } else {
-        const res = await fetch(`/api/tags/suggest?q=${encodeURIComponent(query)}&limit=5`);
-        if (!res.ok || token !== mentionToken) return;
-        const payload = (await res.json()) as Record<string, unknown>;
-        if (token !== mentionToken) return;
-        suggestions = ((payload.tags ?? []) as Array<{ tag: string; count: number }>).map((item) => ({
-          key: `tag:${item.tag}`,
-          kind: 'tag' as const,
-          value: item.tag,
-          display: `#${item.tag}`,
-          sub: `${formatCount(item.count)} posts`,
-        }));
-      }
+      const found = await fetchMentionSuggestions(token);
+      if (myToken !== mentionToken) return;
+      suggestions = found;
       activeSuggestion = 0;
       mentionOpen = suggestions.length > 0;
       if (mentionOpen) {
