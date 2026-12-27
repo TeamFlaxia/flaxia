@@ -1,0 +1,116 @@
+// Theia runtime config: constants, account disk keys, env overrides, devices.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  THEIA_CPUS,
+  THEIA_DISK_BYTES,
+  THEIA_DISK_PREFIX,
+  THEIA_DISK_VERSION,
+  THEIA_DISPLAY_HEIGHT,
+  THEIA_DISPLAY_WIDTH,
+  THEIA_FIREFOX_CPUS,
+  THEIA_IMAGE_PATH,
+  THEIA_MEMORY_MIB,
+  THEIA_NET_ROUTES,
+  THEIA_WISP_SERVERS,
+  theiaAccountKey,
+  theiaCpus,
+  theiaDeviceOverride,
+  theiaDevices,
+  theiaDiskName,
+  theiaHostDevices,
+  theiaImageUrl,
+  theiaWispServers,
+} from '../src/lib/theia/config.ts';
+
+describe('Theia config constants', () => {
+  it('pins the image route, disk format and runtime sizing', () => {
+    assert.equal(THEIA_IMAGE_PATH, '/theia/alpine.erofs');
+    assert.equal(THEIA_DISK_PREFIX, 'flaxia-theia');
+    assert.equal(THEIA_DISK_VERSION, 'v1');
+    assert.equal(THEIA_DISK_BYTES, 4 * 1024 ** 3);
+    assert.equal(THEIA_DISPLAY_WIDTH, 1280);
+    assert.equal(THEIA_DISPLAY_HEIGHT, 800);
+    assert.equal(THEIA_MEMORY_MIB, 2048);
+    assert.equal(THEIA_CPUS, 4);
+    assert.equal(THEIA_FIREFOX_CPUS, 2);
+    assert.deepEqual(THEIA_WISP_SERVERS, ['wss://wisp.flaxia.app/']);
+  });
+
+  it('has no plain-HTTP route overrides (Alpine uses HTTPS through Wisp)', () => {
+    assert.deepEqual({ ...THEIA_NET_ROUTES }, {});
+    assert.ok(Object.isFrozen(THEIA_NET_ROUTES));
+  });
+});
+
+describe('theiaCpus', () => {
+  it('uses 2 CPUs for Firefox and 4 elsewhere, capped by host cores', () => {
+    assert.equal(theiaCpus('Mozilla/5.0 Firefox/140.0', 8), 2);
+    assert.equal(theiaCpus('Mozilla/5.0 Chrome/140.0', 8), 4);
+    assert.equal(theiaCpus('Mozilla/5.0 Chrome/140.0', 2), 2);
+    assert.equal(theiaCpus('Mozilla/5.0 Chrome/140.0', 1), 1);
+    assert.equal(theiaCpus('Mozilla/5.0 Chrome/140.0', 0), 4);
+    assert.equal(theiaCpus('Mozilla/5.0 Firefox/140.0', 0), 2);
+  });
+});
+
+describe('theiaAccountKey and theiaDiskName', () => {
+  it('sanitizes the account prefix and appends a 16-hex digest', () => {
+    const key = theiaAccountKey('user/name with spaces');
+    assert.match(key, /^user_name_with_spaces-[0-9a-f]{16}$/);
+    assert.equal(theiaAccountKey('  acct  '), theiaAccountKey('acct'));
+  });
+
+  it('keeps distinct account ids on distinct disks', () => {
+    assert.notEqual(theiaAccountKey('alice'), theiaAccountKey('bob'));
+    assert.notEqual(theiaAccountKey('a_b'), theiaAccountKey('a-b'));
+    assert.match(theiaDiskName('alice'), /^flaxia-theia-alice-[0-9a-f]{16}$/);
+  });
+
+  it('throws for an empty account id', () => {
+    assert.throws(() => theiaAccountKey('   '), /Flaxia account id is required for Theia/);
+  });
+});
+
+describe('image and Wisp overrides', () => {
+  it('defaults to the same-origin image and accepts a trimmed override', () => {
+    assert.equal(theiaImageUrl(), THEIA_IMAGE_PATH);
+    assert.equal(theiaImageUrl('  '), THEIA_IMAGE_PATH);
+    assert.equal(theiaImageUrl(' https://mirror.example/alpine.erofs '), 'https://mirror.example/alpine.erofs');
+  });
+
+  it('defaults to the Flaxia Wisp proxy and splits comma overrides', () => {
+    assert.deepEqual(theiaWispServers(), ['wss://wisp.flaxia.app/']);
+    assert.deepEqual(theiaWispServers(' wss://a.example/ , wss://b.example/ '), [
+      'wss://a.example/',
+      'wss://b.example/',
+    ]);
+    assert.deepEqual(theiaWispServers(','), ['wss://wisp.flaxia.app/']);
+  });
+});
+
+describe('device probing and overrides', () => {
+  it('enables gpu always and follows host GL/WebGPU capabilities', () => {
+    assert.deepEqual(theiaDevices({ webgl2: false, webgpu: false }, ''), { gl: false, gpu: true, vk: false });
+    assert.deepEqual(theiaDevices({ webgl2: true, webgpu: true }, ''), { gl: true, gpu: true, vk: true });
+  });
+
+  it('honours forced device lists and all', () => {
+    assert.deepEqual(theiaDevices({ webgl2: false, webgpu: false }, 'gl,vk'), { gl: true, gpu: true, vk: true });
+    assert.deepEqual(theiaDevices({ webgl2: false, webgpu: false }, 'all'), { gl: true, gpu: true, vk: true });
+    assert.deepEqual(theiaDevices({ webgl2: true, webgpu: false }, 'VK'), { gl: true, gpu: true, vk: true });
+  });
+
+  it('reads ?devices= and returns empty when unset', () => {
+    assert.equal(theiaDeviceOverride('?devices=gl,vk'), 'gl,vk');
+    assert.equal(theiaDeviceOverride('?foo=1'), '');
+    assert.equal(theiaDeviceOverride(''), '');
+  });
+
+  it('returns a stable probe object in Node', () => {
+    const probed = theiaHostDevices();
+    assert.equal(probed.webgl2, false);
+    assert.equal(probed.webgpu, false);
+    assert.equal(theiaHostDevices(), probed);
+  });
+});
