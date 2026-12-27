@@ -16,7 +16,6 @@ const TOOL_PAGES = [
 ] as const;
 
 const OVERRIDES = '../src/styles/legacy/overrides.css';
-const PAGES_CSS = '../src/styles/redesign/pages.css';
 
 /** The block appended after the Arcade QoL rules in overrides.css. */
 function toolLayoutBlock(): string {
@@ -102,26 +101,14 @@ describe('Arcade-style layout for tool pages', () => {
     assert.match(surface, /width: 100%;/);
   });
 
-  it('leaves the full-screen desktop layout alone', () => {
-    // The tool block must not touch computers or arcade.
+  it('leaves the Arcade layout alone', () => {
+    // The tool block must not touch arcade.
     const block = toolLayoutBlock();
-    assert.doesNotMatch(block, /\.computers-page|\.arcade-page/);
-
-    // The computers rules are still in place (locked in by computers.test.ts).
-    const pages = read(PAGES_CSS);
-    assert.match(pages, /#app \.main-container:has\(\.computers-page\) \{\s*max-width: 100% !important;/);
-    assert.match(
-      pages,
-      /#app \.main-container:has\(\.computers-page\) > \.left-nav,\s*\n#app \.main-container:has\(\.computers-page\) > \.right-panel,[\s\S]{0,120}\.right-panel \{\s*display: none;/,
-    );
-    assert.match(
-      pages,
-      /#app \.main-container:has\(\.computers-page\) > \.main-content \{\s*flex: 1 1 auto !important;/,
-    );
+    assert.doesNotMatch(block, /\.arcade-page/);
 
     // And the mail right-rail rule it mirrors is untouched.
     assert.match(
-      pages,
+      read(OVERRIDES),
       /\.main-container:has\(\.mail-page\) \.right-panel,\s*\n\.main-container:has\(\.mail-thread-page\) \.right-panel,/,
     );
   });
