@@ -24,3 +24,8 @@ export function createTheiaGuestExec(getKernel: () => KernelHandle | null): Thei
     }
   };
 }
+
+/** Svelte-safe alias (a non-`create*` name) for the guest exec factory. */
+export function theiaGuestExec(getKernel: () => KernelHandle | null): TheiaGuestExec {
+  return createTheiaGuestExec(getKernel);
+}

@@ -5,17 +5,18 @@
 import { onDestroy, onMount, tick } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { mountVaultUnlock } from '../../mail/vault-unlock.ts';
+import { theiaCredentialStore } from '../../theia/agent-wiring.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
 import type { TheiaProviderCredential } from '../../theia/types.ts';
-import { createTheiaCredentialStore, type TheiaCredentialEntry } from '../../theia/vault-credentials.ts';
+import type { TheiaCredentialEntry } from '../../theia/vault-credentials.ts';
 import { isVaultUnlocked, subscribeVault, tryDeviceUnlock } from '../../vault/session.ts';
 import TheiaAgentChat from './TheiaAgentChat.svelte';
 import TheiaModelConnections from './TheiaModelConnections.svelte';
 
 let { runtime, phase }: { runtime: TheiaRuntime | null; phase: TheiaPhase } = $props();
 
-const credentialStore = createTheiaCredentialStore();
+const credentialStore = theiaCredentialStore();
 
 let vaultChecked = $state(false);
 let vaultUnlocked = $state(false);

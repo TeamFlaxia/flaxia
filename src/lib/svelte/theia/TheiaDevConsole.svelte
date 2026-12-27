@@ -4,7 +4,7 @@
 import { onDestroy } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { TheiaDevSession } from '../../theia/dev-session.ts';
-import { createTheiaGuestExec } from '../../theia/guest-exec.ts';
+import { theiaGuestExec } from '../../theia/guest-exec.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
 import { TheiaToolError } from '../../theia/tools.ts';
@@ -27,7 +27,7 @@ let pendingApproval = $state<{
 const isRunning = $derived(phase === 'running' && runtime !== null);
 const canRun = $derived(isRunning && !running && command.trim().length > 0);
 
-const guestExec = createTheiaGuestExec(() => runtime?.kernel ?? null);
+const guestExec = theiaGuestExec(() => runtime?.kernel ?? null);
 
 const session = new TheiaDevSession({
   exec: guestExec,

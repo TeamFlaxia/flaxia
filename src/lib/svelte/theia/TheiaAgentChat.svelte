@@ -4,11 +4,10 @@
 import { onDestroy } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { TheiaAgent } from '../../theia/agent.ts';
+import { theiaGuestTools, theiaTicketProvider } from '../../theia/agent-wiring.ts';
 import { ApprovalGate, isAlwaysAskKind } from '../../theia/approvals.ts';
-import { createRunCommandTool } from '../../theia/dev-tools.ts';
 import { SessionLog, type TheiaSessionEvent } from '../../theia/events.ts';
-import { createTheiaGuestExec } from '../../theia/guest-exec.ts';
-import { createTheiaTicketProvider, streamTheiaChatCompletion, TheiaModelError } from '../../theia/model-client.ts';
+import { streamTheiaChatCompletion, TheiaModelError } from '../../theia/model-client.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
 import { TheiaToolError, TheiaToolRuntime } from '../../theia/tools.ts';
@@ -120,9 +119,9 @@ const toolRuntime = new TheiaToolRuntime({
   approvals: approvalGate,
   events: sessionLog,
   sessionId: 'theia-agent',
-  tools: [createRunCommandTool(createTheiaGuestExec(() => runtime?.kernel ?? null))],
+  tools: theiaGuestTools(() => runtime?.kernel ?? null),
 });
-const ticketProvider = createTheiaTicketProvider();
+const ticketProvider = theiaTicketProvider();
 const agent = new TheiaAgent({
   tools: toolRuntime,
   sessionLog,
