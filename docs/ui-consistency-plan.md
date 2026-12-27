@@ -48,7 +48,7 @@
 ### P1 — 共有プリミティブが存在しない（最大の構造要因）
 
 - Svelte側に Button / Input / Select / Switch / Dialog / Menu / Popover / Tooltip / EmptyState / Skeleton / Spinner の共有部品が無い。あるのはCSSクラスと画面毎の再実装。
-- ボタン亜種が画面系統ごとに独立定義されている: `fx-btn --primary/--secondary`（主にconfirm-dialog用）、`mail-button --primary/--secondary/--ghost`、`vault-button`、`profile-button`、`ads-btn`、`composer-file-button`、`arcade-action-btn`、`alerts-btn`、`xp-button` 等。padding・radius・hover・disabled・focusが系統ごとに違う。
+- ボタン亜種が画面系統ごとに独立定義されている: `fx-btn --primary/--secondary`（主にconfirm-dialog用）、`mail-button --primary/--secondary/--ghost`、`vault-button`、`profile-button`、`ads-btn`、`composer-file-button`、`arcade-action-btn`、`alerts-btn` 等。padding・radius・hover・disabled・focusが系統ごとに違う。
 - モーダルも3方式が併存する: ①命令形 `createModalOverlay`（`src/lib/modal-overlay.ts`、`src/lib/modals/`）②`createConfirmDialog` ③Svelteコンポーネント毎の自前backdrop／focus／Escape（`<style>` ブロックを持つ49ファイルのうちモーダル類が多数）。フォーカス復帰やEscapeの細部が方式ごとに微妙に違う。
 - ドロップダウン配置ロジックが複製されている: `positionDropdown` 相当が `PostComposer.svelte` と `ReplyComposer.svelte`（各々メンション候補の手計算配置）、`PostActions.svelte`、`LeftNav.svelte` に独立実装され、衝突回避（flip/clamp/近傍配置）の方針が揃っていない。
 

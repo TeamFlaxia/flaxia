@@ -32,7 +32,7 @@ test('SvelteKit CSP allows Google Fonts and jsDelivr font assets', async () => {
   }
 });
 
-test('SvelteKit CSP keeps what Flaxia Computers needs', async () => {
+test('SvelteKit CSP keeps the worker, blob and wasm allowances', async () => {
   const config = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
   const cspStart = config.indexOf('csp: {');
   assert.ok(cspStart !== -1, 'csp block must exist');
@@ -48,14 +48,13 @@ test('SvelteKit CSP keeps what Flaxia Computers needs', async () => {
   assert.match(directive('worker-src'), /'self'/);
   assert.match(directive('worker-src'), /'blob:'/);
   assert.match(directive('script-src'), /'blob:'/);
-  // The SDK, wland and the GL/Vulkan renderers compile wasm.
+  // The in-browser runtime and the GL/Vulkan renderers compile wasm.
   assert.match(directive('script-src'), /'wasm-unsafe-eval'/);
   // No JS eval is needed; do not trade the report-only noise for this.
   assert.doesNotMatch(directive('script-src'), /'unsafe-eval'|'unsafe-inline'/);
 
-  // The guest image and desktop disk are same-origin /computers/* routes;
-  // the guest's network is Wisp (wss), unkernel's apt mirror (https) and the
-  // Crowd orchestrator (https + wss).
+  // connect-src keeps 'self' plus https:/wss: for the runtime network (wss)
+  // and the Crowd orchestrator (https + wss).
   assert.match(directive('connect-src'), /'self'/);
   assert.match(directive('connect-src'), /'https:'/);
   assert.match(directive('connect-src'), /'wss:'/);
