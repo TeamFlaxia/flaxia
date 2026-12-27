@@ -82,10 +82,34 @@
 - Route: `src/routes/theia/+page.svelte`, auth-gated like other private pages,
   listed in `PRIVATE_ROUTE_IDS`, added to `src/lib/router.ts` (`RouteView`),
   `src/lib/page-title.ts`, command palette, and locales.
-- Current UI is **chat-only**: `/theia` shows the agent chat plus a compact
-  workspace status line while booting/not running. Terminal, display, log,
-  plugins and dev-console panels are removed from the page; shell tools remain
-  available to the agent through `run_command`.
+- Current UI is a **Fuse-inspired, chat-centered shell**: a compact agent header
+  (rounded avatar, `Theia`, live status such as `Starting Alpine…` /
+  `Alpine is ready` / workspace auto-load off, with an Open Settings link on
+  error or unsupported browsers), a compact workspace status line while not
+  running, and a **top pill tab bar** switching `Chat / Activity / Goals / Apps`
+  (Flaxia's global bottom nav remains on mobile; tabs are never at the bottom).
+  Chat is the default tab and every tab panel stays mounted while hidden so the
+  session, approvals and live events survive tab switches. Terminal, display,
+  log, plugins and dev-console panels remain removed from the page; shell tools
+  stay available to the agent through `run_command`.
+- **Chat** keeps Vault credential selection and model gating; the transcript and
+  composer are restyled (soft accent user bubbles, clean assistant text, inline
+  tool/approval cards, pill composer with Send/Stop), preserving abort,
+  approvals, streaming and model-error handling. A "plan this goal" request from
+  Goals switches to Chat with a prefilled prompt (not auto-sent).
+- **Activity** renders a compact timeline from the session event log (turn
+  start/end incl. aborted/max-steps/error, user/assistant turns, paired tool
+  call/result cards with ok/error pills, approval asked/decided decisions and
+  receipts) with running/error/approval count pills and an empty-state CTA to
+  Chat.
+- **Goals** stores account-scoped longer-term goals locally in `localStorage`
+  (`flaxia_theia_goals:<userId>`) for now — no backend yet; active/completed
+  groups, complete/reopen/delete, and "Ask Theia to plan".
+- **Apps** shows honest connections/capabilities: Alpine computer phase with the
+  auto-load setting and Settings deep link, the active model connection
+  (provider + default model, never the key), the built-in plugin manifests
+  (`Dev` active, Mail/Search/Video planned) and a Memory placeholder ("not
+  implemented yet").
 - Model tokens/model connections and OS (Alpine workspace) settings live in
   **Settings > Theia** (signed-in, preferences group; deep link
   `/settings?category=theia`): Personal Vault unlock, encrypted BYOK
@@ -95,10 +119,11 @@
   toggle in Settings > Theia turns it off.
 - Hidden behind the experimental-features flag at first
   (`src/lib/nav-items.ts`, `src/lib/settings.ts`).
-- Layout: agent/session rail on the left, Alpine work surface in the centre
-  (terminal, file editor, preview/browser), tools/artifacts/mail/search panels on
-  the right. Use `flaxia-render` + `src/lib/layout/` boxes and the Flaxia design
-  language (`@flaxia/design-language`). Add `src/lib/svelte/theia` to
+- Future full workspace layout (not the current chat-centered shell):
+  agent/session rail on the left, Alpine work surface in the centre (terminal,
+  file editor, preview/browser), tools/artifacts/mail/search panels on the
+  right. Use `flaxia-render` + `src/lib/layout/` boxes and the Flaxia design
+  language (`@flaxia/design-language`). `src/lib/svelte/theia` is already in
   `design.config.json` scan lists so `npm run check:design` covers it. Do not
   revive the XP skin.
 - The workspace must be embeddable in the 3-column shell without breaking the
@@ -350,7 +375,13 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      workspace on open (default on); model tokens/connections and OS settings
      (auto-load toggle, disk info/reset, active connection) moved to Settings >
      Theia with the `?category=theia` deep link; unused page panels were
-     removed while the underlying library modules remain.
+     removed while the underlying library modules remain. Follow-up
+     Fuse-inspired shell: top pill tabs Chat/Activity/Goals/Apps (chat default,
+     panels kept mounted), agent header with live status, restyled
+     chat/composer/approval cards, Activity timeline from session events, local
+     Goals persistence (`src/lib/theia/goals.ts` with unit tests), Apps
+     connections/capabilities panel, and en/ja locale copy. Settings > Theia and
+     automatic workspace loading are unchanged.
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
    (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
