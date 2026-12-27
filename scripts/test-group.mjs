@@ -111,6 +111,7 @@ const groups = {
     'wisp-ticket',
     // Pure unit tests for the Theia Workspace foundation (no dev server required).
     'theia-config',
+    'theia-prefs',
     'theia-range',
     'theia-events',
     'theia-approvals',
