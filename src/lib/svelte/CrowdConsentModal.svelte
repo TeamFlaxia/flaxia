@@ -52,7 +52,7 @@ onMount(() => {
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
   class="crowd-consent-overlay"
-  style="position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1100;"
+  style="position:fixed;inset:0;background:var(--backdrop-ink);display:flex;align-items:center;justify-content:center;z-index:1100;"
   onclick={(e) => { if (e.target === e.currentTarget) dismiss(); }}
 >
   <div

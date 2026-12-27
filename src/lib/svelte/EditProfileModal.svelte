@@ -487,7 +487,7 @@ onDestroy(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--backdrop-ink);
   }
 
   .edit-modal {
@@ -565,7 +565,7 @@ onDestroy(() => {
     height: 1.75rem;
     border: 0;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.55);
+    background: var(--backdrop-ink);
     color: #fff;
     font-size: 0.9rem;
     line-height: 1;
@@ -613,7 +613,7 @@ onDestroy(() => {
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--backdrop-ink);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.2s;

@@ -55,7 +55,7 @@ export function showLogoutConfirm(username: string): void {
   const unregister = registerModal();
   overlay.setAttribute(
     'style',
-    'position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:2000;',
+    'position:fixed;inset:0;background:var(--backdrop-ink);display:flex;align-items:center;justify-content:center;z-index:2000;',
   );
   const modal = document.createElement('div');
   modal.setAttribute(

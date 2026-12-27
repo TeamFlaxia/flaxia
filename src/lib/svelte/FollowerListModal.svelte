@@ -224,7 +224,7 @@ onMount(() => {
     align-items: center;
     justify-content: center;
     padding: 1rem;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--backdrop-ink);
   }
 
   .follow-modal {

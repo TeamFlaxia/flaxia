@@ -1,7 +1,7 @@
 # Flaxia design assets (local)
 
 デザイン言語の正典と検査の実装は `flaxia-design-language` リポジトリにある
-（パッケージ `@flaxia/design-language` v2.0.0、`vendor/flaxia-design-language-2.0.0.tgz` で固定）。
+（パッケージ `@flaxia/design-language` v2.0.1、`vendor/flaxia-design-language-2.0.1.tgz` で固定）。
 
 このディレクトリには、このレポ固有のものだけを置く:
 
@@ -27,8 +27,8 @@ npx flaxia-design update --force                      # scan 範囲が広がっ�
   はレトロ OS スキンなので除外）
 - `src/lib/svelte/**/*.ts`, `src/lib/mail/**/*.ts`, `src/lib/profile/**/*.ts`,
   `src/components/**/*.ts`, および UI 色を持つ `src/lib/*.ts`（個別列挙:
-  `file-preview`, `data-saver`, `flash-player-document`, `link-preview`,
-  `zip-executor`, `zip-ui-utils`）
+  `file-preview`, `pdf-viewer-page`, `data-saver`, `flash-player-document`,
+  `link-preview`, `zip-executor`, `zip-ui-utils`）
 
 仕様の `enforcement.outOfScope` に合わせて `src/lib/computers/**` と
 `src/lib/svelte/computers/**` は scan しない（`xp.css` を含むレトロ OS の
@@ -39,8 +39,6 @@ baseline にレトロ OS の色として記録されている。
 除外している生成物・既知の抽出誤検出:
 
 - `src/lib/pdfjs.generated.ts` — 生成物（`color()` などを含む）
-- `src/lib/pdf-viewer-page.ts` — TS 文字列中の HTML 数値参照（`&#8249;` 等）を
-  4〜5 桁 HEX として拾う抽出器の誤検出があるため scan から外している
 
 ## エージェントスキル
 

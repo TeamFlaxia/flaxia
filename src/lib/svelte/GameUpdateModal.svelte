@@ -162,7 +162,7 @@ onMount(() => {
     align-items: center;
     justify-content: center;
     padding: 1rem;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--backdrop-ink);
   }
 
   .game-update-modal {
@@ -225,7 +225,7 @@ onMount(() => {
   }
 
   .game-update-status--error {
-    color: var(--danger, #e74c3c);
+    color: var(--danger);
   }
 
   .game-update-actions {

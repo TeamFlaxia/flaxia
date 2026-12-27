@@ -25,6 +25,7 @@
     "src/lib/profile/**/*.ts",
     "src/components/**/*.ts",
     "src/lib/file-preview.ts",
+    "src/lib/pdf-viewer-page.ts",
     "src/lib/data-saver.ts",
     "src/lib/flash-player-document.ts",
     "src/lib/link-preview.ts",

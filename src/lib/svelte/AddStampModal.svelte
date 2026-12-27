@@ -135,7 +135,7 @@ onMount(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--backdrop-ink);
   }
 
   .stamp-modal {
@@ -201,7 +201,7 @@ onMount(() => {
 
   .stamp-preview:hover {
     border-color: var(--accent);
-    background: var(--bg-hover, rgba(0, 0, 0, 0.02));
+    background: var(--bg-hover);
   }
 
   .stamp-preview img {

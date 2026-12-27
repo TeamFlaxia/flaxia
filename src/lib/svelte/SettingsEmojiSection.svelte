@@ -211,7 +211,7 @@ onMount(() => {
 
   .emoji-add:hover {
     border-color: var(--accent);
-    background: var(--bg-hover, rgba(0, 0, 0, 0.02));
+    background: var(--bg-hover);
   }
 
   .emoji-add-icon {

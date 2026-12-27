@@ -620,7 +620,7 @@ onDestroy(() => {
   .ads-modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--backdrop-ink);
     display: flex;
     align-items: center;
     justify-content: center;
