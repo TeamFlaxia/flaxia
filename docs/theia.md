@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation A implemented (2026-12-27): `/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core (events, approvals, tools, skills, plugins, models, Dev `run_command`) and the Dev run-command console. Next: live model/BYOK agent loop, Vault credential UI, embedded Mail/Search, Video, routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -225,9 +225,10 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - Users provide their own API keys. Keys are stored **encrypted in the Personal
   Vault** on the client; no Flaxia server stores or logs keys.
 - Credential storage: one Vault item per provider, kind
-  `theia_provider_credential` (added to Flaxia's vault allowlist and, under
-  `AUTH_AUTHORITY_MODE=flaxia-auth`, to Flaxia Auth's equivalent), encrypted
-  payload `{ provider, apiKey, baseUrl?, defaultModel? }`. Vault unlock is
+  `theia_provider_credential` (added to Flaxia's vault allowlist; Flaxia Auth's own
+  Vault allowlist must also include it before `AUTH_AUTHORITY_MODE=flaxia-auth`
+  rollout, see section 10), encrypted payload
+  `{ provider, apiKey, baseUrl?, defaultModel? }`. Vault unlock is
   required before the model plugin can use or edit keys; Flaxia Auth/Worker
   never see plaintext.
 - Model calls go through the **wisp-worker LLM forwarder** (experimental;
@@ -326,6 +327,15 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      Dev run-command console with explicit approval cards. Model/BYOK agent
      loop, Vault credential UI, embedded Mail/Search panels, Video and
      routines remain next.
+   - **Foundation B (implemented)**: Vault-backed BYOK credentials (kind
+     `theia_provider_credential`, injectable credential store with validation
+     and invalid-entry handling), ticket-cached wisp-worker model client for
+     OpenCode Go/CommandCode/OpenRouter/BYOM (`/llm/<provider>`, SSE streaming,
+     tool-call deltas, usage, safe errors and abort), event-sourced in-browser
+     agent loop (tool events/approvals, invalid-args handling, max steps) and
+     the Theia Agent/model-connection UI (Vault unlock, encrypted connections,
+     chat transcript, approval cards, stop). Mail/Search/OpenUI/Video/routines
+     remain next.
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
    (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
@@ -351,3 +361,7 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - Whether to expose Wisp proxy policy controls in Settings (per-account allowlist
   preview) once usage patterns are known.
 - Session sync semantics across devices (after MVP).
+- Flaxia Auth's own Vault item-kind allowlist must also include
+  `theia_provider_credential` before the `AUTH_AUTHORITY_MODE=flaxia-auth`
+  rollout; this repo only covers the non-auth-authoritative/passthrough Vault
+  route and does not modify the sibling Auth repo.
