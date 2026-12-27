@@ -191,7 +191,15 @@ export async function ensureAuthVault(env: VaultEnv, grant: string, userId: stri
     const version = current.body.vk_version;
     if (!Number.isSafeInteger(version) || (version as number) < 1) return null;
     const local = await readLocalVault(env.DB, userId);
-    if (local && envelopeMatches(current.body, local.keys)) await deleteLocalVault(env.DB, userId, local.keys);
+    if (local && envelopeMatches(current.body, local.keys)) {
+      await deleteLocalVault(env.DB, userId, local.keys);
+    } else if (local) {
+      // Auth provisioned a different envelope (for example auto-provisioning
+      // before legacy rows could be imported). Fail closed instead of silently
+      // orphaning the only copy of the user's older Vault data.
+      console.error('Auth vault envelope does not match transitional local vault', { userId });
+      return null;
+    }
     return { enabled: true, vk_version: version as number };
   }
 

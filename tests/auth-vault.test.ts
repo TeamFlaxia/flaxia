@@ -129,12 +129,32 @@ test('a matching Auth envelope cleans up local rows without importing', async ()
   assert.equal(batches.length, 1);
 });
 
-test('a different Auth envelope is never replaced and local rows are kept', async () => {
+test('a different Auth envelope fails closed and keeps local rows', async () => {
   const { db, batches } = database();
   const auth = authService(() => Response.json({ enabled: true, salt: 'other', wrapped_vk: 'other', vk_version: 9 }));
   const state = await ensureAuthVault(environment(db, auth.service), grant, userId);
-  assert.deepEqual(state, { enabled: true, vk_version: 9 });
+  assert.equal(state, null, 'a mismatched Auth envelope must not silently orphan local rows');
   assert.equal(batches.length, 0);
+});
+
+test('a mismatched Auth envelope with transitional local rows fails closed', async () => {
+  const { db, batches } = database();
+  const auth = authService(() =>
+    Response.json({
+      enabled: true,
+      salt: Buffer.alloc(16, 9).toString('base64'),
+      recovery_salt: localKeys.recovery_salt,
+      wrapped_vk: localKeys.wrapped_vk,
+      recovery_blob: localKeys.recovery_blob,
+      vk_version: 1,
+    }),
+  );
+  assert.equal(await ensureAuthVault(environment(db, auth.service), grant, userId), null);
+  assert.equal(
+    auth.calls.some((call) => call.path === '/api/flaxia/vault/import'),
+    false,
+  );
+  assert.equal(batches.length, 0, 'transitional rows must stay intact for operator recovery');
 });
 
 test('import conflicts and Auth outages fail closed', async () => {
