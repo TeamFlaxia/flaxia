@@ -20,6 +20,7 @@ let displayMode = $state<DisplayMode | null>(null);
 let runtime = $state.raw<TheiaRuntime | null>(null);
 let terminalHost = $state<HTMLDivElement | undefined>();
 let ready = $state(false);
+let confirmReset = $state(false);
 
 const busy = $derived(
   status.phase === 'checking' ||
@@ -98,7 +99,16 @@ async function shutdown(): Promise<void> {
   }
 }
 
-async function resetDisk(): Promise<void> {
+function requestReset(): void {
+  if (canReset) confirmReset = true;
+}
+
+function cancelReset(): void {
+  confirmReset = false;
+}
+
+async function confirmResetDisk(): Promise<void> {
+  confirmReset = false;
   const active = runtime;
   if (!active) return;
   try {
@@ -122,7 +132,12 @@ async function resetDisk(): Promise<void> {
       <button class="theia-button" type="button" onclick={shutdown} disabled={!canStop}>
         {$translate('theia.shutdown')}
       </button>
-      <button class="theia-button theia-button-danger" type="button" onclick={resetDisk} disabled={!canReset}>
+      <button
+        class="theia-button theia-button-danger"
+        type="button"
+        onclick={requestReset}
+        disabled={!canReset || confirmReset}
+      >
         {$translate('theia.reset')}
       </button>
     </div>
@@ -137,6 +152,19 @@ async function resetDisk(): Promise<void> {
   </div>
   {#if notice}
     <p class="theia-notice" role="note">{notice}</p>
+  {/if}
+  {#if confirmReset}
+    <div class="theia-reset-confirm" role="alertdialog" aria-labelledby="theia-reset-confirm-title">
+      <p id="theia-reset-confirm-title">{$translate('theia.reset_confirm')}</p>
+      <div class="theia-actions">
+        <button class="theia-button theia-button-danger" type="button" onclick={confirmResetDisk}>
+          {$translate('theia.reset_confirm_button')}
+        </button>
+        <button class="theia-button" type="button" onclick={cancelReset}>
+          {$translate('theia.cancel')}
+        </button>
+      </div>
+    </div>
   {/if}
 
   <div class="theia-grid">
@@ -271,6 +299,21 @@ async function resetDisk(): Promise<void> {
     background: var(--bg-tertiary);
     padding: 10px 12px;
     color: var(--text-secondary);
+  }
+  .theia-reset-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+    padding: 10px 12px;
+    color: var(--text-primary);
+  }
+  .theia-reset-confirm p {
+    margin: 0;
   }
   .theia-grid {
     display: grid;

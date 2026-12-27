@@ -22,6 +22,7 @@ import {
   theiaImageUrl,
   theiaWispServers,
 } from '../src/lib/theia/config.ts';
+import { isDataDiskResetError } from '../src/lib/theia/disk-errors.ts';
 
 describe('Theia config constants', () => {
   it('pins the image route, disk format and runtime sizing', () => {
@@ -86,6 +87,17 @@ describe('image and Wisp overrides', () => {
       'wss://b.example/',
     ]);
     assert.deepEqual(theiaWispServers(','), ['wss://wisp.flaxia.app/']);
+  });
+});
+
+describe('isDataDiskResetError', () => {
+  it('only classifies the explicit data-disk format error (also as a cause)', () => {
+    const format = Object.assign(new Error('saved disk has another identity'), { name: 'DataDiskFormatError' });
+    assert.equal(isDataDiskResetError(format), true);
+    assert.equal(isDataDiskResetError(new Error('image missing')), false);
+    assert.equal(isDataDiskResetError(Object.assign(new Error('boot'), { cause: format })), true);
+    assert.equal(isDataDiskResetError({ name: 'BootError' }), false);
+    assert.equal(isDataDiskResetError(null), false);
   });
 });
 

@@ -26,6 +26,7 @@ import {
   theiaDevices,
   theiaDiskName,
 } from './config.ts';
+import { isDataDiskResetError } from './disk-errors.ts';
 import { DiskLock } from './disk-lock.ts';
 import type { TheiaPhase, TheiaRuntimeOptions, TheiaStatus } from './runtime-types.ts';
 import { openTerminal, type TheiaTerminal } from './terminal.ts';
@@ -174,6 +175,12 @@ export class TheiaRuntime {
           return;
         }
         const reason = errorMessage(firstError);
+        if (!isDataDiskResetError(firstError)) {
+          // Never clear the account's data disk for an unrelated failure
+          // (a missing image, worker error, etc.). Surface the error; the
+          // user can reset the disk through the confirmed Reset disk action.
+          throw firstError;
+        }
         this.log(`Theia data disk failed (${reason}); clearing it and retrying from the bundled template.`);
         await mod.resetDataDisk({ name, version: THEIA_DISK_VERSION, backend: 'idb' }).catch(() => {});
         vm = await mod.createKernel({ ...kernelOptions, disks: [disk()] });

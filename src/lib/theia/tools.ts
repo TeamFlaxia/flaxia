@@ -18,7 +18,7 @@ import type {
 
 export const DEFAULT_TOOL_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_OUTPUT_CHARS = 64 * 1024;
-export const DEFAULT_ARGS_PREVIEW_CHARS = 512;
+export const DEFAULT_ARGS_PREVIEW_CHARS = 16 * 1024;
 export type { BoundedText } from './tool-utils.ts';
 export { boundOutput, boundText, canonicalJson, hashArgs, validateArgs } from './tool-utils.ts';
 

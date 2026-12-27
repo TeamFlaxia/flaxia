@@ -162,6 +162,34 @@ describe('TheiaToolRuntime pipeline', () => {
     assert.equal(decided?.type === 'approval/decided' ? decided.decision : null, 'allow-once');
   });
 
+  it('shows the full run_command text in the approval request preview', async () => {
+    let preview = '';
+    const runtime = new TheiaToolRuntime({
+      approvals: new ApprovalGate((request) => {
+        preview = request.argsPreview;
+        return 'allow-once';
+      }),
+      tools: [
+        echoTool({
+          name: 'run_shell',
+          actionKind: 'execute',
+          parameters: {
+            type: 'object',
+            properties: { command: { type: 'string' } },
+            required: ['command'],
+          },
+          async execute(_ctx, args) {
+            return { output: args.command };
+          },
+        }),
+      ],
+    });
+    const command = `echo ${'a'.repeat(6000)}`;
+    await runtime.execute({ tool: 'run_shell', args: { command }, operationId: 'op-preview' });
+    assert.ok(preview.includes(command), 'approval preview must render the full command');
+    assert.equal(preview.includes('[truncated]'), false);
+  });
+
   it('fails closed when approval is denied', async () => {
     let executed = 0;
     const runtime = new TheiaToolRuntime({
