@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: design draft (2026-12-27; reference implementations analyzed)
+- Status: foundation A implemented (2026-12-27): `/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core (events, approvals, tools, skills, plugins, models, Dev `run_command`) and the Dev run-command console. Next: live model/BYOK agent loop, Vault credential UI, embedded Mail/Search, Video, routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -317,6 +317,15 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
    Dev plugin + BYOK forwarder + Mail embed/tools + Search tools; tests include
    unit tests for harness/permissions and browser tests for boot; keep the
    experimental flag until stable.
+   - **Foundation A (implemented)**: `/theia` route/UI with Alpine boot via
+     unkernel, `/theia/alpine.erofs` R2 range proxy, terminal/display surface,
+     nav/Command Palette/config/headers/design-scan/locales wiring,
+     `packages/flaxia-theia` image build script and R2 upload notes, harness
+     core (event log, approval gate, tool pipeline, skills, plugin catalog,
+     provider presets, Dev `run_command` tool) with pure unit tests, and the
+     Dev run-command console with explicit approval cards. Model/BYOK agent
+     loop, Vault credential UI, embedded Mail/Search panels, Video and
+     routines remain next.
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
    (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
