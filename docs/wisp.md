@@ -156,8 +156,12 @@ Limits (tunable constants; documented in code):
 - max streams per WebSocket connection (start ~64);
 - max packet size accepted from client (guard > 64 KiB, close stream `0x41`);
 - per-stream FIFO buffer cap and idle timeout; WebSocket idle timeout;
-- per-account concurrent connections + connect rate limits (driver user id from
-  ticket); reject excess with `0x49` / HTTP 429;
+- ticket issuance is rate-limited per user (30 requests / 60 s, fail-closed) so
+  new connections cannot be minted without bound; per-connection stream,
+  packet, queue and connect-timeout limits are enforced above;
+- per-account concurrent connection/stream quotas coordinated across isolates
+  (DO/KV) are follow-up work; the authenticated user id from the ticket is
+  available for that;
 - optional environment config for extra allow/deny entries.
 
 The policy lives in a testable module separate from the WebSocket plumbing.
@@ -287,9 +291,12 @@ gated behind the experimental flag and is separate from the Wisp TCP proxy.
   safe response headers (`Content-Type`, `Retry-After`), add CORS headers and
   `Cache-Control: no-store`, and drop `Set-Cookie`/hop-by-hop headers; no
   response caching.
-- Limits: per-account requests/minute and concurrency caps, request body size
-  limit; excess → HTTP 429 surfaced in the agent UI. Metrics count requests per
-  provider/user without hostnames, keys, or bodies.
+- Limits: 2 MiB request body cap, upstream redirect blocking, streaming
+  passthrough and upstream 429 passthrough are enforced now. Per-user LLM
+  request-rate and concurrency caps are follow-up alongside the Wisp
+  per-account quotas; the ticket issuance endpoint is rate-limited per user
+  today. Metrics count requests per provider/user without hostnames, keys, or
+  bodies.
 - Rollout: provider presets and this forwarder are labeled experimental in
   Theia settings; the forwarder can later move into Pages or stay here depending
   on load.
