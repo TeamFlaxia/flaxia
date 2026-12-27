@@ -161,10 +161,11 @@ version after the change so later item writes are not rejected as stale.
   blob is wrapped under an X25519 shared secret whose two private halves are
   discarded the moment pairing finishes, so afterwards the row is inert — it is
   kept only as a revocation record, and a database dump of it opens nothing.
-  The device that *enables* the vault registers itself in the same request
-  under a client-chosen id (no pairing, empty fields): without that first row
-  there would be no record to revoke for the first device, which is exactly
-  the case threat T4 cares about.
+  Vaults are provisioned automatically by Auth's signup/login UI before a
+  Flaxia browser device exists, so the first password unlock registers this
+  browser device under a client-chosen id via `POST /api/vault/devices/self`
+  (empty key fields): without that row there would be no record to revoke for
+  the first device, which is exactly the case threat T4 cares about.
 
 ---
 
@@ -173,7 +174,7 @@ version after the change so later item writes are not rejected as stale.
 | Endpoint | Purpose | Proof |
 |---|---|---|
 | `GET /api/vault/keys` | Fetch the envelope + device list to unlock | session |
-| `POST /api/vault/keys` | Enable the vault (409 if one exists); optional `device_id`/`device_label` self-registers the enabling device | `current_srp` |
+| `POST /api/vault/keys` | Provision the vault (409 if one exists); Auth's signup/login UI calls this automatically. Optional `device_id`/`device_label` self-registers the enabling device | `current_srp` |
 | `PUT /api/vault/keys` | Rotate the whole envelope (bumps `vk_version`) | `current_srp` + `vk_version` |
 | `GET /api/vault/items` | Fetch item-key inventory for VK rotation; omits payloads | session |
 | `GET /api/vault/items?kind=…` | Fetch one kind's ciphertext rows for the unlocked client | session |
@@ -181,6 +182,7 @@ version after the change so later item writes are not rejected as stale.
 | `DELETE /api/vault/items/:id` | Delete one encrypted item | session + `vk_version` |
 | `DELETE /api/vault/items?kind=…&vk_version=…` | Delete a collection of the caller's items | session + `vk_version` |
 | `PATCH /users/me/password` | Swap verifier **and** re-wrap VK atomically | `current_srp` + `vault_kek` |
+| `POST /api/vault/devices/self` | Register this browser device after a password unlock (idempotent; no key material) | session |
 | `POST /api/vault/devices` | Start a pairing → `{ id, expires_at }` (`ttl_seconds` 1–600) | session |
 | `GET /api/vault/devices` | List devices — ids, labels, states; never blobs | session |
 | `GET /api/vault/devices/:id` | Joiner poll: `pending` → `active` or `expired` | session |
@@ -228,8 +230,8 @@ when a device is lost without ever being paired.
 
 | Operation | Client does | Server sees |
 |---|---|---|
-| Enable vault | Derives KEK, generates VK, generates REK from the phrase, wraps VK three ways | `salt`, `kdf_params`, `wrapped_vk`, `recovery_blob` + SRP proof |
-| Register this device | Same request as enable; client picks the id so local record = server row | `device_id`, `device_label` |
+| Provision vault (automatic) | Auth's signup/first-password-login UI derives KEK, generates VK + 24-word BIP-39 recovery phrase (also enrolled as the account recovery code), wraps VK under the password and the phrase. There is no separate "enable vault" screen | `salt`, `kdf_params`, `wrapped_vk`, `recovery_blob` + SRP proof |
+| Register this device | First password unlock in Flaxia calls `POST /api/vault/devices/self` with the client-chosen local id/label; the wrapped VK stays in IndexedDB | `id`, `label` |
 | Unlock (reload) | Uses device key D to unwrap VK | nothing new |
 | Unlock (new device) | Shows a QR (id + ephemeral public key); approver wraps VK under X25519+HKDF; joiner polls, opens it, discards both ephemerals | `label`, `peer_pub`, `approved_pub`, `wrapped_vk` — no secret |
 | Unlock (password) | Derives KEK, unwraps VK | nothing |
@@ -239,9 +241,11 @@ when a device is lost without ever being paired.
 | Device revoke | Generates a new VK, re-wraps every `item_key`, re-wraps own paths; other device rows deleted | n wrapped keys, no bodies |
 | Account with vault, no re-wrap | **Rejected (409)** — the vault would be orphaned | — |
 
-Vault enablement requires an **SRP account**: without a verifier there is no
+Vault provisioning requires an **SRP account**: without a verifier there is no
 way to prove the password, and the vault's threat model assumes the password
-never reaches the server.
+never reaches the server. Auth provisions it at signup and on the first
+password login for an account that has no vault yet; Settings only unlocks the
+vault and manages devices.
 
 ---
 
@@ -299,6 +303,7 @@ password: legacy login (auto-upgrade), password change, and vault enable.
 | `tests/vault-pairing.test.ts` | RFC 7748 / HKDF vectors, independent blob open, QR parsing |
 | `tests/vault.test.ts`, `tests/vault-devices.test.ts` | envelope API + the full two-device handshake over HTTP — hostile values (salts, KDF params, `1e999`, `vk_version`), single-use proof replay, TTL clamp, 10-device cap |
 | `tests/vault-session.test.ts` | unlock outcome classification (wrong/network/malformed/ok), enable round-trip with device self-registration, re-wrap refusal paths |
+| `tests/vault-devices.test.ts` | pairing handshake, limits, and first-unlock self device registration |
 | `tests/security-guards.test.ts` | static guards (escrow, sandboxing, constant-time verify) |
 
 

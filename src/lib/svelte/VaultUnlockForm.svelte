@@ -96,10 +96,10 @@ $effect(() => {
     </button>
   {:else if view === 'unavailable'}
     <p class="vault-unlock-muted">
-      {t('settings.vault_not_setup') || 'The Personal Vault is not set up yet. Set it up in Settings first.'}
+      {t('settings.vault_not_setup') || 'Your encrypted vault is being set up. Sign in again to finish setting it up.'}
     </p>
-    <button type="button" class="vault-unlock-secondary" onclick={openSettings}>
-      {t('settings.vault_open_settings') || 'Open Settings'}
+    <button type="button" class="vault-unlock-secondary" onclick={() => void navigate('/login')}>
+      {t('settings.vault_sign_in_again') || 'Sign in again'}
     </button>
   {:else}
     <p class="vault-unlock-muted">

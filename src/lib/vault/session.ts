@@ -22,13 +22,20 @@ import {
   unlockVaultWithPassword,
 } from '../../../shared/vault/primitives.ts';
 import { createSrpProof } from '../auth-srp.ts';
-import { fetchVaultItemKeys, fetchVaultKeys, revokeDeviceAndRotate, rewrapItemKeyForVaultKey } from './client.ts';
+import {
+  fetchVaultItemKeys,
+  fetchVaultKeys,
+  registerSelfDevice,
+  revokeDeviceAndRotate,
+  rewrapItemKeyForVaultKey,
+} from './client.ts';
 import {
   createDevice,
   detectDeviceLabel,
   getCurrentDeviceId,
   getOrCreateCurrentDevice,
   newDeviceId,
+  type StoredDevice,
   saveVaultKeyForDevice,
   unlockWithDevice,
 } from './device.ts';
@@ -115,13 +122,15 @@ export function generateRecoveryPhrase(): string {
  * the server already knows (enable = self-registration, pairing = QR id).
  * Failures are swallowed: blocked storage costs auto-unlock, not the session.
  */
-async function rememberOnThisDevice(vk: Uint8Array, deviceId?: string): Promise<void> {
+async function rememberOnThisDevice(vk: Uint8Array, deviceId?: string): Promise<StoredDevice | null> {
   try {
     const device = deviceId ? await createDevice(detectDeviceLabel(), deviceId) : await getOrCreateCurrentDevice();
     await saveVaultKeyForDevice(device, vk);
+    return device;
   } catch {
     // Private mode or a blocked storage API: this tab still holds VK, it just
     // has to ask for the password again after a reload.
+    return null;
   }
 }
 
@@ -201,7 +210,12 @@ export async function unlockVault(password: string): Promise<UnlockResult> {
       kdf_params: keys.kdf_params,
       wrapped_vk: keys.wrapped_vk,
     });
-    await rememberOnThisDevice(vk);
+    const device = await rememberOnThisDevice(vk);
+    // Vaults provisioned at signup have no Flaxia device row yet. Register
+    // this device on the first password unlock so auto-unlock works later.
+    if (device && !keys.devices?.some((entry) => entry.id === device.id && entry.state === 'active')) {
+      await registerSelfDevice(device.id, device.label);
+    }
     setVaultKey(vk, keys.vk_version ?? null);
     return 'ok';
   } catch (error) {

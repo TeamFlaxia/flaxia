@@ -427,7 +427,7 @@
   "settings.vault_add_device": "Add a device (scan its QR)",
   "settings.vault_awaiting": "Checking vault status…",
   "settings.vault_camera_unavailable": "No camera available — paste the pairing code instead.",
-  "settings.vault_desc": "When enabled, post drafts and private notes are encrypted in this browser before storage. Studio projects are encrypted locally too. The server stores only ciphertext and wrapped keys — never your password, keys, or recovery phrase.",
+  "settings.vault_desc": "Your Personal Vault is enabled for your account. Post drafts and private notes are encrypted in this browser before storage; the server stores only ciphertext and wrapped keys — never your password, keys, or recovery phrase.",
   "settings.vault_device_added": "Added",
   "settings.vault_device_pending": "Waiting for approval",
   "settings.vault_device_this": "This device",
@@ -1221,7 +1221,7 @@
   "mail.vault_unlocked": "Personal Vault: unlocked",
   "mail.vault_locked": "Personal Vault: locked (unlock below to activate Mail)",
   "mail.activate": "Activate Mail address",
-  "settings.vault_not_setup": "The Personal Vault is not set up yet. Set it up in Settings first.",
+  "settings.vault_not_setup": "Your encrypted vault is being set up. Sign in again to finish setting it up.",
   "settings.vault_open_settings": "Open Settings",
   "settings.vault_pair_in_settings": "Pair this device in Settings",
   "mail.compose": "Compose",
@@ -1430,7 +1430,6 @@
   "fullscreen.failed": "Fullscreen is not available here.",
   "mail.partial_unavailable": "{count} message(s) in this thread could not be decrypted.",
   "composer.poll_create_failed": "Your post was published, but the poll could not be created.",
-  "settings.custom_emoji_delete_failed": "Could not delete this emoji.",
   "media.error_aborted": "Playback was interrupted.",
   "media.error_network": "A network error interrupted the media. Check your connection and retry.",
   "media.error_decode": "This file could not be decoded. It may be corrupted.",
@@ -1440,5 +1439,8 @@
   "composer.shrink_offer": "This file is over the upload limit. Shrink it to under {max}MB by lowering resolution and quality?",
   "composer.shrink_progress": "Compressing… {percent}%",
   "composer.shrink_done": "Compressed to {size}MB.",
-  "composer.shrink_failed": "Could not compress this file. Try a shorter or smaller file."
+  "composer.shrink_failed": "Could not compress this file. Try a shorter or smaller file.",
+  "settings.vault_status_pending": "Setting up",
+  "settings.vault_pending_hint": "Your encrypted vault is still being set up. Sign in again to finish setting it up.",
+  "settings.vault_sign_in_again": "Sign in again"
 }

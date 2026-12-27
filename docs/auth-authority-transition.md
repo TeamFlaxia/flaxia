@@ -34,7 +34,23 @@ operation record. The encrypted Vault rewrap travels with that operation and is
 applied by Auth in the same transaction as the new verifier. Flaxia's
 `/api/vault/*` routes proxy to Auth in authority mode; existing local Vault rows
 are imported once through `/api/flaxia/vault/import` and deleted only after Auth
-confirms the same envelope. Email changes reserve the application profile
+confirms the same envelope. If Auth has `enabled: true` while transitional
+Flaxia rows still hold a different envelope (for example Auth auto-provisioned
+before the import ran), Flaxia fails closed instead of orphaning them.
+
+Vault is provisioned automatically by Auth at signup and on the first password
+login for an account that has no Vault. **Before deploying that Auth release in
+authority mode, confirm no un-imported transitional rows remain in Flaxia D1:**
+
+```bash
+wrangler d1 execute flaxia --remote --command "SELECT user_id, vk_version FROM vault_keys"
+```
+
+The result must be empty (or each remaining user must complete one legacy
+Flaxia Vault access so `ensureAuthVault` imports it before the Auth release
+auto-provisions a new envelope). The legacy `vault_keys` rows are the only copy
+until imported; auto-provisioning a fresh Vault first would make them
+unreachable. Email changes reserve the application profile
 address, update Auth after SRP proof, and reconcile the profile from Auth's
 receipt. Recovery retries retain neither
 the SRP proof nor an Auth grant in Flaxia's database. An independent random

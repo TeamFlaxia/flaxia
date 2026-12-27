@@ -1,7 +1,62 @@
-import { isValidB64, isValidVaultKdfParams, isValidWrappedKey } from '../../shared/vault/primitives.ts';
+import type { Context } from 'hono';
+import {
+  isValidB64,
+  isValidVaultKdfParams,
+  isValidWrappedKey,
+  PAIRING_ID_PATTERN,
+} from '../../shared/vault/primitives.ts';
+import type { Bindings, Variables } from '../api/types';
 import { authIsAuthoritative, authVaultImport, authVaultRequest } from './flaxia-auth.ts';
 
 type VaultEnv = { DB: D1Database; AUTH_SERVICE?: Fetcher; AUTH_AUTHORITY_MODE?: string };
+
+const MAX_ACTIVE_DEVICES = 10;
+const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+
+/**
+ * First password unlock self-registers this browser device for a Vault that
+ * was provisioned at signup. The row is only a revocation record; no key
+ * material crosses this endpoint (wrapped VK stays in IndexedDB).
+ */
+export async function registerSelfDevice(
+  c: Context<{ Bindings: Bindings; Variables: Variables }>,
+  database: D1Database,
+): Promise<Response> {
+  const user = c.get('user');
+  if (!user) return c.json({ error: 'Unauthorized' }, 401);
+
+  const body = (await c.req.json().catch(() => ({}))) as { id?: unknown; label?: unknown };
+  if (typeof body.id !== 'string' || !PAIRING_ID_PATTERN.test(body.id)) {
+    return c.json({ error: 'Invalid device registration' }, 400);
+  }
+  const label = typeof body.label === 'string' ? body.label.trim() : '';
+  if (!label || label.length > 40) return c.json({ error: 'Invalid device label' }, 400);
+
+  const vault = await database.prepare('SELECT 1 FROM vault_keys WHERE user_id = ?').bind(user.id).first();
+  if (!vault) return c.json({ error: 'vault_not_enabled' }, 409);
+
+  const existing = await database
+    .prepare('SELECT id FROM device_keys WHERE id = ? AND user_id = ?')
+    .bind(body.id, user.id)
+    .first();
+  if (existing) return c.json({ ok: true, id: body.id });
+
+  const active = await database
+    .prepare("SELECT COUNT(*) AS n FROM device_keys WHERE user_id = ? AND state = 'active'")
+    .bind(user.id)
+    .first<{ n: number }>();
+  if ((active?.n ?? 0) >= MAX_ACTIVE_DEVICES) return c.json({ error: 'Device limit reached' }, 409);
+
+  const inserted = await database
+    .prepare(
+      `INSERT OR IGNORE INTO device_keys (id, user_id, label, state, peer_pub, wrapped_vk, expires_at, last_seen_at)
+     VALUES (?, ?, ?, 'active', '', '', '', ${NOW_SQL})`,
+    )
+    .bind(body.id, user.id, label)
+    .run();
+  if (!inserted.success) return c.json({ error: 'Failed to register device' }, 500);
+  return c.json({ ok: true, id: body.id }, 201);
+}
 
 export type AuthVaultState = { enabled: boolean; vk_version: number };
 
@@ -142,7 +197,15 @@ export async function ensureAuthVault(env: VaultEnv, grant: string, userId: stri
     const version = current.body.vk_version;
     if (!Number.isSafeInteger(version) || (version as number) < 1) return null;
     const local = await readLocalVault(env.DB, userId);
-    if (local && envelopeMatches(current.body, local.keys)) await deleteLocalVault(env.DB, userId, local.keys);
+    if (local && envelopeMatches(current.body, local.keys)) {
+      await deleteLocalVault(env.DB, userId, local.keys);
+    } else if (local) {
+      // Auth provisioned a different envelope (for example auto-provisioning
+      // before legacy rows could be imported). Fail closed instead of silently
+      // orphaning the only copy of the user's older Vault data.
+      console.error('Auth vault envelope does not match transitional local vault', { userId });
+      return null;
+    }
     return { enabled: true, vk_version: version as number };
   }
 
