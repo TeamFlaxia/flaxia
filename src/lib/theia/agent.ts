@@ -5,7 +5,12 @@
 // every tool execution goes through the host tool runtime (approvals, receipts,
 // bounded output). Tool outputs are untrusted data.
 import { SessionLog, type TheiaSessionEvent } from './events.ts';
-import { TheiaModelError, type TheiaChatMessage, type TheiaModelRequest, type TheiaModelStreamEvent } from './model-client.ts';
+import {
+  type TheiaChatMessage,
+  TheiaModelError,
+  type TheiaModelRequest,
+  type TheiaModelStreamEvent,
+} from './model-client.ts';
 import { TheiaToolError, type TheiaToolRuntime } from './tools.ts';
 import type { TheiaProviderCredential, TheiaToolCall, TheiaUsage } from './types.ts';
 
@@ -168,8 +173,7 @@ export class TheiaAgent {
         }
       } catch (error) {
         const aborted =
-          Boolean(request.signal?.aborted) ||
-          (error instanceof TheiaModelError && error.code === 'aborted');
+          Boolean(request.signal?.aborted) || (error instanceof TheiaModelError && error.code === 'aborted');
         if (aborted) {
           if (stepText) this.sessionLog.append({ type: 'assistant/message', text: stepText });
           return finish('aborted', 'aborted', stepText || lastText);

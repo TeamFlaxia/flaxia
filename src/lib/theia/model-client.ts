@@ -5,7 +5,18 @@
 // Pure browser/Node module (fetch, streams, AbortSignal). Never logs tickets,
 // keys, request bodies or responses. Errors are safe to show in the UI: error
 // bodies are bounded and have the api key redacted.
-import { buildTheiaLlmUrl, normalizeTheiaBaseUrl, validateTheiaCredential } from './models.ts';
+
+import { errorMessageFromPayload, readHttpErrorDetail } from './model-errors.ts';
+import {
+  asRecord,
+  createTheiaTicketProvider,
+  normalizeTheiaLlmBase,
+  THEIA_DEFAULT_LLM_BASE_URL,
+  TheiaModelError,
+  type TheiaTicketProvider,
+  type TheiaWispTicket,
+} from './model-ticket.ts';
+import { buildTheiaLlmUrl, validateTheiaCredential } from './models.ts';
 import type {
   TheiaJsonSchema,
   TheiaProviderCredential,
@@ -15,52 +26,17 @@ import type {
   TheiaUsage,
 } from './types.ts';
 
-export const THEIA_TICKET_ENDPOINT = '/api/theia/wisp-ticket';
-export const THEIA_DEFAULT_LLM_BASE_URL = 'https://wisp.flaxia.app/llm';
-const TICKET_REFRESH_MARGIN_MS = 30_000;
-const MAX_ERROR_BODY_BYTES = 4096;
-const MAX_ERROR_MESSAGE_CHARS = 500;
-
-export type TheiaModelErrorCode =
-  | 'config'
-  | 'ticket_unavailable'
-  | 'model_required'
-  | 'http_error'
-  | 'network_error'
-  | 'stream_error'
-  | 'aborted';
-
-export class TheiaModelError extends Error {
-  readonly code: TheiaModelErrorCode;
-  readonly status?: number;
-
-  constructor(code: TheiaModelErrorCode, message: string, options?: { cause?: unknown; status?: number }) {
-    super(message, options);
-    this.name = 'TheiaModelError';
-    this.code = code;
-    if (options?.status !== undefined) this.status = options.status;
-  }
-}
-
-export interface TheiaWispTicket {
-  ticket: string;
-  /** Unix timestamp in seconds. */
-  expiresAt: number;
-  ttlSeconds?: number;
-  wispUrl?: string;
-  /** Forwarder base from the ticket, e.g. https://wisp.flaxia.app/llm. */
-  llmBaseUrl: string;
-}
-
-export interface TheiaTicketProvider {
-  getTicket(): Promise<TheiaWispTicket>;
-}
-
-export interface TheiaTicketProviderOptions {
-  fetchImpl?: typeof fetch;
-  now?: () => number;
-  endpoint?: string;
-}
+export {
+  createTheiaTicketProvider,
+  normalizeTheiaLlmBase,
+  THEIA_DEFAULT_LLM_BASE_URL,
+  THEIA_TICKET_ENDPOINT,
+  TheiaModelError,
+  type TheiaModelErrorCode,
+  type TheiaTicketProvider,
+  type TheiaTicketProviderOptions,
+  type TheiaWispTicket,
+} from './model-ticket.ts';
 
 export interface TheiaOpenAiToolCall {
   id: string;
@@ -110,20 +86,6 @@ const CHAT_COMPLETION_PATHS: Record<TheiaProviderId, string> = {
   byom: 'chat/completions',
 };
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-}
-
-/**
- * The ticket's llmBaseUrl is origin-style with `/llm` appended (default
- * `https://wisp.flaxia.app/llm`); buildTheiaLlmUrl adds `/llm/<provider>`.
- * Accept both the ticket form and an explicit origin URL.
- */
-export function normalizeTheiaLlmBase(base: string): string {
-  const normalized = normalizeTheiaBaseUrl(base);
-  return normalized.replace(/\/llm$/i, '');
-}
-
 export function toOpenAiTools(definitions: readonly TheiaToolDefinition[]): TheiaOpenAiTool[] {
   return definitions.map((definition) => ({
     type: 'function',
@@ -133,138 +95,6 @@ export function toOpenAiTools(definitions: readonly TheiaToolDefinition[]): Thei
       parameters: definition.parameters,
     },
   }));
-}
-
-function safeErrorText(raw: string, apiKey?: string): string {
-  let text = raw;
-  const key = apiKey?.trim();
-  if (key) text = text.split(key).join('[redacted]');
-  text = text.replace(/\s+/g, ' ').trim();
-  if (text.length > MAX_ERROR_MESSAGE_CHARS) text = `${text.slice(0, MAX_ERROR_MESSAGE_CHARS - 1)}…`;
-  return text;
-}
-
-function errorMessageFromPayload(payload: unknown, apiKey?: string): string {
-  if (typeof payload === 'string') return safeErrorText(payload, apiKey);
-  const record = asRecord(payload);
-  if (!record) return '';
-  const error = record.error;
-  if (typeof error === 'string') return safeErrorText(error, apiKey);
-  const errorRecord = asRecord(error);
-  if (errorRecord) {
-    if (typeof errorRecord.message === 'string') return safeErrorText(errorRecord.message, apiKey);
-    if (typeof errorRecord.code === 'string') return safeErrorText(errorRecord.code, apiKey);
-  }
-  if (typeof record.message === 'string') return safeErrorText(record.message, apiKey);
-  return '';
-}
-
-async function readBoundedText(response: Response, maxBytes = MAX_ERROR_BODY_BYTES): Promise<string> {
-  if (!response.body) return '';
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      text += decoder.decode(value, { stream: true });
-      if (total >= maxBytes) {
-        await reader.cancel().catch(() => {});
-        break;
-      }
-    }
-    text += decoder.decode();
-  } catch {
-    // A damaged error body still leaves the HTTP status useful.
-  }
-  return text.slice(0, maxBytes);
-}
-
-async function readHttpErrorDetail(response: Response, apiKey: string): Promise<string> {
-  const raw = await readBoundedText(response);
-  if (!raw.trim()) return `HTTP ${response.status}`;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    parsed = null;
-  }
-  const message = parsed !== null ? errorMessageFromPayload(parsed, apiKey) : safeErrorText(raw, apiKey);
-  return message || `HTTP ${response.status}`;
-}
-
-export function createTheiaTicketProvider(options: TheiaTicketProviderOptions = {}): TheiaTicketProvider {
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const now = options.now ?? Date.now;
-  const endpoint = options.endpoint ?? THEIA_TICKET_ENDPOINT;
-  let cached: TheiaWispTicket | null = null;
-  let inflight: Promise<TheiaWispTicket> | null = null;
-
-  async function load(): Promise<TheiaWispTicket> {
-    let response: Response;
-    try {
-      response = await fetchImpl(endpoint, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-      });
-    } catch (error) {
-      throw new TheiaModelError('ticket_unavailable', 'Could not reach the Theia ticket endpoint', { cause: error });
-    }
-    if (!response.ok) {
-      throw new TheiaModelError('ticket_unavailable', `Theia ticket request failed (HTTP ${response.status})`, {
-        status: response.status,
-      });
-    }
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch (error) {
-      throw new TheiaModelError('ticket_unavailable', 'Invalid Theia ticket response', { cause: error });
-    }
-    const record = asRecord(payload);
-    const ticket = record && typeof record.ticket === 'string' ? record.ticket.trim() : '';
-    const expiresAt =
-      record && typeof record.expiresAt === 'number' && Number.isFinite(record.expiresAt) ? record.expiresAt : null;
-    if (!ticket || expiresAt === null) {
-      throw new TheiaModelError('ticket_unavailable', 'Invalid Theia ticket response');
-    }
-    let llmBaseUrl = THEIA_DEFAULT_LLM_BASE_URL;
-    const rawBase = record?.llmBaseUrl;
-    if (typeof rawBase === 'string' && rawBase.trim()) {
-      try {
-        normalizeTheiaLlmBase(rawBase);
-        llmBaseUrl = rawBase.trim();
-      } catch {
-        // Invalid base in the response: fall back to the documented default.
-      }
-    }
-    const parsed: TheiaWispTicket = { ticket, expiresAt, llmBaseUrl };
-    if (record) {
-      if (typeof record.ttlSeconds === 'number' && Number.isFinite(record.ttlSeconds)) {
-        parsed.ttlSeconds = record.ttlSeconds;
-      }
-      if (typeof record.wispUrl === 'string' && record.wispUrl.trim()) parsed.wispUrl = record.wispUrl.trim();
-    }
-    cached = parsed;
-    return parsed;
-  }
-
-  return {
-    async getTicket(): Promise<TheiaWispTicket> {
-      if (cached && now() < cached.expiresAt * 1000 - TICKET_REFRESH_MARGIN_MS) return cached;
-      if (!inflight) {
-        inflight = load().finally(() => {
-          inflight = null;
-        });
-      }
-      return inflight;
-    },
-  };
 }
 
 interface ToolCallAccumulator {
@@ -405,9 +235,7 @@ function doneEvent(
   };
 }
 
-export async function* streamTheiaChatCompletion(
-  request: TheiaModelRequest,
-): AsyncGenerator<TheiaModelStreamEvent> {
+export async function* streamTheiaChatCompletion(request: TheiaModelRequest): AsyncGenerator<TheiaModelStreamEvent> {
   const credential = request.credential;
   const model = (request.model ?? credential.defaultModel ?? '').trim();
   if (!model) throw new TheiaModelError('model_required', 'A Theia model is required for this connection');

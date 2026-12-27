@@ -186,9 +186,7 @@ export class SessionLog {
             messages.push({
               role: 'assistant',
               content: '',
-              toolCalls: [
-                { callId: event.callId, tool: event.tool, args: event.args, operationId: event.operationId },
-              ],
+              toolCalls: [{ callId: event.callId, tool: event.tool, args: event.args, operationId: event.operationId }],
             });
           }
           break;

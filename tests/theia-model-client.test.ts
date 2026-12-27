@@ -11,8 +11,8 @@ import {
   type TheiaModelStreamEvent,
   type TheiaTicketProvider,
   type TheiaWispTicket,
+  toOpenAiTools,
 } from '../src/lib/theia/model-client.ts';
-import { toOpenAiTools } from '../src/lib/theia/model-client.ts';
 import type { TheiaProviderCredential, TheiaToolDefinition } from '../src/lib/theia/types.ts';
 
 const API_KEY = 'sk-secret-12345';
@@ -60,9 +60,10 @@ interface CapturedCall {
   signal: AbortSignal | null | undefined;
 }
 
-function captureFetch(
-  responder: (url: string, init: RequestInit | undefined) => Response | Promise<Response>,
-): { fetchImpl: typeof fetch; calls: CapturedCall[] } {
+function captureFetch(responder: (url: string, init: RequestInit | undefined) => Response | Promise<Response>): {
+  fetchImpl: typeof fetch;
+  calls: CapturedCall[];
+} {
   const calls: CapturedCall[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -79,9 +80,7 @@ function captureFetch(
   return { fetchImpl, calls };
 }
 
-async function collect(
-  generator: AsyncGenerator<TheiaModelStreamEvent>,
-): Promise<TheiaModelStreamEvent[]> {
+async function collect(generator: AsyncGenerator<TheiaModelStreamEvent>): Promise<TheiaModelStreamEvent[]> {
   const events: TheiaModelStreamEvent[] = [];
   for await (const event of generator) events.push(event);
   return events;
@@ -199,9 +198,7 @@ describe('forwarder URL and request shape', () => {
       { provider: 'byom', path: '/llm/byom/chat/completions', baseUrl: 'https://models.example/v1' },
     ];
     for (const entry of cases) {
-      const { fetchImpl, calls } = captureFetch(() =>
-        sseResponse('data: [DONE]\n\n'),
-      );
+      const { fetchImpl, calls } = captureFetch(() => sseResponse('data: [DONE]\n\n'));
       const credential: TheiaProviderCredential = {
         provider: entry.provider,
         apiKey: API_KEY,
@@ -212,7 +209,10 @@ describe('forwarder URL and request shape', () => {
         streamTheiaChatCompletion(
           baseRequest(credential, fetchImpl, {
             sessionId: 'session-1',
-            messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hi' }],
+            messages: [
+              { role: 'system', content: 'sys' },
+              { role: 'user', content: 'hi' },
+            ],
           }),
         ),
       );
@@ -250,11 +250,11 @@ describe('forwarder URL and request shape', () => {
     const { fetchImpl, calls } = captureFetch(() => sseResponse('data: [DONE]\n\n'));
     await collect(
       streamTheiaChatCompletion(
-        baseRequest(
-          { provider: 'openrouter', apiKey: API_KEY, defaultModel: 'default-model' },
-          fetchImpl,
-          { model: 'override-model', llmBaseUrl: 'https://proxy.example', ticketProvider: fixedTicket({ llmBaseUrl: 'https://wisp.flaxia.app/llm' }) },
-        ),
+        baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'default-model' }, fetchImpl, {
+          model: 'override-model',
+          llmBaseUrl: 'https://proxy.example',
+          ticketProvider: fixedTicket({ llmBaseUrl: 'https://wisp.flaxia.app/llm' }),
+        }),
       ),
     );
     assert.equal(calls[0].url, 'https://proxy.example/llm/openrouter/chat/completions');
@@ -296,18 +296,14 @@ describe('forwarder URL and request shape', () => {
     await assert.rejects(
       () =>
         collect(
-          streamTheiaChatCompletion(
-            baseRequest({ provider: 'openrouter', apiKey: '  ' }, fetchImpl, { model: 'm' }),
-          ),
+          streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: '  ' }, fetchImpl, { model: 'm' })),
         ),
       (error: unknown) => error instanceof TheiaModelError && error.code === 'config',
     );
     await assert.rejects(
       () =>
         collect(
-          streamTheiaChatCompletion(
-            baseRequest({ provider: 'byom', apiKey: API_KEY }, fetchImpl, { model: 'm' }),
-          ),
+          streamTheiaChatCompletion(baseRequest({ provider: 'byom', apiKey: API_KEY }, fetchImpl, { model: 'm' })),
         ),
       (error: unknown) => error instanceof TheiaModelError && error.code === 'config',
     );
@@ -345,9 +341,7 @@ describe('SSE streaming', () => {
     ].join('');
     const { fetchImpl } = captureFetch(() => sseResponse(sse, 5));
     const events = await collect(
-      streamTheiaChatCompletion(
-        baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl),
-      ),
+      streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl)),
     );
     const deltas = events.filter((entry) => entry.type === 'text-delta');
     assert.deepEqual(
@@ -376,9 +370,7 @@ describe('SSE streaming', () => {
     ].join('');
     const { fetchImpl } = captureFetch(() => sseResponse(sse, 3));
     const events = await collect(
-      streamTheiaChatCompletion(
-        baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl),
-      ),
+      streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl)),
     );
     const done = events[events.length - 1];
     assert.equal(done.type, 'done');
@@ -438,9 +430,7 @@ describe('non-SSE JSON and errors', () => {
       }),
     );
     const events = await collect(
-      streamTheiaChatCompletion(
-        baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl),
-      ),
+      streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl)),
     );
     assert.deepEqual(events[0], { type: 'text-delta', text: 'Hi there' });
     const done = events[1];
@@ -533,9 +523,7 @@ describe('non-SSE JSON and errors', () => {
           ),
         ),
       (error: unknown) =>
-        error instanceof TheiaModelError &&
-        error.code === 'network_error' &&
-        !error.message.includes(API_KEY),
+        error instanceof TheiaModelError && error.code === 'network_error' && !error.message.includes(API_KEY),
     );
   });
 

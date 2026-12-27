@@ -102,14 +102,8 @@ describe('Theia credential store', () => {
   it('validates on save and omits empty optional fields', async () => {
     const port = createFakePort();
     const store = createTheiaCredentialStore(port);
-    await assert.rejects(
-      () => store.save(null, { provider: 'openrouter', apiKey: '' }),
-      /requires an apiKey/,
-    );
-    await assert.rejects(
-      () => store.save(null, { provider: 'byom', apiKey: 'k' }),
-      /require a baseUrl/,
-    );
+    await assert.rejects(() => store.save(null, { provider: 'openrouter', apiKey: '' }), /requires an apiKey/);
+    await assert.rejects(() => store.save(null, { provider: 'byom', apiKey: 'k' }), /require a baseUrl/);
     await assert.rejects(
       () => store.save(null, { provider: 'openrouter', apiKey: 'k', baseUrl: '' }),
       /baseUrl must not be empty/,

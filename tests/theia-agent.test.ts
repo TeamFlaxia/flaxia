@@ -2,14 +2,10 @@
 // denied/invalid tool results, multi-tool calls, abort, max steps and errors.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ApprovalGate, type ApprovalHandler } from '../src/lib/theia/approvals.ts';
 import { DEFAULT_THEIA_SYSTEM_PROMPT, TheiaAgent } from '../src/lib/theia/agent.ts';
+import { ApprovalGate, type ApprovalHandler } from '../src/lib/theia/approvals.ts';
 import { SessionLog, type TheiaSessionEvent } from '../src/lib/theia/events.ts';
-import {
-  TheiaModelError,
-  type TheiaModelRequest,
-  type TheiaModelStreamEvent,
-} from '../src/lib/theia/model-client.ts';
+import { TheiaModelError, type TheiaModelRequest, type TheiaModelStreamEvent } from '../src/lib/theia/model-client.ts';
 import { TheiaToolError, TheiaToolRuntime } from '../src/lib/theia/tools.ts';
 import type { TheiaActionKind, TheiaProviderCredential, TheiaToolDefinition } from '../src/lib/theia/types.ts';
 
@@ -205,7 +201,10 @@ describe('TheiaAgent turns', () => {
       tool_call_id: 'c-exec',
       content: JSON.stringify({ exitCode: 0, args: { input: 'b' } }),
     });
-    assert.deepEqual(requests[1].tools?.map((tool) => tool.name), ['read_file', 'exec_cmd']);
+    assert.deepEqual(
+      requests[1].tools?.map((tool) => tool.name),
+      ['read_file', 'exec_cmd'],
+    );
 
     // Tool calls are already part of the assistant message; no synthetic duplicates.
     const derived = sessionLog.deriveMessages();
@@ -229,9 +228,7 @@ describe('TheiaAgent turns', () => {
     const { sessionLog, tools } = setup({ tools: [execTool], handler: () => 'deny' });
     const { stream, requests } = makeStream([
       {
-        events: [
-          { type: 'done', content: '', toolCalls: [{ callId: 'c-deny', tool: 'exec_cmd', args: {} }] },
-        ],
+        events: [{ type: 'done', content: '', toolCalls: [{ callId: 'c-deny', tool: 'exec_cmd', args: {} }] }],
       },
       { events: [{ type: 'done', content: 'Sorry, denied.', toolCalls: [] }] },
     ]);
@@ -266,9 +263,7 @@ describe('TheiaAgent turns', () => {
           {
             type: 'done',
             content: '',
-            toolCalls: [
-              { callId: 'c-bad', tool: 'read_file', args: {}, argsError: 'Invalid tool arguments JSON' },
-            ],
+            toolCalls: [{ callId: 'c-bad', tool: 'read_file', args: {}, argsError: 'Invalid tool arguments JSON' }],
           },
         ],
       },
@@ -406,14 +401,10 @@ describe('TheiaAgent turns', () => {
     const { sessionLog, tools } = setup({ tools: [readTool] });
     const { stream, requests } = makeStream([
       {
-        events: [
-          { type: 'done', content: '', toolCalls: [{ callId: 'c-1', tool: 'read_file', args: {} }] },
-        ],
+        events: [{ type: 'done', content: '', toolCalls: [{ callId: 'c-1', tool: 'read_file', args: {} }] }],
       },
       {
-        events: [
-          { type: 'done', content: '', toolCalls: [{ callId: 'c-2', tool: 'read_file', args: {} }] },
-        ],
+        events: [{ type: 'done', content: '', toolCalls: [{ callId: 'c-2', tool: 'read_file', args: {} }] }],
       },
       { events: [{ type: 'done', content: 'too late', toolCalls: [] }] },
     ]);
@@ -435,8 +426,7 @@ describe('TheiaAgent turns', () => {
     const agent = new TheiaAgent({ tools, stream, sessionLog, now: () => 1 });
     await assert.rejects(
       () => agent.runTurn({ userText: 'go', credential }),
-      (error: unknown) =>
-        error instanceof TheiaModelError && error.code === 'http_error' && error.status === 500,
+      (error: unknown) => error instanceof TheiaModelError && error.code === 'http_error' && error.status === 500,
     );
     assert.equal(assistantEvents(sessionLog.events).length, 0);
     const turnEnd = sessionLog.events[sessionLog.events.length - 1];

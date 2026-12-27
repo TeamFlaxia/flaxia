@@ -133,7 +133,6 @@ interface DeviceRow {
   expires_at: string;
   last_seen_at: string | null;
 }
-
 function isValidLabel(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length >= 1 && value.trim().length <= 40;
 }
