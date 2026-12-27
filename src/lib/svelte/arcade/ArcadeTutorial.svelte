@@ -235,11 +235,9 @@ function handleOverlayClick(event: MouseEvent): void {
     width: calc(100% - 3rem);
     max-width: 420px;
     padding: 2rem 1.5rem;
-    border: 0;
-    border-bottom: 1px solid var(--border, #ddd);
-    border-radius: 0;
+    border-radius: 16px;
     background: var(--bg-primary, #fff);
-    box-shadow: none;
+    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.3);
     text-align: center;
     transform: translate(-50%, -50%);
     pointer-events: auto;

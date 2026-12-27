@@ -1575,9 +1575,8 @@
   display: block;
   width: 100%;
   height: 240px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--bg-primary);
   animation: fx-fade-in var(--duration-slow) var(--ease-out) backwards;
 }
@@ -1665,16 +1664,18 @@ button.mail-attachment:active:not(:disabled) {
 .mail-reply-card {
   display: flex;
   flex-direction: column;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  transition: border-color var(--duration-fast) var(--ease-standard);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-xs);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
 }
 
 .mail-reply-card:focus-within {
-  border-bottom-color: var(--border-strong);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 .mail-reply-head {
@@ -2011,11 +2012,10 @@ button.mail-attachment:active:not(:disabled) {
   gap: 12px;
   margin: 16px;
   padding: 18px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-xs);
   animation: overlay-in 180ms var(--ease-out) backwards;
 }
 
@@ -2149,11 +2149,10 @@ button.mail-attachment:active:not(:disabled) {
 
 .mail-settings-card {
   padding: 18px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-xs);
   animation: overlay-in 180ms var(--ease-out) backwards;
 }
 
@@ -2211,10 +2210,9 @@ button.mail-attachment:active:not(:disabled) {
   align-items: center;
   gap: 12px;
   padding: 12px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-secondary);
 }
 
 .mail-settings-address-row .mail-avatar {

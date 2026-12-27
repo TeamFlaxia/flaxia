@@ -30,26 +30,31 @@
    ------------------------------------------------------------ */
 .post-card {
   position: relative;
-  margin: 0;
-  padding: 1rem;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
+  margin: 0 8px 8px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
   background: var(--bg-primary);
-  box-shadow: none;
+  box-shadow: var(--shadow-xs);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
   transition:
     background-color var(--duration-base) var(--ease-standard),
-    border-color var(--duration-base) var(--ease-standard);
+    border-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
+}
+
+/* Editable text inside a post must still select normally. */
+.post-card textarea,
+.post-card input,
+.post-card [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .post-card:last-child {
   margin-bottom: 0;
-}
-
-.post-card:focus-within {
-  background: var(--bg-primary);
-  border-bottom-color: var(--primary);
-  box-shadow: none;
 }
 
 @media (hover: hover) {
@@ -597,10 +602,9 @@
 .post-poll {
   margin: 12px 0;
   padding: 12px;
-  border: 0;
-  border-left: 2px solid var(--border);
-  border-radius: 0;
-  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
 }
 
 .poll-question {
@@ -636,10 +640,8 @@
   width: 100%;
   padding: 8px 10px;
   overflow: hidden;
-  border: 0;
-  border-left: 3px solid transparent;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
@@ -662,7 +664,7 @@
 
 @media (hover: hover) {
   .poll-option.is-clickable:hover {
-    border-left-color: var(--border-strong);
+    border-color: var(--border-strong);
     background: var(--bg-hover);
   }
 }
@@ -676,7 +678,7 @@
   z-index: 0;
   width: 100%;
   height: 100%;
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: var(--primary);
   opacity: 0.1;
   pointer-events: none;
@@ -725,7 +727,7 @@
 }
 
 .poll-option.is-voted {
-  border-left-color: var(--primary);
+  border-color: var(--border-strong);
 }
 
 .poll-option.is-voted .poll-bar {
@@ -755,8 +757,7 @@
 
 /* Ended poll. */
 .post-poll.is-expired {
-  background: transparent;
-  border-left-color: var(--border-strong);
+  background: var(--bg-secondary);
 }
 
 .post-poll.is-expired .poll-bar {
@@ -782,10 +783,9 @@
   margin: 4px 0 11px;
   padding: 10px 12px;
   overflow: hidden;
-  border: 0;
-  border-left: 2px solid var(--border);
-  border-radius: 0;
-  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
   transition:
     background-color var(--duration-base) var(--ease-standard),
     border-color var(--duration-base) var(--ease-standard);
@@ -793,8 +793,8 @@
 
 @media (hover: hover) {
   .quoted-post-card:hover {
-    border-left-color: var(--border-strong);
-    background: var(--bg-hover);
+    border-color: var(--border-strong);
+    background: var(--bg-tertiary);
   }
 }
 
@@ -1412,7 +1412,7 @@
 /* Root post carries a touch more depth than the replies. */
 .thread-content > .post-card:first-child,
 .thread-root-post-container > .post-card {
-  box-shadow: none;
+  box-shadow: var(--shadow-sm);
 }
 
 /* Replies sit flat inside the thread transcript. */
@@ -1442,9 +1442,8 @@
 }
 
 .reply-node .post-card:focus-within {
-  border-color: var(--border);
-  border-bottom-color: var(--primary);
-  background: var(--bg-primary);
+  border-color: transparent;
+  background: transparent;
   box-shadow: none;
 }
 
@@ -1516,7 +1515,7 @@
    ------------------------------------------------------------ */
 @media (max-width: 640px) {
   .post-card {
-    margin: 0;
+    margin: 0 6px 6px;
     padding: 12px;
   }
 
@@ -1591,13 +1590,12 @@
    Timeline promo card — quiet notice
    ------------------------------------------------------------ */
 .timeline-promo {
-  margin: 0;
+  margin: 0 8px 12px;
   padding: 16px 18px;
-  background: var(--bg-primary);
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  box-shadow: none;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
   gap: 8px;

@@ -407,7 +407,6 @@ function onPostClick(e: MouseEvent): void {
     )
   )
     return;
-  if (window.getSelection()?.toString()) return;
   // Snapshot the full Post before goto(): the thread load can now paint this
   // card as its root in the same frame, then reconcile with the real thread.
   rememberPost(props.post);
@@ -781,10 +780,9 @@ onDestroy(() => {
   .edit-container {
     margin: 0.5rem 0;
     padding: 0.75rem;
-    border: 0;
-    border-left: 2px solid var(--border);
-    border-radius: 0;
-    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-secondary);
   }
 
   .edit-textarea {

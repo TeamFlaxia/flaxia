@@ -269,8 +269,6 @@ onDestroy(() => {
     position: relative;
     overflow: hidden;
     min-height: 4.5rem;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
+    border-radius: 0.5rem;
   }
 </style>

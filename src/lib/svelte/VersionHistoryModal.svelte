@@ -177,11 +177,9 @@ onMount(() => {
     justify-content: space-between;
     width: 100%;
     padding: 0.75rem 1rem;
-    border: 0;
-    border-left: 3px solid var(--primary);
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
-    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--bg-input);
     color: var(--text-primary);
     font-size: 0.875rem;
     text-align: left;
@@ -190,10 +188,9 @@ onMount(() => {
 
   .version-history-item {
     padding: 0.75rem 1rem;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
-    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--bg-input);
   }
 
   .version-history-head {
