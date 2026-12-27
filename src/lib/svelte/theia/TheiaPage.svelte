@@ -6,6 +6,7 @@ import { translate } from '../../i18n-svelte.ts';
 import { THEIA_BUILTIN_PLUGINS } from '../../theia/plugins.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaStatus } from '../../theia/runtime-types.ts';
+import TheiaAgentPanel from './TheiaAgentPanel.svelte';
 import TheiaDevConsole from './TheiaDevConsole.svelte';
 import TheiaDisplay from './TheiaDisplay.svelte';
 import TheiaPluginsPanel from './TheiaPluginsPanel.svelte';
@@ -169,6 +170,8 @@ async function confirmResetDisk(): Promise<void> {
 
   <div class="theia-grid">
     <div class="theia-main">
+      <TheiaAgentPanel {runtime} phase={status.phase} />
+
       <section class="theia-panel" aria-label={$translate('theia.terminal')}>
         <h2>{$translate('theia.terminal')}</h2>
         {#if running}

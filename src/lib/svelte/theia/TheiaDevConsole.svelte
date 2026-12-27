@@ -4,7 +4,7 @@
 import { onDestroy } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { TheiaDevSession } from '../../theia/dev-session.ts';
-import type { TheiaGuestExec } from '../../theia/dev-tools.ts';
+import { createTheiaGuestExec } from '../../theia/guest-exec.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
 import { TheiaToolError } from '../../theia/tools.ts';
@@ -27,25 +27,7 @@ let pendingApproval = $state<{
 const isRunning = $derived(phase === 'running' && runtime !== null);
 const canRun = $derived(isRunning && !running && command.trim().length > 0);
 
-const guestExec: TheiaGuestExec = async (cmd, options) => {
-  const kernel = runtime?.kernel;
-  if (!kernel) throw new Error('Flaxia Theia is not running');
-  try {
-    const result = await kernel.exec('sh', ['-c', cmd], {
-      user: 'user',
-      timeout: options.timeoutMs,
-      signal: options.signal,
-    });
-    return { exitCode: result.exitCode ?? 1, stdout: result.stdout, stderr: result.stderr };
-  } catch (error) {
-    if (options.signal?.aborted) throw error;
-    const message = error instanceof Error ? error.message : String(error);
-    if (/timed?\s*out|timeout/i.test(message)) {
-      return { exitCode: 124, stdout: '', stderr: message, timedOut: true };
-    }
-    throw error;
-  }
-};
+const guestExec = createTheiaGuestExec(() => runtime?.kernel ?? null);
 
 const session = new TheiaDevSession({
   exec: guestExec,
