@@ -6,107 +6,41 @@ import { translate } from '../../i18n-svelte.ts';
 import { TheiaAgent } from '../../theia/agent.ts';
 import { theiaGuestTools, theiaTicketProvider } from '../../theia/agent-wiring.ts';
 import { ApprovalGate, isAlwaysAskKind } from '../../theia/approvals.ts';
+import { buildTheiaTranscript } from '../../theia/chat-transcript.ts';
 import { SessionLog, type TheiaSessionEvent } from '../../theia/events.ts';
 import { streamTheiaChatCompletion, TheiaModelError } from '../../theia/model-client.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
 import { TheiaToolError, TheiaToolRuntime } from '../../theia/tools.ts';
 import type { TheiaApprovalDecision, TheiaApprovalRequest, TheiaProviderCredential } from '../../theia/types.ts';
+import TheiaApprovalCard from './TheiaApprovalCard.svelte';
+import TheiaChatTranscript from './TheiaChatTranscript.svelte';
 
 let {
   runtime,
   phase,
   credential,
+  onEvents,
+  pendingPrompt = null,
 }: {
   runtime: TheiaRuntime | null;
   phase: TheiaPhase;
   credential: TheiaProviderCredential | null;
+  onEvents?: (events: TheiaSessionEvent[]) => void;
+  pendingPrompt?: { id: number; text: string } | null;
 } = $props();
-
-interface TranscriptEntry {
-  key: string;
-  role: 'user' | 'assistant' | 'tool' | 'approval';
-  labelKey: string;
-  text: string;
-  detail?: string;
-  isError?: boolean;
-}
-
-function safeJson(value: unknown): string {
-  if (typeof value === 'string') return value;
-  try {
-    const json = JSON.stringify(value, null, 2);
-    return typeof json === 'string' ? json : String(value);
-  } catch {
-    return String(value);
-  }
-}
-
-function buildTranscript(events: readonly TheiaSessionEvent[]): TranscriptEntry[] {
-  const entries: TranscriptEntry[] = [];
-  for (const event of events) {
-    switch (event.type) {
-      case 'user/message':
-        entries.push({ key: `${event.seq}`, role: 'user', labelKey: 'theia.you', text: event.text });
-        break;
-      case 'assistant/message':
-        if (event.text) {
-          entries.push({ key: `${event.seq}`, role: 'assistant', labelKey: 'theia.assistant', text: event.text });
-        }
-        break;
-      case 'tool/call':
-        entries.push({
-          key: `${event.seq}`,
-          role: 'tool',
-          labelKey: 'theia.tool',
-          text: event.tool,
-          detail: safeJson(event.args),
-        });
-        break;
-      case 'tool/result':
-        entries.push({
-          key: `${event.seq}`,
-          role: 'tool',
-          labelKey: 'theia.tool',
-          text: event.tool,
-          detail: safeJson(event.output),
-          isError: Boolean(event.isError),
-        });
-        break;
-      case 'approval/asked':
-        entries.push({
-          key: `${event.seq}`,
-          role: 'approval',
-          labelKey: 'theia.approval',
-          text: `${event.actionKind}: ${event.summary}`,
-          detail: event.argsPreview,
-        });
-        break;
-      case 'approval/decided':
-        entries.push({
-          key: `${event.seq}`,
-          role: 'approval',
-          labelKey: 'theia.approval',
-          text: `${event.decision}${event.cached ? ' (cached)' : ''}`,
-        });
-        break;
-      default:
-        break;
-    }
-  }
-  return entries;
-}
 
 let input = $state('');
 let running = $state(false);
 let liveText = $state('');
 let errorText = $state<string | null>(null);
-let events = $state<TheiaSessionEvent[]>([]);
+let events = $state.raw<TheiaSessionEvent[]>([]);
 let pendingApproval = $state.raw<{
   request: TheiaApprovalRequest;
   resolve: (decision: TheiaApprovalDecision) => void;
 } | null>(null);
 let abortController: AbortController | null = null;
+let lastPromptId = -1;
 
 const approvalGate = new ApprovalGate(
   (request) =>
@@ -129,15 +63,24 @@ const agent = new TheiaAgent({
   stream: (request) => streamTheiaChatCompletion({ ...request, ticketProvider }),
 });
 
-const transcript = $derived(buildTranscript(events));
+const transcript = $derived(buildTheiaTranscript(events));
 const guestRunning = $derived(phase === 'running' && runtime !== null);
 const alwaysAsk = $derived(pendingApproval ? isAlwaysAskKind(pendingApproval.request.actionKind) : false);
 const hasModel = $derived(Boolean(credential?.defaultModel?.trim()));
 const canSend = $derived(!running && credential !== null && hasModel && input.trim().length > 0);
 const canStop = $derived(running);
 
+$effect(() => {
+  const prompt = pendingPrompt;
+  if (!prompt || prompt.id === lastPromptId) return;
+  lastPromptId = prompt.id;
+  input = prompt.text;
+});
+
 function refreshEvents(): void {
-  events = sessionLog.events;
+  const next = sessionLog.events;
+  events = next;
+  onEvents?.(next);
 }
 
 function decideApproval(decision: TheiaApprovalDecision): void {
@@ -211,67 +154,17 @@ onDestroy(() => {
 </script>
 
 <div class="theia-agent">
-  <h3>{$translate('theia.agent')}</h3>
   {#if !guestRunning}
-    <p class="theia-hint">{$translate('theia.agent_guest_hint')}</p>
+    <p class="theia-hint theia-hint--soft">{$translate('theia.agent_guest_hint')}</p>
   {/if}
   {#if credential && !hasModel}
-    <p class="theia-hint">{$translate('theia.model_required_hint')}</p>
+    <p class="theia-hint theia-hint--soft">{$translate('theia.model_required_hint')}</p>
   {/if}
 
-  <div class="theia-transcript" role="log" aria-live="polite">
-    {#if transcript.length === 0 && !liveText && !running}
-      <p class="theia-hint">{$translate('theia.agent_idle')}</p>
-    {/if}
-    {#each transcript as entry (entry.key)}
-      <div class="theia-message" data-role={entry.role} class:theia-message-error={entry.isError}>
-        <span class="theia-message-role">{$translate(entry.labelKey)}</span>
-        <div class="theia-message-body">
-          <div class="theia-message-text">{entry.text}</div>
-          {#if entry.detail}
-            <pre class="theia-message-detail">{entry.detail}</pre>
-          {/if}
-        </div>
-      </div>
-    {/each}
-    {#if liveText}
-      <div class="theia-message" data-role="assistant">
-        <span class="theia-message-role">{$translate('theia.assistant')}</span>
-        <div class="theia-message-body">
-          <div class="theia-message-text">{liveText}</div>
-        </div>
-      </div>
-    {/if}
-    {#if running && !liveText}
-      <p class="theia-hint">{$translate('theia.thinking')}</p>
-    {/if}
-  </div>
+  <TheiaChatTranscript entries={transcript} {liveText} {running} />
 
   {#if pendingApproval}
-    <div class="theia-approval" role="alertdialog" aria-labelledby="theia-agent-approval-title">
-      <h3 id="theia-agent-approval-title">{$translate('theia.approve_title')}</h3>
-      <p class="theia-approval-summary">{pendingApproval.request.summary}</p>
-      <p class="theia-approval-kind">
-        {$translate('theia.approval')}: {pendingApproval.request.actionKind}
-      </p>
-      <pre class="theia-approval-args">{pendingApproval.request.argsPreview}</pre>
-      <div class="theia-approval-actions">
-        <button class="theia-button theia-button-primary" type="button" onclick={() => decideApproval('allow-once')}>
-          {$translate('theia.approve_once')}
-        </button>
-        {#if !alwaysAsk}
-          <button class="theia-button" type="button" onclick={() => decideApproval('allow-conversation')}>
-            {$translate('theia.allow_conversation')}
-          </button>
-          <button class="theia-button" type="button" onclick={() => decideApproval('allow-always')}>
-            {$translate('theia.allow_always')}
-          </button>
-        {/if}
-        <button class="theia-button theia-button-danger" type="button" onclick={() => decideApproval('deny')}>
-          {$translate('theia.deny')}
-        </button>
-      </div>
-    </div>
+    <TheiaApprovalCard request={pendingApproval.request} {alwaysAsk} onDecide={decideApproval} />
   {/if}
 
   {#if errorText}
@@ -279,7 +172,7 @@ onDestroy(() => {
   {/if}
 
   <form
-    class="theia-agent-form"
+    class="theia-composer"
     onsubmit={(event) => {
       event.preventDefault();
       void send();
@@ -295,10 +188,10 @@ onDestroy(() => {
       disabled={running}
     ></textarea>
     <div class="theia-agent-actions">
-      <button class="theia-button theia-button-primary" type="submit" disabled={!canSend}>
+      <button class="theia-btn theia-btn--primary" type="submit" disabled={!canSend}>
         {$translate('theia.send')}
       </button>
-      <button class="theia-button theia-button-danger" type="button" onclick={stop} disabled={!canStop}>
+      <button class="theia-btn theia-btn--danger" type="button" onclick={stop} disabled={!canStop}>
         {$translate('theia.stop')}
       </button>
     </div>
@@ -309,163 +202,102 @@ onDestroy(() => {
   .theia-agent {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    border-top: 1px solid var(--border);
-    padding-top: 10px;
-  }
-  .theia-agent h3 {
-    margin: 0;
-    font-size: 0.95rem;
+    gap: 12px;
   }
   .theia-hint {
     margin: 0;
     color: var(--text-muted);
-    font-size: 0.88rem;
+    font-size: 0.85rem;
+    line-height: 1.45;
   }
-  .theia-transcript {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    max-height: 340px;
-    overflow: auto;
+  .theia-hint--soft {
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-primary);
-    padding: 8px;
-  }
-  .theia-message {
-    border-left: 2px solid var(--border);
-    padding-left: 8px;
-  }
-  .theia-message[data-role='user'] {
-    border-left-color: var(--primary);
-  }
-  .theia-message[data-role='tool'] {
-    border-left-color: var(--accent-text);
-  }
-  .theia-message[data-role='approval'] {
-    border-left-color: var(--warning);
-  }
-  .theia-message-error {
-    border-left-color: var(--danger);
-  }
-  .theia-message-role {
-    display: block;
-    font-size: 0.72rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
-  .theia-message-text {
-    white-space: pre-wrap;
-    word-break: break-word;
-    color: var(--text-primary);
-    font-size: 0.88rem;
-  }
-  .theia-message-detail {
-    margin: 4px 0 0;
-    max-height: 180px;
-    overflow: auto;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-lg);
     background: var(--bg-secondary);
-    padding: 6px;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    white-space: pre-wrap;
-    word-break: break-word;
-    color: var(--text-secondary);
-  }
-  .theia-approval {
-    border: 1px solid var(--warning);
-    border-radius: var(--radius-md);
-    background: var(--bg-secondary);
-    padding: 10px;
-  }
-  .theia-approval h3 {
-    margin: 0 0 6px;
-    font-size: 0.9rem;
-  }
-  .theia-approval-summary {
-    margin: 0 0 4px;
-    color: var(--text-primary);
-    font-size: 0.88rem;
-  }
-  .theia-approval-kind {
-    margin: 0 0 6px;
-    color: var(--text-muted);
-    font-size: 0.8rem;
-  }
-  .theia-approval-args {
-    margin: 0 0 8px;
-    max-height: 180px;
-    overflow: auto;
-    border-radius: var(--radius-sm);
-    background: var(--bg-primary);
-    padding: 8px;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-  .theia-approval-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    padding: 8px 12px;
   }
   .theia-error {
     margin: 0;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-lg);
+    background: var(--danger-soft);
     color: var(--danger-text);
+    padding: 8px 12px;
+    font-size: 0.85rem;
     white-space: pre-wrap;
     word-break: break-word;
-    font-size: 0.85rem;
   }
-  .theia-agent-form {
+  .theia-composer {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    background: var(--bg-elevated);
+    padding: 10px 12px 8px;
+    box-shadow: var(--shadow-sm);
+  }
+  .theia-composer:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
   }
   .theia-agent-input {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-button);
-    background: var(--bg-input);
+    width: 100%;
+    min-height: 44px;
+    max-height: 160px;
+    overflow: auto;
+    border: 0;
+    background: none;
     color: var(--text-primary);
-    padding: 8px 10px;
+    padding: 6px 4px;
     font: inherit;
-    font-size: 0.88rem;
-    resize: vertical;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    resize: none;
+  }
+  .theia-agent-input:focus {
+    outline: none;
+  }
+  .theia-agent-input::placeholder {
+    color: var(--text-muted);
   }
   .theia-agent-actions {
     display: flex;
+    justify-content: flex-end;
     gap: 6px;
   }
-  .theia-button {
+  .theia-btn {
     border: 1px solid var(--border);
-    border-radius: var(--radius-button);
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     color: var(--text-primary);
-    padding: 6px 12px;
+    padding: 7px 16px;
     font: inherit;
     font-size: 0.85rem;
+    font-weight: 600;
     cursor: pointer;
   }
-  .theia-button:hover:not(:disabled) {
+  .theia-btn:hover:not(:disabled) {
     background: var(--bg-hover);
   }
-  .theia-button:disabled {
-    opacity: 0.55;
+  .theia-btn:disabled {
+    opacity: 0.5;
     cursor: not-allowed;
   }
-  .theia-button-primary {
+  .theia-btn--primary {
     border-color: var(--primary);
     background: var(--primary);
     color: var(--primary-fg);
   }
-  .theia-button-primary:hover:not(:disabled) {
+  .theia-btn--primary:hover:not(:disabled) {
     background: var(--primary-hover);
   }
-  .theia-button-danger {
+  .theia-btn--danger {
     border-color: var(--danger);
     color: var(--danger-text);
+  }
+  .theia-btn--danger:hover:not(:disabled) {
+    background: var(--danger-soft);
   }
   .theia-sr-only {
     position: absolute;
