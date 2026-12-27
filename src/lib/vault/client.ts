@@ -136,6 +136,21 @@ export interface PairingPoll {
 
 export type ApproveResult = 'ok' | 'reused' | 'expired' | 'failed';
 
+/** Register this browser device after a password unlock (no wrapped key is sent). */
+export async function registerSelfDevice(id: string, label: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/vault/devices/self', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ id, label }),
+    });
+    return res.ok || res.status === 409;
+  } catch {
+    return false;
+  }
+}
+
 export async function listDevices(): Promise<DeviceSummary[]> {
   try {
     const res = await fetch('/api/vault/devices', { credentials: 'include' });

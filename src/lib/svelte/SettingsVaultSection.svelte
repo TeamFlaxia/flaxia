@@ -7,7 +7,7 @@ import { onDestroy, onMount, tick } from 'svelte';
 import { encodeB64 } from '../../../shared/vault/primitives.ts';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { getLocale, t } from '../i18n.ts';
-import { passwordLengthError } from '../password-policy.js';
+import { navigate } from '../navigation.ts';
 import { createPromptDialog as promptDialog } from '../prompt-dialog.js';
 import {
   approvePairing,
@@ -28,8 +28,6 @@ import {
 } from '../vault/pairing.js';
 import {
   adoptPairedVaultKey,
-  enableVault,
-  generateRecoveryPhrase,
   getVaultKey,
   isVaultUnlocked,
   lockVault,
@@ -39,7 +37,7 @@ import {
 } from '../vault/session.js';
 import PrivateNotesSection from './PrivateNotesSection.svelte';
 
-type View = 'loading' | 'setup' | 'phrase' | 'locked' | 'pairJoin' | 'unlocked' | 'scan';
+type View = 'loading' | 'pending' | 'locked' | 'pairJoin' | 'unlocked' | 'scan';
 
 interface QrDetection {
   rawValue?: string;
@@ -52,12 +50,7 @@ type QrDetectorCtor = new (options: { formats: string[] }) => QrDetector;
 let view = $state<View>('loading');
 let message = $state('');
 let messageKind = $state<'error' | 'info'>('error');
-let setupPassword = $state('');
 let unlockPassword = $state('');
-let pendingPassword = '';
-let pendingPhrase = $state('');
-let phraseSaved = $state(false);
-let copyLabel = $state('');
 let pairingId = $state<string | null>(null);
 let qrSrc = $state('');
 let devices = $state<DeviceSummary[]>([]);
@@ -78,11 +71,10 @@ let pairingPub: Uint8Array | null = null;
 const badge = $derived(
   view === 'unlocked' || view === 'scan'
     ? { text: t('settings.vault_status_unlocked'), color: 'var(--accent)' }
-    : view === 'setup' || view === 'phrase' || view === 'loading'
-      ? { text: t('settings.vault_status_disabled'), color: 'var(--text-secondary)' }
+    : view === 'loading' || view === 'pending'
+      ? { text: t('settings.vault_status_pending'), color: 'var(--text-secondary)' }
       : { text: t('settings.vault_status_locked'), color: 'var(--danger)' },
 );
-const words = $derived(pendingPhrase ? pendingPhrase.split(' ') : []);
 const pairingUri = $derived(pairingId && pairingPub ? buildPairingUri(pairingId, pairingPub) : '');
 
 function msgColor(kind: 'error' | 'info'): string {
@@ -179,27 +171,8 @@ async function cancelJoin(): Promise<void> {
   message = '';
 }
 
-async function enable(): Promise<void> {
-  busy = true;
-  const result = await enableVault(pendingPassword, pendingPhrase);
-  busy = false;
-  if (result.ok) {
-    pendingPassword = '';
-    pendingPhrase = '';
-    currentDeviceId = getCurrentDeviceId();
-    devices = await listDevices();
-    view = 'unlocked';
-    show(t('settings.vault_enabled'), 'info');
-    return;
-  }
-  if (result.error === 'already_exists') {
-    pendingPassword = '';
-    pendingPhrase = '';
-    view = 'locked';
-    show(t('settings.vault_enable_exists'));
-    return;
-  }
-  show(result.error === 'network' ? t('settings.network_error') : t('settings.vault_enable_failed'));
+async function signInAgain(): Promise<void> {
+  await navigate('/login');
 }
 
 async function unlock(): Promise<void> {
@@ -359,7 +332,7 @@ onMount(() => {
     const keys = await fetchVaultKeys();
     currentDeviceId = getCurrentDeviceId();
     if (!keys?.enabled) {
-      view = 'setup';
+      view = 'pending';
       return;
     }
     if (isVaultUnlocked()) {
@@ -390,76 +363,11 @@ onDestroy(() => {
 
   {#if view === 'loading'}
     <p class="vault-muted">{t('settings.vault_awaiting')}</p>
-  {:else if view === 'setup'}
-    <label class="vault-label" for="vault-setup-password">{t('settings.vault_password')}</label>
-    <input
-      id="vault-setup-password"
-      class="vault-input"
-      type="password"
-      autocomplete="current-password"
-      placeholder={t('settings.vault_password_ph')}
-      bind:value={setupPassword}
-    />
-    <button
-      type="button"
-      class="vault-button"
-      onclick={() => {
-        if (passwordLengthError(setupPassword)) {
-          show(t('settings.password_length'));
-          return;
-        }
-        pendingPassword = setupPassword;
-        pendingPhrase = generateRecoveryPhrase();
-        phraseSaved = false;
-        message = '';
-        view = 'phrase';
-      }}
-    >
-      {t('settings.vault_setup')}
-    </button>
-  {:else if view === 'phrase'}
-    <h3 class="vault-subtitle">{t('settings.vault_phrase_title')}</h3>
-    <p class="vault-warning">{t('settings.vault_phrase_warning')}</p>
-    <div class="vault-phrase">
-      {#each words as word, index (index)}
-        <span>{index + 1}. {word}</span>
-      {/each}
-    </div>
-    <button
-      type="button"
-      class="vault-button vault-button--secondary"
-      onclick={() => {
-        void navigator.clipboard
-          ?.writeText(pendingPhrase)
-          .then(() => {
-            copyLabel = t('settings.vault_phrase_copied');
-          })
-          .catch(() => {
-            copyLabel = t('settings.vault_error');
-          });
-      }}
-    >
-      {copyLabel || t('settings.vault_phrase_copy')}
-    </button>
-    <label class="vault-confirm">
-      <input type="checkbox" bind:checked={phraseSaved} />
-      <span>{t('settings.vault_phrase_confirm')}</span>
-    </label>
+  {:else if view === 'pending'}
+    <p class="vault-muted">{t('settings.vault_pending_hint')}</p>
     <div class="vault-actions">
-      <button
-        type="button"
-        class="vault-button vault-button--secondary"
-        onclick={() => {
-          pendingPhrase = '';
-          pendingPassword = '';
-          view = 'setup';
-          message = '';
-        }}
-      >
-        {t('settings.vault_phrase_back')}
-      </button>
-      <button type="button" class="vault-button" disabled={!phraseSaved || busy} onclick={() => void enable()}>
-        {busy ? t('settings.vault_working') : t('settings.vault_enable')}
+      <button type="button" class="vault-button" onclick={() => void signInAgain()}>
+        {t('settings.vault_sign_in_again')}
       </button>
     </div>
   {:else if view === 'locked'}
@@ -641,14 +549,6 @@ onDestroy(() => {
     font-weight: 600;
   }
 
-  .vault-warning {
-    margin: 0.5rem 0;
-    color: var(--danger);
-    font-size: 0.85rem;
-    font-weight: 500;
-    line-height: 1.4;
-  }
-
   .vault-info {
     margin: 0.75rem 0;
     color: var(--accent);
@@ -664,35 +564,6 @@ onDestroy(() => {
 
   .vault-message--error {
     color: var(--danger);
-  }
-
-  .vault-phrase {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 0.4rem;
-    margin: 0.75rem 0;
-  }
-
-  .vault-phrase span {
-    padding: 0.4rem 0.2rem;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-    font-family: monospace;
-    font-size: 0.78rem;
-    text-align: center;
-    overflow-wrap: anywhere;
-  }
-
-  .vault-confirm {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-top: 1rem;
-    color: var(--text-primary);
-    font-size: 0.9rem;
-    cursor: pointer;
   }
 
   .vault-qr {

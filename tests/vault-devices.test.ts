@@ -79,6 +79,61 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+describe('POST /api/vault/devices/self — first password unlock registers this device', () => {
+  beforeEach(resetDb);
+
+  it('refuses before the vault exists → 409', async () => {
+    const { cookie } = await seedUserAndLogin('1');
+    const res = await fetch(`${BASE_URL}/api/vault/devices/self`, {
+      method: 'POST',
+      headers: headers(cookie),
+      body: JSON.stringify({ id: `self_${'a'.repeat(20)}`, label: 'Chrome on Linux' }),
+    });
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as { error?: string }).error, 'vault_not_enabled');
+  });
+
+  it('is idempotent and validates the device id and label', async () => {
+    const { cookie } = await seedUserAndLogin('1');
+    await enableVault(cookie); // no device self-registration on POST /keys here
+    const id = `self_${'b'.repeat(20)}`;
+
+    for (const body of [
+      { id: 'short', label: 'Chrome' },
+      { id, label: '' },
+      { id, label: 'x'.repeat(41) },
+    ]) {
+      const invalid = await fetch(`${BASE_URL}/api/vault/devices/self`, {
+        method: 'POST',
+        headers: headers(cookie),
+        body: JSON.stringify(body),
+      });
+      assert.equal(invalid.status, 400, JSON.stringify(body));
+    }
+
+    const registered = await fetch(`${BASE_URL}/api/vault/devices/self`, {
+      method: 'POST',
+      headers: headers(cookie),
+      body: JSON.stringify({ id, label: 'Chrome on Linux' }),
+    });
+    assert.equal(registered.status, 201);
+    assert.deepEqual(await registered.json(), { ok: true, id });
+
+    const again = await fetch(`${BASE_URL}/api/vault/devices/self`, {
+      method: 'POST',
+      headers: headers(cookie),
+      body: JSON.stringify({ id, label: 'Chrome on Linux' }),
+    });
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), { ok: true, id });
+
+    const list = (await (await fetch(`${BASE_URL}/api/vault/devices`, { headers: headers(cookie) })).json()) as {
+      devices: Array<{ id: string; state: string }>;
+    };
+    assert.equal(list.devices.filter((device) => device.id === id && device.state === 'active').length, 1);
+  });
+});
+
 describe('POST /api/vault/devices — joiner starts pairing', () => {
   beforeEach(resetDb);
 
