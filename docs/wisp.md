@@ -297,6 +297,13 @@ gated behind the experimental flag and is separate from the Wisp TCP proxy.
   per-account quotas; the ticket issuance endpoint is rate-limited per user
   today. Metrics count requests per provider/user without hostnames, keys, or
   bodies.
+- Reference-informed refinements (future; see `docs/theia-references.md` §3 and
+  §5): route-specific call-policy presets (cache/reasoning/usage/refusal/size
+  limits), error classification with bounded backoff and fallback after three
+  consecutive overloads (not on 429), token-usage accounting, and signed
+  short-lived model passes so future background agents never hold provider
+  keys. The MVP keeps per-request BYOK forwarding from the Vault-backed browser
+  client.
 - Rollout: provider presets and this forwarder are labeled experimental in
   Theia settings; the forwarder can later move into Pages or stay here depending
   on load.

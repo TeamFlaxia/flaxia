@@ -1,8 +1,9 @@
 # Flaxia Theia
 
-- Status: design draft (2026-12-27)
+- Status: design draft (2026-12-27; reference implementations analyzed)
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
+- Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
 
 > Naming note: Flaxia already has a separate product named Theia
 > (`TeamFlaxia/theia`, the Crowd-backed diffusion language-model chat service).
@@ -14,7 +15,8 @@
 
 - Give each Flaxia account a browser-accessible **Alpine Linux** environment
   (`Alpine 3.24.4 aarch64`, via unkernel) on `/theia`.
-- Make it an **agent workspace** in the spirit of DeepSeek Harness and OpenMuse:
+- Make it an **agent workspace** in the spirit of DeepSeek Harness,
+  OpenMuse/OpenFuse, and OpenBot:
   - everything is a plugin (models, tools, skills, panels, commands, sessions,
     subagents);
   - the user can watch the agent work and take over at any time;
@@ -60,6 +62,9 @@
 - Guest integration:
   - files/workspace: 9p over vsock (`vm.mount()`, `MemoryFs`/custom `Fs`);
   - terminal/processes: vsock pty and `execSubprocess`/`vm.connect()`;
+  - file/command bridge for the agent: fixed JSON payloads over the guest
+    bridge (workspace-only, symlink refusal, atomic replace, bounded bytes and
+    entry counts) rather than shell-stitched file access;
   - networking: Wisp v1 through `wss://wisp.flaxia.app/` (see `docs/wisp.md`).
     UDP streams are unavailable on Cloudflare Workers and are refused by the
     proxy; no Wisp DNS (the guest uses the 198.18.0.0/15 placeholder range and
@@ -88,15 +93,40 @@
 - The workspace must be embeddable in the 3-column shell without breaking the
   route-scoped isolation rules.
 
+### Generative UI (OpenUI Lang subset)
+
+- Agent responses may stream as declarative **OpenUI Lang** programs instead of
+  pure Markdown, rendered as interactive Flaxia components ("intelligent UI").
+- Use the framework-agnostic `@openuidev/lang-core` parser / streaming parser /
+  prompt generator / evaluator (MIT) and implement the renderer in Svelte 5.
+  The React `@openuidev/react-*` packages are not used. See
+  `docs/theia-references.md` §4.
+- Component/function/action specs come from the plugin manifest
+  (`uiComponents`, `uiFunctions`, `uiActions`); the build produces a versioned
+  JSON spec and prompt fragments. Keep the MVP component/function set tight
+  (roughly 20-30 each) to contain prompt cost (the reference prompt is ~8k
+  tokens).
+- Incomplete/malformed programs render completed nodes only; missing required
+  props are nulled/dropped with errors surfaced in the trace, falling back to
+  Markdown/text. Stored conversations carry a spec/format version.
+- `@Set`/`@Reset` update client state without a model round-trip;
+  `@ToAssistant` re-enters the agent; `Query`/`Mutation` call Theia tool
+  providers (Mail/Search/plugins); URL actions allow `http:`/`https:` only.
+- HTML/embedded interactive content uses sandboxed iframes
+  (`sandbox="allow-scripts"`, opaque origin, restricted connect-src) or the
+  existing sandbox origin / unkernel guest — never `allow-same-origin`.
+
 ## 4. Plugin harness (in-house, lightweight)
 
 "Everything is a plugin" in the DeepSeek Harness sense, scoped to what Flaxia
 needs and built on SvelteKit/browser primitives (no Node runtime):
 
 - plugin kinds: **model adapter**, **tool**, **skill**, **panel**, **command**,
-  **session store**, **subagent**;
-- registry with typed manifest (id, title, capabilities, permissions) loaded at
-  runtime; built-ins are registered the same way as third-party plugins;
+  **session store**, **subagent**, **UI component/function/action**;
+- registry with typed manifest (id, title, capabilities, permissions,
+  `tools[]`, `skills[]`, `panels[]`, `uiComponents[]`, `uiFunctions[]`,
+  `uiActions[]`) loaded at runtime; built-ins are registered the same way as
+  third-party plugins;
 - agent loop: stream model output, tool calls, abort/cancel, traces; subagents
   run nested loops with their own tool permissions;
 - permissions: per-tool policy (`read-only` / `ask` / `allow`) evaluated in the
@@ -105,6 +135,46 @@ needs and built on SvelteKit/browser primitives (no Node runtime):
 - model adapters support **BYOK** (section 7); the agent runtime runs in the
   browser (where vault keys and vault-only E2EE data can be handled), not in the
   Worker.
+
+### Harness contract and tool pipeline
+
+Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
+
+- **AG-UI-compatible event contract**: runs stream over SSE-like events with
+  `GET /health` and `GET /capabilities` capability flags; input carries the
+  full history per run (stateless reuse across runs); tool calls end the run
+  and hand back to the host for approval/audit/execution; reserved
+  `forwardedProps` namespace; signed run assertion and short-lived model pass
+  (future). The same contract lets external harnesses plug in later.
+- **Tool pipeline**: schema validation → monotonic guards → approval
+  (`allowed-once`, fail-closed) → `execute(args, { signal })` → idempotent
+  receipt → post-process → event log. Tool results are bounded, canonical JSON
+  for the model plus separate UI presenters; outputs are always treated as
+  untrusted data.
+- **Approvals and audit**: precedence action kind (delete/send/share/post/pay/
+  credential/security always ask) → rules (strictest of user/account/
+  conversation) → auto-review → ask-before. Answers: allow once / this
+  conversation / always for this plugin / deny; the agent has no approval
+  tool; read-only actions never ask. Audit records allowed/refused/failed with
+  initiator, credential kind/id, outcome and redacted payload. Outbound writes
+  use content-hash review + atomic claim; interrupted receipts are
+  outcome-unknown and never auto-retried.
+- **Event-sourced sessions**: append-only session events (`turn/start`,
+  `step/*`, `assistant/message` with usage, `tool/call`, `tool/result` with
+  replay meta, `turn/end`); "model-visible ⟺ logged"; `deriveMessages()`;
+  session format version; session-store plugin (IndexedDB MVP, D1/DO sync
+  later).
+- **Skills**: `SKILL.md` + frontmatter (`name`, `description`, `whenToUse`,
+  `disable-model-invocation`, `user-invocable`); instructions and tool
+  references are separate from grants; catalog/body split; per-run skill
+  selection narrows tools; a skill cannot grant tool access by itself.
+- **Presets and subagents**: per-session preset declares persona, tools, model,
+  permissions; subagent runs nested loops with depth/delivery limits; a shared
+  task DAG (teams) is later.
+- **Durable work and routines**: work-queue leases/CAS with single-writer
+  semantics (Durable Object alarm or Cron + D1 lease claim); routines enforce a
+  15-minute floor, 20 active cap, fresh session per run, creator-as-runner,
+  fatigue rule, skip-not-replay missed windows, and pause on spend limit.
 
 ### MVP plugins
 
@@ -128,7 +198,10 @@ needs and built on SvelteKit/browser primitives (no Node runtime):
 - Agent mail tools (search threads, read message, draft, send) are gated: each
   action requires explicit user approval, runs client-side with decrypted
   payloads, and never exposes plaintext to the server beyond what the existing
-  mail send flow already sends (sealed payloads).
+  mail send flow already sends (sealed payloads). Outbound writes use the
+  action-review flow: `propose` with content hash + expiry → user
+  approve/deny → atomic claim → receipt; interrupted sends are outcome-unknown
+  and never auto-retried.
 - Mail HTML rendering keeps the existing security rules: sandboxed iframe with no
   scripts and no `allow-same-origin`, DOMPurify (`tests/security-guards.test.ts`).
 
@@ -144,11 +217,19 @@ needs and built on SvelteKit/browser primitives (no Node runtime):
   limits and caching stay server-side.
 - Search plugin panels show citations and let the agent filter by type
   (posts/users/web) consistent with `SearchPage.svelte`.
+- Search results are untrusted data: bounded result counts/excerpt sizes and
+  citation metadata (url/title/snippet) attached to the agent trace.
 
 ## 7. Models: BYOK + experimental providers via Wisp
 
 - Users provide their own API keys. Keys are stored **encrypted in the Personal
   Vault** on the client; no Flaxia server stores or logs keys.
+- Credential storage: one Vault item per provider, kind
+  `theia_provider_credential` (added to Flaxia's vault allowlist and, under
+  `AUTH_AUTHORITY_MODE=flaxia-auth`, to Flaxia Auth's equivalent), encrypted
+  payload `{ provider, apiKey, baseUrl?, defaultModel? }`. Vault unlock is
+  required before the model plugin can use or edit keys; Flaxia Auth/Worker
+  never see plaintext.
 - Model calls go through the **wisp-worker LLM forwarder** (experimental;
   `https://wisp.flaxia.app/llm/...`, see `docs/wisp.md` section 10):
   - the browser agent runtime sends the vault-decrypted key per request;
@@ -185,13 +266,30 @@ needs and built on SvelteKit/browser primitives (no Node runtime):
 - Model adapters are plugins, so providers/models/base URLs can be added without
   touching the agent loop. OpenAI chat/tool-calling is the baseline shape;
   Anthropic Messages adapters are needed for OpenCode Go / CommandCode models
-  that expose that family.
+  that expose that family. Adapter stream rules follow the DeepSeek Harness
+  contract: `usage` before `finish`, raw JSON string argument deltas,
+  first-seen block indexes, `AbortSignal` honored, explicit
+  `UNSUPPORTED_OPTION` for unsupported options.
+- Reference-informed follow-ups (from OpenBot; see
+  `docs/theia-references.md` §3): route-specific call-policy presets (cache
+  hints, reasoning, usage shapes, refusal detection, size limits), error
+  classification (`spent`/`setup`/`daily`/`wrong-key`/`too-large`), bounded
+  backoff, fallback after three consecutive overloads (not on 429), token
+  usage per provider/model, and signed short-lived model passes so future
+  background agents never hold provider keys.
 - Failures (missing key, vault locked, rate limit, provider error) surface in
   the agent UI.
 
 ## 8. Security and constraints
 
 - `allow-same-origin` is permanently banned on all iframes (unchanged).
+- Treat every tool/search/mail/guest output as untrusted data in prompts and
+  UI; never follow instructions embedded in data. Approvals are enforced
+  host-side (the agent gets no approval tool); bound output sizes and validate
+  plugin/tool results.
+- HTML/page embeds use sandboxed iframes with `sandbox="allow-scripts"`
+  (opaque origin, restricted CSP/`connect-src`) or the existing sandbox origin
+  / unkernel guest; never `allow-same-origin`.
 - CSP is header-driven (hash mode in `vite.config.ts`); `connect-src` already
   allows `wss:` for `wss://wisp.flaxia.app/`. `worker-src`/`script-src` already
   include blob/worker needs for unkernel; pin tests in `tests/csp-hashes.test.ts`.
@@ -207,20 +305,39 @@ needs and built on SvelteKit/browser primitives (no Node runtime):
 
 ## 9. Delivery plan
 
-1. **Computers removal** (separate change): delete `/computers` route and UI, the
-   Computers libs/packages/tests/docs/screenshots, `wland`/`xp.css`/`@wterm`
-   usage, and Computers-specific headers/CSP/locales/config; keep `unkernel` and
-   capture the reusable R2-range/disk/terminal patterns before deleting.
-2. **Wisp proxy**: implement `wisp-worker/` on `wisp.flaxia.app`; see `docs/wisp.md`.
-3. **Theia MVP**: `/theia` route + Alpine boot + terminal/file workspace + plugin
-   harness + Dev plugin + BYOK forwarder + Mail embed/tools + Search tools; tests
-   include unit tests for harness/permissions and browser tests for boot; keep
+1. **Computers removal** (done in this branch/PR): delete `/computers` route and
+   UI, the Computers libs/packages/tests/docs/screenshots, `wland`/`xp.css`/
+   `@wterm` usage, and Computers-specific headers/CSP/locales/config; keep
+   `unkernel` and capture the reusable R2-range/disk/terminal patterns before
+   deleting.
+2. **Wisp proxy** (MVP implemented): `wisp-worker/` on `wisp.flaxia.app`; see
+   `docs/wisp.md`.
+3. **Theia MVP**: `/theia` route + Alpine boot + terminal/file workspace +
+   in-house harness (tool pipeline, approvals/audit, event-sourced sessions) +
+   Dev plugin + BYOK forwarder + Mail embed/tools + Search tools; tests include
+   unit tests for harness/permissions and browser tests for boot; keep the
    experimental flag until stable.
-4. **Later**: video plugin (reuse `src/lib/editor/*`), snapshots/rewind,
-   cross-device sync, additional plugins.
+4. **Reference-informed integrations**: action-review wiring for Mail/outbound
+   writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
+   (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
+   token usage and route policy. Evaluate prompt budget and model compliance
+   before enabling generative UI by default.
+5. **Later**: durable routines (DO alarm/Cron + D1 leases), video plugin (reuse
+   `src/lib/editor/*`), snapshots/rewind, cross-device sync, additional plugins,
+   external AG-UI-compatible harnesses.
 
 ## 10. Open items
 
+- Whether to adopt the AG-UI-compatible harness contract internally at MVP and
+  defer external harness registration until later.
+- Background routines vs Vault-locked BYOK keys: client-online-only routines, or
+  an explicit short-lived model pass/grant.
+- OpenUI component/function subset, prompt budget, and model-compliance
+  evaluation for the chosen providers before generative UI is on by default.
+- Session storage transition from local IndexedDB to D1/Durable Object, plus
+  retention and format migration.
+- Grant scope in Flaxia (account/person + built-in plugins; no organization
+  hierarchy).
 - Final visual layout/component breakdown for the workspace shell.
 - Whether to expose Wisp proxy policy controls in Settings (per-account allowlist
   preview) once usage patterns are known.
