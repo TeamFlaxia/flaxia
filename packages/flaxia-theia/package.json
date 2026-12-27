@@ -1,0 +1,11 @@
+{
+  "name": "@flaxia/theia",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Flaxia Theia Workspace: a per-account Alpine Linux workspace on unkernel",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build:image": "bash image/build.sh"
+  }
+}
