@@ -24,7 +24,6 @@ export function viewToBottomNavId(view: string): string {
       return 'notifications';
     // Detail/drawer-only surfaces: no bottom tab owns them, so the bar must
     // clear (returning '' here is what prevents a stale "Arcade" highlight).
-    case 'computers':
     case 'maps':
     case 'translate':
     case 'mail':

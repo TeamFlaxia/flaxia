@@ -26,7 +26,6 @@ describe('viewToBottomNavId', () => {
   });
 
   it('does not map retired bottom-bar views', () => {
-    assert.equal(viewToBottomNavId('computers'), '');
     assert.equal(viewToBottomNavId('maps'), '');
     assert.equal(viewToBottomNavId('translate'), '');
     assert.equal(viewToBottomNavId('federated'), '');

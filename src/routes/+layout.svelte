@@ -67,7 +67,6 @@ const PRIVATE_ROUTE_IDS: ReadonlySet<string> = new Set([
   '/mail/settings',
   '/notifications',
   '/bookmarks',
-  '/computers',
   '/admin',
   '/admin/[tab]',
 ]);

@@ -20,12 +20,11 @@ describe('svelte/bottom-nav-model', () => {
     );
   });
 
-  it('never adds computers to the mobile bar', () => {
+  it('returns only the fixed tabs', () => {
     assert.deepEqual(
       bottomNavItemsFor().map((item) => item.id),
       BOTTOM_NAV_ITEMS.map((item) => item.id),
     );
-    assert.ok(!bottomNavItemsFor().some((item) => item.id === 'computers'));
   });
 
   it('accepts only the server avatar key shape', () => {
