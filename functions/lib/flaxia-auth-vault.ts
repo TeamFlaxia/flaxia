@@ -18,7 +18,10 @@ const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
  * was provisioned at signup. The row is only a revocation record; no key
  * material crosses this endpoint (wrapped VK stays in IndexedDB).
  */
-export async function registerSelfDevice(c: Context<{ Bindings: Bindings; Variables: Variables }>): Promise<Response> {
+export async function registerSelfDevice(
+  c: Context<{ Bindings: Bindings; Variables: Variables }>,
+  database: D1Database,
+): Promise<Response> {
   const user = c.get('user');
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
 
@@ -29,23 +32,26 @@ export async function registerSelfDevice(c: Context<{ Bindings: Bindings; Variab
   const label = typeof body.label === 'string' ? body.label.trim() : '';
   if (!label || label.length > 40) return c.json({ error: 'Invalid device label' }, 400);
 
-  const vault = await c.env.DB.prepare('SELECT 1 FROM vault_keys WHERE user_id = ?').bind(user.id).first();
+  const vault = await database.prepare('SELECT 1 FROM vault_keys WHERE user_id = ?').bind(user.id).first();
   if (!vault) return c.json({ error: 'vault_not_enabled' }, 409);
 
-  const existing = await c.env.DB.prepare('SELECT id FROM device_keys WHERE id = ? AND user_id = ?')
+  const existing = await database
+    .prepare('SELECT id FROM device_keys WHERE id = ? AND user_id = ?')
     .bind(body.id, user.id)
     .first();
   if (existing) return c.json({ ok: true, id: body.id });
 
-  const active = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM device_keys WHERE user_id = ? AND state = 'active'")
+  const active = await database
+    .prepare("SELECT COUNT(*) AS n FROM device_keys WHERE user_id = ? AND state = 'active'")
     .bind(user.id)
     .first<{ n: number }>();
   if ((active?.n ?? 0) >= MAX_ACTIVE_DEVICES) return c.json({ error: 'Device limit reached' }, 409);
 
-  const inserted = await c.env.DB.prepare(
-    `INSERT OR IGNORE INTO device_keys (id, user_id, label, state, peer_pub, wrapped_vk, expires_at, last_seen_at)
+  const inserted = await database
+    .prepare(
+      `INSERT OR IGNORE INTO device_keys (id, user_id, label, state, peer_pub, wrapped_vk, expires_at, last_seen_at)
      VALUES (?, ?, ?, 'active', '', '', '', ${NOW_SQL})`,
-  )
+    )
     .bind(body.id, user.id, label)
     .run();
   if (!inserted.success) return c.json({ error: 'Failed to register device' }, 500);

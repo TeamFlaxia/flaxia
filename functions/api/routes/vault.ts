@@ -670,7 +670,7 @@ function isExpired(row: DeviceRow): boolean {
   // `YYYY-MM-DDTHH:mm:ss.sssZ`, so a lexicographic compare is a time compare.
   return row.expires_at <= new Date().toISOString();
 }
-vault.post('/vault/devices/self', requireAuth, registerSelfDevice);
+vault.post('/vault/devices/self', requireAuth, (c) => registerSelfDevice(c, c.env.DB));
 // POST /vault/devices — joiner starts a pairing (vault must be enabled).
 vault.post('/vault/devices', requireAuth, async (c) => {
   const user = c.get('user');
