@@ -1045,7 +1045,7 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       'signed-in nav items',
     );
 
-    // Mail, translate and maps are experimental and live only in the
+    // Mail, translate, maps and Theia are experimental and live only in the
     // toolbox: they appear while the switch is on, and the toolbox
     // disappears again when it is turned off.
     const setExperimental = (enabled) =>
@@ -1095,7 +1095,7 @@ test('the left nav renders guest and signed-in states and routes its menus', {
       await signed.page
         .locator('.nav-tools-popup-item')
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-nav-id'))),
-      ['mail', 'translate', 'maps'],
+      ['mail', 'translate', 'maps', 'theia'],
       'toolbox tools',
     );
     await signed.page.keyboard.press('Escape');

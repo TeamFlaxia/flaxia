@@ -70,4 +70,9 @@ describe('parseRoute', () => {
     assert.equal(parseRoute('/download', '')?.view, 'download');
     assert.equal(parseRoute('/download/', '')?.view, 'download');
   });
+
+  it('parses the Theia workspace route with or without a trailing slash', () => {
+    assert.equal(parseRoute('/theia', '')?.view, 'theia');
+    assert.equal(parseRoute('/theia/', '')?.view, 'theia');
+  });
 });

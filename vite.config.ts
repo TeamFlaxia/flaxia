@@ -155,7 +155,8 @@ export default defineConfig({
     {
       // vite dev has no _headers — apply the isolation headers the export
       // popup needs (SharedArrayBuffer / core-mt) to both the clean URL and
-      // the .html document Pages redirects away from.
+      // the .html document Pages redirects away from, plus the route-scoped
+      // isolation Theia's unkernel workspace needs.
       name: 'export-popup-dev-headers',
       configureServer(server) {
         server.middlewares.use((req, res, next) => {
@@ -163,6 +164,11 @@ export default defineConfig({
           if (path === '/export-popup' || path.startsWith('/export-popup.html')) {
             res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
             res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+          }
+          if (path === '/theia' || path.startsWith('/theia/')) {
+            res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+            res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+            res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
           }
           next();
         });

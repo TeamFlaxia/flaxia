@@ -26,6 +26,7 @@ export function viewToBottomNavId(view: string): string {
     // clear (returning '' here is what prevents a stale "Arcade" highlight).
     case 'maps':
     case 'translate':
+    case 'theia':
     case 'mail':
     case 'mail-thread':
     case 'mail-compose':

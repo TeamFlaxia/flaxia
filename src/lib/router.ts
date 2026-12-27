@@ -29,7 +29,8 @@ export type RouteView =
   | 'mail'
   | 'mail-thread'
   | 'mail-compose'
-  | 'mail-settings';
+  | 'mail-settings'
+  | 'theia';
 
 export interface RouteInfo {
   view: RouteView;
@@ -171,6 +172,11 @@ export function parseRoute(path: string, search: string): RouteInfo | null {
   }
   if (cleanPath === '/mail/settings') {
     return { view: 'mail-settings', postId: null, username: null, tag: null };
+  }
+
+  // Theia Workspace - requires auth
+  if (cleanPath === '/theia') {
+    return { view: 'theia', postId: null, username: null, tag: null };
   }
 
   // Billing routes

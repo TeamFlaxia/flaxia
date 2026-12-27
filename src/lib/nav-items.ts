@@ -13,7 +13,7 @@ export interface NavItemDef {
 }
 
 export interface NavItemsOptions {
-  /** Opt-in experimental features; Mail, Translate and Maps are hidden from the toolbox until enabled. */
+  /** Opt-in experimental features; Mail, Translate, Maps and Theia are hidden from the toolbox until enabled. */
   experimentalFeatures?: boolean;
 }
 
@@ -49,10 +49,11 @@ export function navToolItemsFor(
       { id: 'mail', labelKey: 'nav.mail', icon: 'mail' },
       { id: 'translate', labelKey: 'nav.translate', icon: 'translate' },
       { id: 'maps', labelKey: 'nav.maps', icon: 'maps' },
+      { id: 'theia', labelKey: 'nav.theia', icon: 'terminal' },
     );
   }
   return items;
 }
 
 /** Sections that are account-only and must never appear in the guest rail. */
-export const ACCOUNT_ONLY_NAV_IDS = ['maps', 'translate', 'notifications', 'bookmarks'] as const;
+export const ACCOUNT_ONLY_NAV_IDS = ['maps', 'translate', 'theia', 'notifications', 'bookmarks'] as const;

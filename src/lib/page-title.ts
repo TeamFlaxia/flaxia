@@ -12,6 +12,7 @@ const TITLES: Array<[RegExp, () => string]> = [
   [/^\/bookmarks/, () => t('nav.bookmarks')],
   [/^\/settings/, () => t('nav.settings')],
   [/^\/mail/, () => t('mail.title')],
+  [/^\/theia/, () => t('nav.theia')],
   [/^\/maps/, () => t('nav.maps')],
   [/^\/translate/, () => t('nav.translate')],
   [/^\/docs/, () => t('docs.title')],

@@ -84,6 +84,13 @@ const rootItems: PaletteCommand[] = [
   { id: 'nav:mail', group: 'navigate', text: t('nav.mail'), keywords: ['メール', 'messages'], run: () => go('/mail') },
   { id: 'nav:maps', group: 'navigate', text: t('nav.maps'), keywords: ['マップ', '地図'], run: () => go('/maps') },
   {
+    id: 'nav:theia',
+    group: 'navigate',
+    text: t('nav.theia'),
+    keywords: ['テリア', 'terminal'],
+    run: () => go('/theia'),
+  },
+  {
     id: 'nav:settings',
     group: 'navigate',
     text: t('nav.settings'),

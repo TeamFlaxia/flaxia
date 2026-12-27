@@ -65,6 +65,7 @@ const PRIVATE_ROUTE_IDS: ReadonlySet<string> = new Set([
   '/mail',
   '/mail/compose',
   '/mail/settings',
+  '/theia',
   '/notifications',
   '/bookmarks',
   '/admin',
