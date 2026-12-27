@@ -26,6 +26,8 @@ export interface TheiaAssistantMessageEvent extends TheiaSessionEventBase {
   type: 'assistant/message';
   text: string;
   usage?: TheiaUsage;
+  /** Tool calls the model emitted in this assistant message (format v1 optional field). */
+  toolCalls?: TheiaToolCall[];
 }
 
 export interface TheiaToolCallEvent extends TheiaSessionEventBase {
@@ -160,6 +162,7 @@ export class SessionLog {
   deriveMessages(): TheiaDerivedMessage[] {
     const messages: TheiaDerivedMessage[] = [];
     const calls = new Map<string, { tool: string; args: unknown }>();
+    const loggedCallIds = new Set<string>();
     for (const event of this.#events) {
       switch (event.type) {
         case 'user/message':
@@ -168,16 +171,26 @@ export class SessionLog {
         case 'assistant/message': {
           const message: TheiaDerivedAssistantMessage = { role: 'assistant', content: event.text };
           if (event.usage) message.usage = { ...event.usage };
+          if (event.toolCalls?.length) {
+            message.toolCalls = event.toolCalls.map((call) => ({ ...call }));
+            for (const call of event.toolCalls) loggedCallIds.add(call.callId);
+          }
           messages.push(message);
           break;
         }
         case 'tool/call': {
           calls.set(event.callId, { tool: event.tool, args: event.args });
-          messages.push({
-            role: 'assistant',
-            content: '',
-            toolCalls: [{ callId: event.callId, tool: event.tool, args: event.args, operationId: event.operationId }],
-          });
+          // When the assistant message already carries this tool call, it is
+          // already model-visible: do not emit a duplicate synthetic message.
+          if (!loggedCallIds.has(event.callId)) {
+            messages.push({
+              role: 'assistant',
+              content: '',
+              toolCalls: [
+                { callId: event.callId, tool: event.tool, args: event.args, operationId: event.operationId },
+              ],
+            });
+          }
           break;
         }
         case 'tool/result': {

@@ -74,6 +74,47 @@ describe('SessionLog', () => {
     assert.equal(messages.length, 4);
   });
 
+  it('records assistant toolCalls once and skips duplicate synthetic tool calls', () => {
+    const log = new SessionLog({ now: () => 1 });
+    log.append({ type: 'user/message', text: 'run' });
+    log.append({
+      type: 'assistant/message',
+      text: '',
+      toolCalls: [{ callId: 'c1', tool: 'run_command', args: { command: 'ls' } }],
+    });
+    log.append({
+      type: 'tool/call',
+      callId: 'c1',
+      tool: 'run_command',
+      args: { command: 'ls' },
+      operationId: 'c1',
+    });
+    log.append({ type: 'tool/result', callId: 'c1', tool: 'run_command', output: { exitCode: 0 } });
+    const messages = log.deriveMessages();
+    assert.deepEqual(messages, [
+      { role: 'user', content: 'run' },
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ callId: 'c1', tool: 'run_command', args: { command: 'ls' } }],
+      },
+      {
+        role: 'tool',
+        callId: 'c1',
+        tool: 'run_command',
+        args: { command: 'ls' },
+        output: { exitCode: 0 },
+      },
+    ]);
+    const assistant = messages[1];
+    assert.equal(assistant.role, 'assistant');
+    if (assistant.role === 'assistant') assistant.toolCalls?.pop();
+    const again = log.deriveMessages();
+    const againAssistant = again[1];
+    assert.equal(againAssistant.role, 'assistant');
+    if (againAssistant.role === 'assistant') assert.equal(againAssistant.toolCalls?.length, 1);
+  });
+
   it('keeps an orphan tool result with its own tool name', () => {
     const log = new SessionLog({ now: () => 1 });
     log.append({ type: 'tool/result', callId: 'c9', tool: 'search', output: 'ok', isError: true });
