@@ -102,6 +102,13 @@ const groups = {
     'arcade-wvfs-flawless',
     // Flaxia+ entitlement rules (pure unit test, no dev server required).
     'entitlements',
+    // Pure unit tests for the Wisp v1 proxy, ticket auth and LLM forwarder (no dev server required).
+    'wisp-deploy-config',
+    'wisp-llm',
+    'wisp-policy',
+    'wisp-protocol',
+    'wisp-session',
+    'wisp-ticket',
     // Federated prior reflection (pure unit test, no dev server required).
     'federated',
   ],
