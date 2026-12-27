@@ -1,18 +1,21 @@
 <script lang="ts">
-// Theia agent panel: Personal Vault unlock, encrypted BYOK model connections
-// and the in-browser agent chat. The Vault key stays client-side; the Worker
-// never sees it or the decrypted provider keys.
-import { onDestroy, onMount, tick } from 'svelte';
+// Theia agent panel: picks the active encrypted BYOK credential and renders
+// the in-browser agent chat. Credential management lives in Settings > Theia;
+// the Vault key stays client-side and the Worker never sees it.
+import { onMount } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
-import { mountVaultUnlock } from '../../mail/vault-unlock.ts';
+import { navigate } from '../../navigation.ts';
 import { theiaCredentialStore } from '../../theia/agent-wiring.ts';
+import {
+  getTheiaActiveCredentialId,
+  setTheiaActiveCredentialId,
+  THEIA_ACTIVE_CREDENTIAL_EVENT,
+} from '../../theia/prefs.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
-import type { TheiaProviderCredential } from '../../theia/types.ts';
 import type { TheiaCredentialEntry } from '../../theia/vault-credentials.ts';
 import { isVaultUnlocked, subscribeVault, tryDeviceUnlock } from '../../vault/session.ts';
 import TheiaAgentChat from './TheiaAgentChat.svelte';
-import TheiaModelConnections from './TheiaModelConnections.svelte';
 
 let { runtime, phase }: { runtime: TheiaRuntime | null; phase: TheiaPhase } = $props();
 
@@ -22,51 +25,35 @@ let vaultChecked = $state(false);
 let vaultUnlocked = $state(false);
 let loadingCredentials = $state(false);
 let credentials = $state<TheiaCredentialEntry[]>([]);
-let invalidIds = $state<string[]>([]);
-let selectedCredentialId = $state<string | null>(null);
+let selectedCredentialId = $state<string | null>(getTheiaActiveCredentialId());
 let credentialsError = $state<string | null>(null);
-let unlockHost = $state<HTMLDivElement | undefined>();
-let unlockHandle: { destroy: () => void } | null = null;
-let destroyed = false;
+let disposed = false;
 
 const selectedCredential = $derived(credentials.find((entry) => entry.id === selectedCredentialId)?.credential ?? null);
 
-function selectCredential(id: string): void {
-  selectedCredentialId = id;
-}
-
-async function ensureUnlockForm(): Promise<void> {
-  if (vaultUnlocked || unlockHandle || destroyed) return;
-  await tick();
-  if (destroyed || vaultUnlocked || unlockHandle || !unlockHost) return;
-  unlockHandle = mountVaultUnlock(unlockHost, () => {
-    vaultChecked = true;
-    vaultUnlocked = true;
-    void loadCredentials();
-  });
+function openSettings(): void {
+  void navigate('/settings?category=theia');
 }
 
 async function loadCredentials(): Promise<void> {
   if (loadingCredentials) return;
   if (!isVaultUnlocked()) {
     vaultUnlocked = false;
+    credentials = [];
     return;
   }
   loadingCredentials = true;
   credentialsError = null;
   try {
     const result = await credentialStore.list();
-    if (destroyed) return;
+    if (disposed) return;
     credentials = result.credentials;
-    invalidIds = result.invalidIds;
-    if (selectedCredentialId && !credentials.some((entry) => entry.id === selectedCredentialId)) {
-      selectedCredentialId = null;
-    }
-    if (!selectedCredentialId && credentials.length > 0) {
-      selectedCredentialId = credentials[0].id;
-    }
+    const stored = getTheiaActiveCredentialId() ?? selectedCredentialId;
+    const next = stored && credentials.some((entry) => entry.id === stored) ? stored : (credentials[0]?.id ?? null);
+    selectedCredentialId = next;
+    if (getTheiaActiveCredentialId() !== next) setTheiaActiveCredentialId(next);
   } catch (error) {
-    if (destroyed) return;
+    if (disposed) return;
     if (!isVaultUnlocked()) {
       vaultUnlocked = false;
     } else {
@@ -78,7 +65,7 @@ async function loadCredentials(): Promise<void> {
 }
 
 onMount(() => {
-  let disposed = false;
+  disposed = false;
   const unsubscribe = subscribeVault(() => {
     if (disposed) return;
     const unlocked = isVaultUnlocked();
@@ -90,33 +77,30 @@ onMount(() => {
       return;
     }
     credentials = [];
-    invalidIds = [];
     selectedCredentialId = null;
-    unlockHandle?.destroy();
-    unlockHandle = null;
-    void ensureUnlockForm();
   });
+  const onCredentialChange = (event: Event) => {
+    if (disposed) return;
+    const detail = (event as CustomEvent<string | null>).detail ?? getTheiaActiveCredentialId();
+    if (detail && credentials.some((entry) => entry.id === detail)) {
+      selectedCredentialId = detail;
+      return;
+    }
+    if (vaultUnlocked) void loadCredentials();
+  };
+  window.addEventListener(THEIA_ACTIVE_CREDENTIAL_EVENT, onCredentialChange);
   void (async () => {
     await tryDeviceUnlock().catch(() => false);
     if (disposed) return;
     vaultChecked = true;
     vaultUnlocked = isVaultUnlocked();
-    if (vaultUnlocked) {
-      await loadCredentials();
-    } else {
-      await ensureUnlockForm();
-    }
+    if (vaultUnlocked) await loadCredentials();
   })();
   return () => {
     disposed = true;
     unsubscribe();
+    window.removeEventListener(THEIA_ACTIVE_CREDENTIAL_EVENT, onCredentialChange);
   };
-});
-
-onDestroy(() => {
-  destroyed = true;
-  unlockHandle?.destroy();
-  unlockHandle = null;
 });
 </script>
 
@@ -125,24 +109,26 @@ onDestroy(() => {
   {#if !vaultChecked}
     <p class="theia-hint">{$translate('theia.connecting')}</p>
   {:else if !vaultUnlocked}
-    <div class="theia-vault-locked">
-      <p class="theia-vault-title">{$translate('theia.vault_locked')}</p>
-      <p class="theia-hint">{$translate('theia.vault_unlock_hint')}</p>
-      <div class="theia-vault-unlock" bind:this={unlockHost}></div>
+    <div class="theia-panel-hint">
+      <p class="theia-hint">{$translate('theia.chat_vault_locked')}</p>
+      <button class="theia-button" type="button" onclick={openSettings}>
+        {$translate('theia.open_settings')}
+      </button>
+    </div>
+  {:else if loadingCredentials && credentials.length === 0}
+    <p class="theia-hint">{$translate('theia.connecting')}</p>
+  {:else if !selectedCredential}
+    <div class="theia-panel-hint">
+      <p class="theia-hint">{$translate('theia.chat_needs_connection')}</p>
+      <button class="theia-button" type="button" onclick={openSettings}>
+        {$translate('theia.open_settings')}
+      </button>
     </div>
   {:else}
-    <TheiaModelConnections
-      store={credentialStore}
-      {credentials}
-      {invalidIds}
-      selectedId={selectedCredentialId}
-      onSelect={selectCredential}
-      onChanged={loadCredentials}
-    />
-    {#if credentialsError}
-      <p class="theia-error" role="alert">{credentialsError}</p>
-    {/if}
     <TheiaAgentChat {runtime} {phase} credential={selectedCredential} />
+  {/if}
+  {#if credentialsError}
+    <p class="theia-error" role="alert">{credentialsError}</p>
   {/if}
 </section>
 
@@ -163,27 +149,30 @@ onDestroy(() => {
     color: var(--text-muted);
     font-size: 0.9rem;
   }
+  .theia-panel-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .theia-button {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-button);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .theia-button:hover {
+    background: var(--bg-hover);
+  }
   .theia-error {
-    margin: 0 0 8px;
+    margin: 8px 0 0;
     color: var(--danger-text);
     white-space: pre-wrap;
     word-break: break-word;
     font-size: 0.85rem;
-  }
-  .theia-vault-locked {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .theia-vault-title {
-    margin: 0;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-  .theia-vault-unlock {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-secondary);
-    padding: 10px;
   }
 </style>
