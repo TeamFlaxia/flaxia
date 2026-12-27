@@ -104,10 +104,8 @@ onMount(() => {
   }
 
   .hidden-card {
-    background: transparent;
-    border: 0;
-    border-bottom: 1px solid #334155;
-    border-radius: 0;
+    background: #1e293b;
+    border-radius: 8px;
     padding: 16px;
     margin-bottom: 12px;
   }

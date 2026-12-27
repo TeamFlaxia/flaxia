@@ -698,10 +698,8 @@ function minutes(ms: number): string {
     gap: 0.1rem;
     min-width: 0;
     padding: 0.5rem 0.6rem;
-    background: transparent;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-md);
   }
 
   .analytics-value {
@@ -807,10 +805,8 @@ function minutes(ms: number): string {
   .analytics-chart {
     margin: 0;
     padding: 0.7rem 0.8rem 0.5rem;
-    background: transparent;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-md);
   }
 
   .analytics-chart-head {
@@ -954,9 +950,8 @@ function minutes(ms: number): string {
   .analytics-game-list {
     margin: 0.5rem 0 0;
     padding: 0.35rem 0.5rem 0.45rem;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
   }
 
   .analytics-game-list legend {
@@ -1033,10 +1028,8 @@ function minutes(ms: number): string {
 
   .analytics-data {
     margin-top: 1.1rem;
-    border: 0;
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
     padding: 0.5rem 0.65rem;
   }
 

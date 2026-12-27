@@ -8,7 +8,6 @@
     "lint:fix": "biome check --write .",
     "check:file-size": "node scripts/check-file-size.mjs",
     "check:design": "flaxia-design check --config design.config.json",
-    "check:cards": "node scripts/check-card-free.mjs",
     "icons:generate": "node scripts/generate-tabler-icons.mjs",
     "format": "biome format --write .",
     "typecheck": "tsc --noEmit",
