@@ -407,6 +407,7 @@ function onPostClick(e: MouseEvent): void {
     )
   )
     return;
+  if (window.getSelection()?.toString()) return;
   // Snapshot the full Post before goto(): the thread load can now paint this
   // card as its root in the same frame, then reconcile with the real thread.
   rememberPost(props.post);

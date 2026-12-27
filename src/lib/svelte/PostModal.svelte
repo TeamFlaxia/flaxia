@@ -45,6 +45,21 @@ let drafts = $state<Draft[]>([]);
 let closed = false;
 let previouslyFocused: HTMLElement | null = null;
 let unregister: (() => void) | null = null;
+// Only a pointer gesture that both starts and ends on the backdrop closes the
+// composer. A drag inside the dialog that happens to release over the backdrop
+// (for example selecting text) must not count as a backdrop click.
+let backdropPointerDown = false;
+
+function onBackdropPointerDown(event: PointerEvent): void {
+  backdropPointerDown = event.target === event.currentTarget;
+}
+
+function onBackdropClick(event: MouseEvent): void {
+  const fromBackdrop = backdropPointerDown && event.target === event.currentTarget;
+  backdropPointerDown = false;
+  if (!fromBackdrop) return;
+  close();
+}
 
 function refreshDrafts(): void {
   drafts = composer?.getSavedDrafts() ?? [];
@@ -103,9 +118,11 @@ onDestroy(() => {
   class="post-modal-overlay"
   bind:this={overlayEl}
   role="presentation"
-  onclick={(event) => {
-    if (event.target === event.currentTarget) close();
+  onpointerdown={onBackdropPointerDown}
+  onpointercancel={() => {
+    backdropPointerDown = false;
   }}
+  onclick={onBackdropClick}
 >
   <div class="post-modal-dialog" role="dialog" aria-modal="true" aria-label={t('composer.post_button')}>
     <button type="button" class="post-modal-close" aria-label={t('common.cancel')} onclick={close}>

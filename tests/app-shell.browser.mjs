@@ -1415,6 +1415,49 @@ test('the document title follows client-side navigation', { timeout: 90_000 }, a
   });
 });
 
+test('selecting text in the post composer modal does not close it', {
+  timeout: 90_000,
+}, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const { page, pageErrors } = await openApp(browser, `${origin}/`, SIGNED_IN_STUBS);
+    await page.waitForSelector('.post-card', { timeout: 30_000 });
+
+    await page.click('.post-card .action-button--reload');
+    await page.waitForSelector('.post-action-dropdown-item');
+    await page.locator('.post-action-dropdown-item').nth(1).click();
+    await page.waitForSelector('.post-modal-overlay', { timeout: 10_000 });
+
+    const textarea = page.locator('.post-modal-dialog .composer-textarea');
+    await textarea.fill('select me please');
+    const box = await textarea.boundingBox();
+    assert.ok(box, 'the composer textarea is visible');
+
+    const backdrop = await page.evaluate(() => {
+      const rect = document.querySelector('.post-modal-overlay')?.getBoundingClientRect();
+      return rect ? { x: rect.x + 20, y: rect.y + 20 } : null;
+    });
+    assert.ok(backdrop, 'the modal overlay is measurable');
+
+    // Drag a text selection from the field out over the backdrop. The browser
+    // may dispatch the resulting click on the overlay; that must not count as
+    // a backdrop click or the modal closes mid-selection.
+    await page.mouse.move(box.x + 8, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 90, box.y + 12);
+    await page.mouse.move(backdrop.x, backdrop.y);
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+    assert.ok(await page.$('.post-modal-overlay'), 'selecting text must not close the composer modal');
+
+    // A real backdrop click still closes the modal.
+    await page.mouse.click(backdrop.x, backdrop.y);
+    await page.waitForTimeout(300);
+    assert.equal(await page.$('.post-modal-overlay'), null, 'clicking the backdrop closes the modal');
+    assert.deepEqual(pageErrors, []);
+    await page.close();
+  });
+});
+
 test('the post modal keeps the composer open while a confirm dialog is on top', {
   timeout: 90_000,
 }, async () => {
