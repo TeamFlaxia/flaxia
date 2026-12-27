@@ -25,10 +25,10 @@
 }
 
 /* ------------------------------------------------------------
-   Shell geometry — centred, 240-350 / 600 / 350
+   Shell geometry — centred, nav 200–350 (default 240) / 600 / 350
    ------------------------------------------------------------ */
 #app .main-container {
-  max-width: calc(var(--flaxia-nav-width, 240px) + 950px);
+  max-width: calc(var(--flaxia-nav-width, var(--nav-width, 240px)) + 950px);
   width: 100%;
   margin: 0 auto;
   justify-content: center;
@@ -36,7 +36,7 @@
 
 /* Without the right rail the shell is just the nav + 600px centre. */
 #app .main-container:not(:has(.right-panel)) {
-  max-width: calc(var(--flaxia-nav-width, 240px) + 600px);
+  max-width: calc(var(--flaxia-nav-width, var(--nav-width, 240px)) + 600px);
 }
 
 #app .main-container > :not(.left-nav):not(.right-panel) {
@@ -70,7 +70,7 @@
   /* Below 1190px (nav + 600 + 350) the rail would squeeze the centre, so the
      shell drops it and stays at nav + 600. */
   #app .main-container {
-    max-width: calc(var(--flaxia-nav-width, 240px) + 600px);
+    max-width: calc(var(--flaxia-nav-width, var(--nav-width, 240px)) + 600px);
   }
 
   #app .main-container > .main-content {
@@ -100,8 +100,8 @@
 
 #app .left-nav {
   /* Keep the resize handle functional: default 240px, hard cap 350px. */
-  width: var(--flaxia-nav-width, 240px);
-  max-width: 350px;
+  width: var(--flaxia-nav-width, var(--nav-width, 240px));
+  max-width: var(--flaxia-nav-width-max, var(--nav-width-max, 350px));
   padding: 1rem;
   gap: 0;
 }

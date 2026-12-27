@@ -7,6 +7,10 @@
     "ignore": ["dist/**", ".wrangler/**", "node_modules/**", "worker-configuration.d.ts"]
   },
   // OpenCode V1 の permission 形式（V2 の permissions 配列は V1 では拒否される）。
+  "skills": {
+    // デザイン言語パッケージに同梱されたエージェントスキルを読み込む。
+    "paths": ["node_modules/@flaxia/design-language/skills"]
+  },
   "permission": {
     // Never let an agent read real secrets from local dev vars.
     "read": {

@@ -8,9 +8,57 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { contrastRatio, resolvePairColor } from '@flaxia/design-language';
 import { runCheck } from '@flaxia/design-language/check';
+import {
+  LEFT_NAV_WIDTH_DEFAULT,
+  LEFT_NAV_WIDTH_MAX,
+  LEFT_NAV_WIDTH_MIN,
+  LEFT_NAV_WIDTH_VAR,
+} from '../src/lib/left-nav-layout.ts';
 
 const CONFIG_PATH = fileURLToPath(new URL('../design.config.json', import.meta.url));
 const { spec, structure, drift, mirrors, colors } = runCheck(CONFIG_PATH);
+
+function pxValue(value: string): number {
+  const match = /^(\d+)px$/.exec(value);
+  if (!match) throw new Error(`expected a px value, got ${value}`);
+  return Number(match[1]);
+}
+
+test('the installed design language spec is version 2.0.0', async () => {
+  const installed = JSON.parse(
+    await readFile(new URL('../node_modules/@flaxia/design-language/design-language.json', import.meta.url), 'utf8'),
+  ) as { version: string };
+  assert.equal(installed.version, '2.0.0');
+  assert.equal(spec.version, '2.0.0');
+});
+
+test('left nav width constants match the design language spec and tokens', () => {
+  const nav = spec.layout.columns.nav;
+  const light = spec.tokens.light;
+  assert.equal(LEFT_NAV_WIDTH_DEFAULT, pxValue(nav.default));
+  assert.equal(LEFT_NAV_WIDTH_MIN, pxValue(nav.min));
+  assert.equal(LEFT_NAV_WIDTH_MAX, pxValue(nav.max));
+  assert.equal(LEFT_NAV_WIDTH_DEFAULT, pxValue(light['--nav-width']));
+  assert.equal(LEFT_NAV_WIDTH_MIN, pxValue(light['--nav-width-min']));
+  assert.equal(LEFT_NAV_WIDTH_MAX, pxValue(light['--nav-width-max']));
+  assert.equal(light['--nav-width'], nav.default);
+  assert.equal(light['--nav-width-min'], nav.min);
+  assert.equal(light['--nav-width-max'], nav.max);
+  assert.equal(LEFT_NAV_WIDTH_VAR, '--flaxia-nav-width');
+  // Nav tokens are light-only; the dark theme inherits them.
+  assert.equal('--nav-width' in spec.tokens.dark, false);
+});
+
+test('font stacks have no monospace fallback in the spec', () => {
+  const stacks: ReadonlyArray<readonly [string, string]> = [
+    ['--font-sans', spec.tokens.light['--font-sans']],
+    ['--font-display', spec.tokens.light['--font-display']],
+  ];
+  for (const [token, value] of stacks) {
+    assert.ok(value.includes('Noto Sans'), `${token} should start with Noto Sans`);
+    assert.ok(!/monospace/i.test(value), `${token} must not fall back to monospace`);
+  }
+});
 
 test('design language spec is structurally valid', () => {
   assert.deepEqual(structure, []);

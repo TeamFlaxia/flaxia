@@ -50,7 +50,7 @@ docs/                       # Developer documentation
 - Navigation always goes through `src/lib/navigation.ts` (`goto`), never `history.pushState`.
 - Use Svelte 5 runes; remember `$derived` values are values, not functions.
 - Uploads: 25MB/file free, 128MB/file Flaxia+; files above 25MB use the chunked transport in `src/lib/upload.ts`.
-- Shell geometry: centred left 240–350px / centre 600px / right 350px; the right rail is hidden below 1200px and on surface pages.
+- Shell geometry: centred left nav 200–350px (default 240px, resizable, `--flaxia-nav-width`/`--nav-width`) / centre 600px / right 350px; the right rail is hidden below 1200px and on surface pages.
 - Keep `functions/** → src/**` imports at 0; share through `shared/`.
 
 ## Constraints (NON-NEGOTIABLE)

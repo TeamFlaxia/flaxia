@@ -2868,11 +2868,7 @@ body:has(.computers-page) {
   max-width: 100%;
   width: 100%;
   border-right: none;
-  background: radial-gradient(
-    ellipse 90% 80% at 50% 45%,
-    color-mix(in srgb, var(--backdrop-ink) 82%, transparent) 0%,
-    var(--bg-primary) 100%
-  ) !important;
+  background: radial-gradient(ellipse 90% 80% at 50% 45%, var(--backdrop-ink) 0%, var(--bg-primary) 100%) !important;
 }
 
 #app .main-container:has(.arcade-page) .arcade-header {

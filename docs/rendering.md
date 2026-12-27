@@ -254,7 +254,7 @@ Implemented:
   primitive can override a legacy rule by source order. The entry must stay
   **unlayered**: `index.html` inlines unlayered critical CSS, and unlayered
   declarations always beat layered ones, so an `@layer` wrapper silently
-  reverts the redesign (240px nav, 1200px container, unpadded post cards).
+  reverts the redesign (240px default nav, 1200px container, unpadded post cards).
   `tests/render/css-layers.test.ts` and the browser smokes guard this;
 - media ratios are reserved with `.fx-box` rather than hand-rolled aspect
   tricks: PostStage ZIP/SWF (16/9 and 4/3), ImagePreview 16:9, the data-saver
@@ -359,6 +359,7 @@ real build output, asserts that the bundle contains no `@layer` blocks, that a
 later rule wins on the source-order probe, and checks a 16:9 `.fx-box`
 geometry. Chromium and Firefox run locally; WebKit is not part of CI. The app
 shell smoke asserts that the real build still renders the legacy design
-(240px nav / 600px content / 350px right rail, 16px flat post rows) from
+(240px default nav — resizable 200–350px via `--flaxia-nav-width` — / 600px
+content / 350px right rail, 16px flat post rows) from
 the ordered stylesheet, without the initial loader and without horizontal
 overflow.

@@ -59,6 +59,9 @@
       --font-sans: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       --font-display: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+      --nav-width: 240px;
+      --nav-width-min: 200px;
+      --nav-width-max: 350px;
       --bg-primary: #ffffff;
       --bg-secondary: #f0fdf4;
       --bg-input: #f1f5f9;
@@ -148,7 +151,7 @@
     .initial-loader-content {
       text-align: center;
       color: var(--text-muted);
-      font-family: monospace;
+      font-family: var(--font-mono);
     }
     .initial-loader-spinner {
       width: 32px; height: 32px;
@@ -169,7 +172,7 @@
       margin: 0 auto;
     }
     .left-nav {
-      width: 240px; flex-shrink: 0; padding: 1rem;
+      width: var(--flaxia-nav-width, var(--nav-width, 240px)); flex-shrink: 0; padding: 1rem;
       border-right: 1px solid var(--border); background: var(--bg-primary);
       position: sticky; top: 0; height: 100vh; overflow-y: auto;
     }
@@ -189,7 +192,7 @@
       display: flex; align-items: center; padding: .75rem 1rem;
       background: transparent; border: none; border-radius: 9999px;
       color: var(--text-primary); cursor: pointer;
-      font-family: 'Noto Sans', monospace; font-size: 1rem; font-weight: 400;
+      font-family: var(--font-sans); font-size: 1rem; font-weight: 400;
       transition: background-color 0.2s ease, color 0.2s ease;
       text-align: left; width: 100%;
     }
@@ -198,7 +201,7 @@
     .nav-post-button {
       width: 100%; padding: .75rem 1rem; background: var(--accent);
       color: #000; border: none; border-radius: 9999px;
-      font-family: 'Noto Sans', monospace; font-size: 1rem; font-weight: bold;
+      font-family: var(--font-sans); font-size: 1rem; font-weight: bold;
       cursor: pointer; transition: background-color .2s;
     }
     .nav-post-button:hover { background: var(--accent-dark); }
@@ -208,7 +211,7 @@
       width: 100%; padding: .75rem 1rem .75rem 2.5rem;
       background: var(--bg-input); border: 1px solid var(--border);
       border-radius: 9999px; color: var(--text-primary);
-      font-family: 'Noto Sans', monospace; font-size: .875rem;
+      font-family: var(--font-sans); font-size: .875rem;
       outline: none; transition: border-color .2s;
     }
     .search-input:focus { border-color: var(--accent); }

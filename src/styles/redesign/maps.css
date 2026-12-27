@@ -171,7 +171,7 @@
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
+  background: var(--bg-primary);
   color: var(--text-primary);
   font-size: 13px;
 }
@@ -418,8 +418,8 @@
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-primary) 18%, transparent);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
 }
 
 .maps-route-panel .maps-panel-title {
@@ -460,8 +460,8 @@
   padding: 4px 6px 4px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--text-primary) 18%, transparent);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
 }
 
 .maps-place-search-icon {
@@ -519,7 +519,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-elevated);
-  box-shadow: 0 6px 20px color-mix(in srgb, var(--text-primary) 20%, transparent);
+  box-shadow: var(--shadow-md);
 }
 
 .maps-place-result {

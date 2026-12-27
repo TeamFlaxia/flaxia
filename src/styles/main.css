@@ -237,7 +237,7 @@ body {
   width: 100%;
 }
 .left-nav {
-  width: 240px;
+  width: var(--flaxia-nav-width, var(--nav-width, 240px));
   flex-shrink: 0;
   padding: 1rem;
   border-right: 1px solid var(--border);

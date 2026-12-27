@@ -1104,9 +1104,9 @@
   align-items: center;
   justify-content: center;
   /* Chrome controls: white/15 hairline on a white/10 wash (no blur). */
-  border: 1px solid color-mix(in srgb, var(--chrome-text) 15%, transparent);
+  border: 1px solid var(--chrome-line);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--chrome-text) 10%, transparent);
+  background: var(--chrome-fill);
   color: var(--chrome-text);
   cursor: pointer;
   z-index: 2;
@@ -1116,13 +1116,13 @@
 @media (hover: hover) {
   .fx-lightbox__close:hover,
   .fx-lightbox__nav:hover {
-    background: color-mix(in srgb, var(--chrome-text) 16%, transparent);
+    background: var(--chrome-line);
   }
 }
 
 .fx-lightbox__close:active,
 .fx-lightbox__nav:active {
-  background: color-mix(in srgb, var(--chrome-text) 22%, transparent);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .fx-lightbox__close {
@@ -1162,9 +1162,9 @@
   left: 50%;
   bottom: max(18px, env(safe-area-inset-bottom, 0px));
   padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--chrome-text) 15%, transparent);
+  border: 1px solid var(--chrome-line);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--chrome-text) 10%, transparent);
+  background: var(--chrome-fill);
   color: var(--chrome-text);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;

@@ -235,12 +235,14 @@ Arcade recommendations live in `functions/api/routes/games.ts`
 ## Layout
 
 ```
-┌─────────────┬──────────────────┬─────────────────┐
-│  Left Nav   │   Main Feed      │   Right Panel   │
-│  (240px)    │   (600px)        │   (350px)       │
-└─────────────┴──────────────────┴─────────────────┘
+┌────────────────────┬──────────────────┬─────────────────┐
+│  Left Nav          │   Main Feed      │   Right Panel   │
+│  (240px default,   │   (600px)        │   (350px)       │
+│   200–350px)       │                  │                 │
+└────────────────────┴──────────────────┴─────────────────┘
 ```
-- The shell is centred: `nav (240–350px) + centre (600px) + rail (350px)`.
+- The shell is centred: `nav (200–350px, default 240px, resizable via
+  --flaxia-nav-width / --nav-width) + centre (600px) + rail (350px)`.
 - The right rail is hidden below 1200px and on surface pages
   (settings/mail/maps/arcade/translate/notifications).
 - Mobile: Left Nav becomes a drawer, the bottom tab bar takes over, and the

@@ -85,7 +85,7 @@ CI run with npm).
 - Shared modules for sandbox rendering, R2 uploads, billing — no duplication
 - New API routes go in `functions/api/routes/*.ts` and are mounted in `functions/api/[[route]].ts`
 - New SNS UI code uses `flaxia-render` (source `packages/flaxia-render/`, app boundary `src/lib/render/index.ts`) and `src/lib/layout/`; `innerHTML` is not a rendering primitive for dynamic content (see `docs/rendering.md`)
-- UI colours come from the Flaxia design language (`@flaxia/design-language`, spec in the `flaxia-design-language` repo); do not add raw colour literals. `npm run check:design` enforces it (see `design/README.md`)
+- UI colours come from the Flaxia design language (`@flaxia/design-language`, spec in the `flaxia-design-language` repo); do not add raw colour literals. `npm run check:design` enforces it (see `design/README.md`). The package bundles three agent skills under `node_modules/@flaxia/design-language/skills/` — `flaxia-design`, `flaxia-design-review`, `flaxia-design-fix` — discovered via `opencode.jsonc` (`skills.paths`).
 
 ## Important Constraints
 - Post text: ≤ 200 characters for every stored post
@@ -94,7 +94,7 @@ CI run with npm).
 - Federation is **outbound-only at the UI level**: ActivityPub delivery/inbox and the signed reply/boost actions stay, but the inbound Federated timeline/Federated tab and remote profile views are removed. Inbound `Create` Notes are kept only as hidden mirrors; inbound Like/Announce still update counters. See `docs/activitypub.md`.
 - `allow-same-origin` banned on all iframes
 - CSP enforced via HTTP headers (not `<meta>`)
-- 3-column layout (240px / 600px / 350px)
+- 3-column layout (nav 200–350px, default 240px via `--flaxia-nav-width`/`--nav-width` tokens / 600px feed / 350px right rail)
 
 ## Billing (Stripe)
 - Only **Flaxia+** is sold. `flaxia_plus_plus` / `flaxia_sharp` exist in the DB but are not offered.
