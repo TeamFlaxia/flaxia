@@ -22,6 +22,7 @@ describe('settings/category-specs', () => {
       'crowd',
       'maps',
       'experimental',
+      'theia',
       'bug-report',
     ]);
     assert.equal(new Set(ids(SETTINGS_CATEGORY_SPECS)).size, SETTINGS_CATEGORY_SPECS.length);
@@ -52,6 +53,15 @@ describe('settings/category-specs', () => {
     assert.deepEqual(experimental.sections, ['experimental']);
     assert.equal(experimental.visibility, 'always');
 
+    const theia = SETTINGS_CATEGORY_SPECS.find((spec) => spec.id === 'theia');
+    assert.ok(theia);
+    assert.equal(theia.groupKey, 'settings.group_preferences');
+    assert.equal(theia.titleKey, 'settings.theia');
+    assert.equal(theia.descriptionKey, 'settings.theia_description');
+    assert.equal(theia.iconName, 'terminal');
+    assert.deepEqual(theia.sections, ['theia-credentials', 'theia-os']);
+    assert.equal(theia.visibility, 'signed-in');
+
     const bug = SETTINGS_CATEGORY_SPECS.find((spec) => spec.id === 'bug-report');
     assert.ok(bug);
     assert.equal(bug.groupKey, 'settings.group_other');
@@ -80,6 +90,7 @@ describe('settings/category-specs', () => {
       'crowd',
       'maps',
       'experimental',
+      'theia',
       'bug-report',
     ]);
   });
@@ -90,6 +101,12 @@ describe('settings/category-specs', () => {
     assert.equal(isSettingsCategoryVisible(billing, { signedIn: false }), false);
     assert.equal(isSettingsCategoryVisible(billing, { signedIn: true, isCapacitorApp: false }), true);
     assert.equal(isSettingsCategoryVisible(billing, { signedIn: true, isCapacitorApp: true }), false);
+
+    const theia = SETTINGS_CATEGORY_SPECS.find((spec) => spec.id === 'theia');
+    assert.ok(theia);
+    assert.equal(isSettingsCategoryVisible(theia, { signedIn: false }), false);
+    assert.equal(isSettingsCategoryVisible(theia, { signedIn: true, isCapacitorApp: false }), true);
+    assert.equal(isSettingsCategoryVisible(theia, { signedIn: true, isCapacitorApp: true }), true);
   });
 
   it('groups categories under their group key without reordering', () => {
@@ -98,7 +115,7 @@ describe('settings/category-specs', () => {
       groups.map((group) => [group.key, ids(group.items)]),
       [
         ['settings.group_account', ['account', 'security']],
-        ['settings.group_preferences', ['appearance', 'emoji', 'titles', 'maps', 'experimental']],
+        ['settings.group_preferences', ['appearance', 'emoji', 'titles', 'maps', 'experimental', 'theia']],
         ['settings.group_more', ['billing', 'crowd']],
         ['settings.group_other', ['bug-report']],
       ],
