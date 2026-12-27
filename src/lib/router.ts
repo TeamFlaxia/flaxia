@@ -26,11 +26,11 @@ export type RouteView =
   | 'billing-success'
   | 'billing-canceled'
   | 'download'
-  | 'computers'
   | 'mail'
   | 'mail-thread'
   | 'mail-compose'
-  | 'mail-settings';
+  | 'mail-settings'
+  | 'theia';
 
 export interface RouteInfo {
   view: RouteView;
@@ -150,11 +150,6 @@ export function parseRoute(path: string, search: string): RouteInfo | null {
   }
 
   // Settings route - requires auth
-  // Flaxia Computers - requires auth (one portable PC per Flaxia account)
-  if (cleanPath === '/computers') {
-    return { view: 'computers', postId: null, username: null, tag: null };
-  }
-
   if (cleanPath === '/settings') {
     return { view: 'settings', postId: null, username: null, tag: null };
   }
@@ -177,6 +172,11 @@ export function parseRoute(path: string, search: string): RouteInfo | null {
   }
   if (cleanPath === '/mail/settings') {
     return { view: 'mail-settings', postId: null, username: null, tag: null };
+  }
+
+  // Theia Workspace - requires auth
+  if (cleanPath === '/theia') {
+    return { view: 'theia', postId: null, username: null, tag: null };
   }
 
   // Billing routes

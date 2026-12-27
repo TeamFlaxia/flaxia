@@ -28,11 +28,6 @@ describe('navItemsFor', () => {
     assert.deepEqual(ids(true), ['home', 'explore', 'arcade', 'notifications', 'bookmarks']);
   });
 
-  it('leaves computers to the toolbox instead of the primary rail', () => {
-    assert.equal(ids(true).includes('computers'), false);
-    assert.equal(ids(false).includes('computers'), false);
-  });
-
   it('never returns duplicate ids', () => {
     for (const signedIn of [false, true]) {
       const list = ids(signedIn);
@@ -46,24 +41,20 @@ describe('navToolItemsFor', () => {
     assert.deepEqual(navToolItemsFor(false), []);
   });
 
-  it('keeps mail, translate and maps out of the toolbox until experimental features are on', () => {
+  it('keeps mail, translate, maps and theia out of the toolbox until experimental features are on', () => {
     assert.deepEqual(
       navToolItemsFor(true).map((item) => item.id),
       [],
     );
   });
 
-  it('adds mail, translate, maps and computers only when experimental features are on', () => {
+  it('adds mail, translate, maps and theia only when experimental features are on', () => {
     assert.deepEqual(
       navToolItemsFor(true, { experimentalFeatures: true }).map((item) => item.id),
-      ['mail', 'translate', 'maps', 'computers'],
+      ['mail', 'translate', 'maps', 'theia'],
     );
     assert.equal(
-      navToolItemsFor(true).some((item) => item.id === 'computers'),
-      false,
-    );
-    assert.equal(
-      navToolItemsFor(false, { experimentalFeatures: true }).some((item) => item.id === 'computers'),
+      navToolItemsFor(false, { experimentalFeatures: true }).some((item) => item.id === 'maps'),
       false,
     );
   });

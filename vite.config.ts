@@ -108,13 +108,12 @@ export default defineConfig({
           'default-src': ['self'],
           'object-src': ['none'],
           'base-uri': ['self'],
-          // Flaxia Computers runs unkernel in a blob: worker (the SDK inlines
-          // its kernel/CPU/WASI workers) and fetches the guest image and
-          // desktop disk from this origin. omt-router builds its route workers
-          // from data: URLs. Keep blob:/data: here and in script-src, and
-          // 'self' in connect-src (tests/csp-hashes.test.ts pins all of it).
-          // connect-src 'https:' already covers tiles.openfreemap.org, which
-          // both MapLibre and omt-router fetch.
+          // The in-browser runtime runs its kernel/CPU/WASI workers from
+          // blob: URLs (the SDK inlines them). omt-router builds its route
+          // workers from data: URLs. Keep blob:/data: here and in script-src,
+          // and 'self' in connect-src (tests/csp-hashes.test.ts pins all of
+          // it). connect-src 'https:' already covers tiles.openfreemap.org,
+          // which both MapLibre and omt-router fetch.
           'worker-src': ['self', 'blob:', 'data:', 'https://flaxia.app'],
           'connect-src': ['self', 'https:', 'wss:', 'blob:', 'data:'],
           'img-src': ['*', 'blob:', 'data:'],
@@ -122,7 +121,7 @@ export default defineConfig({
           'font-src': ['self', 'https://cdn.jsdelivr.net', 'https://fonts.gstatic.com', 'blob:'],
           'script-src': [
             'self',
-            // unkernel, wland and the GL/Vulkan renderers compile wasm;
+            // unkernel and the GL/Vulkan renderers compile wasm;
             // blob: covers the SDK's inlined workers and sandbox game assets.
             "'wasm-unsafe-eval'",
             'blob:',
@@ -156,7 +155,8 @@ export default defineConfig({
     {
       // vite dev has no _headers — apply the isolation headers the export
       // popup needs (SharedArrayBuffer / core-mt) to both the clean URL and
-      // the .html document Pages redirects away from.
+      // the .html document Pages redirects away from, plus the route-scoped
+      // isolation Theia's unkernel workspace needs.
       name: 'export-popup-dev-headers',
       configureServer(server) {
         server.middlewares.use((req, res, next) => {
@@ -165,7 +165,7 @@ export default defineConfig({
             res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
             res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
           }
-          if (path === '/computers' || path.startsWith('/computers/')) {
+          if (path === '/theia' || path.startsWith('/theia/')) {
             res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
             res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
             res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');

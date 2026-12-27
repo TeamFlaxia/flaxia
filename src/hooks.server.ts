@@ -307,8 +307,8 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
 
   // unkernel needs cross-origin isolation for JSPI/SharedArrayBuffer; keep it
-  // scoped to Computers instead of making COEP site-wide.
-  if (event.url.pathname === '/computers' || event.url.pathname.startsWith('/computers/')) {
+  // scoped to Theia instead of making COEP site-wide.
+  if (event.url.pathname === '/theia' || event.url.pathname.startsWith('/theia/')) {
     const headers = new Headers(pageResponse.headers);
     headers.set('Cross-Origin-Opener-Policy', 'same-origin');
     headers.set('Cross-Origin-Embedder-Policy', 'require-corp');

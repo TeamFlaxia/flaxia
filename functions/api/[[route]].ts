@@ -28,6 +28,7 @@ import searchRouter from './routes/search';
 import stampsRouter from './routes/stamps';
 import tagsRouter from './routes/tags';
 import testsRouter from './routes/tests';
+import theiaRouter from './routes/theia';
 import titlesRouter from './routes/titles';
 import translateRouter from './routes/translate';
 import usersRouter from './routes/users';
@@ -69,6 +70,10 @@ export type Bindings = {
   MAIL_INTERNAL_SECRET?: string;
   MAIL_DOMAIN?: string;
   MAPS_STYLE_URL?: string;
+  /** Wisp proxy ticket signing secret (shared with flaxia-wisp). */
+  WISP_TICKET_SECRET?: string;
+  WISP_URL?: string;
+  WISP_LLM_URL?: string;
 };
 
 type Variables = {
@@ -176,6 +181,9 @@ app.route('/api', vaultRouter);
 
 // Mail proxy (extracted to routes/mail.ts) — see docs/mail.md
 app.route('/api/mail', mailRouter);
+
+// Theia / Wisp ticket issuance (extracted to routes/theia.ts) — see docs/theia.md
+app.route('/api/theia', theiaRouter);
 
 // Public translation (extracted to routes/translate.ts) — Light Inference backend path
 app.route('/api', translateRouter);

@@ -36,8 +36,6 @@ Flaxia は次のオープンソースプロジェクトの上に成り立って�
 - [Hono](https://hono.dev/) — API フレームワーク
 - [Cloudflare Workers / Pages / D1 / R2](https://workers.cloudflare.com/) — 実行環境、ホスティング、データベース、ストレージ
 - [unkernel](https://github.com/TeamFlaxia/unkernel) — ブラウザ内 Linux（WebAssembly）
-- [wland](https://github.com/pithings/wland) — ゲストのウィンドウをページへ届ける Wayland コンポジタ
-- [wterm](https://wterm.dev/) — ターミナル
 - [PDF.js](https://mozilla.github.io/pdf.js/) — PDF 表示
 - [MapLibre GL JS](https://maplibre.org/) — 地図
 - [KaTeX](https://katex.org/) — 数式

@@ -55,7 +55,14 @@ CC_DOMAINS = ""
 WEB_EMBEDDINGS_ENABLED = "0"
 CROWD_ORCHESTRATOR_URL = "https://crowd.flaxia.app"
 MAIL_DOMAIN = "flaxia.app"
+WISP_URL = "wss://wisp.flaxia.app/"
+WISP_LLM_URL = "https://wisp.flaxia.app/llm"
 MAPS_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+
+# Wisp proxy ticket signing secret (docs/wisp.md). Set the same value on Pages
+# and the Wisp Worker:
+#   npx wrangler pages secret put WISP_TICKET_SECRET --project-name flaxia
+#   npx wrangler secret put WISP_TICKET_SECRET --config wisp-worker/wrangler.toml
 
 # Keep file-source scanning disabled until the Crowd worker/node release is deployed.
 CROWD_SCAN_FILE_SOURCES = "0"

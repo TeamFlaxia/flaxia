@@ -20,6 +20,7 @@
     "src/lib/svelte/arcade/*.svelte",
     "src/lib/svelte/media/*.svelte",
     "src/lib/svelte/ui/*.svelte",
+    "src/lib/svelte/theia/*.svelte",
     "src/lib/svelte/**/*.ts",
     "src/lib/mail/**/*.ts",
     "src/lib/profile/**/*.ts",

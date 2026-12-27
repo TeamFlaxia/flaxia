@@ -1,0 +1,122 @@
+// Flaxia Theia harness core: shared types for tools, approvals, sessions,
+// skills, plugins and model providers. Pure TypeScript (no browser/DOM/Node
+// APIs) so the harness runs in the page and in Node unit tests.
+
+export type TheiaActionKind =
+  | 'read'
+  | 'write'
+  | 'execute'
+  | 'delete'
+  | 'send'
+  | 'share'
+  | 'post'
+  | 'pay'
+  | 'credential'
+  | 'security';
+
+export type TheiaApprovalDecision = 'allow-once' | 'allow-conversation' | 'allow-always' | 'deny';
+
+/** Token usage attached to assistant messages. */
+export interface TheiaUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+}
+
+/** A minimal JSON-schema subset used by tool manifests. */
+export interface TheiaJsonSchema {
+  type?: 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolean' | 'null';
+  description?: string;
+  properties?: Record<string, TheiaJsonSchema>;
+  required?: readonly string[];
+  items?: TheiaJsonSchema;
+  enum?: readonly unknown[];
+}
+
+export interface TheiaToolCall {
+  callId: string;
+  tool: string;
+  args: unknown;
+  operationId?: string;
+}
+
+export interface TheiaToolPresentation {
+  kind?: 'text' | 'command' | 'json';
+  title?: string;
+  text?: string;
+  exitCode?: number | null;
+}
+
+export interface TheiaToolContext {
+  /** Aborted when the caller cancels or the tool's timeout expires. */
+  signal: AbortSignal;
+  /** Stable id of this operation (idempotent receipts key on it). */
+  operationId: string;
+  tool: string;
+  sessionId?: string;
+}
+
+export interface TheiaToolOutput {
+  output: unknown;
+  presentation?: TheiaToolPresentation;
+}
+
+export interface TheiaToolDefinition {
+  name: string;
+  description: string;
+  parameters: TheiaJsonSchema;
+  actionKind: TheiaActionKind;
+  /** Per-tool timeout; the runtime defaults to 30 seconds. */
+  timeoutMs?: number;
+  execute(ctx: TheiaToolContext, args: Record<string, unknown>): Promise<TheiaToolOutput>;
+}
+
+export interface TheiaApprovalRequest {
+  id: string;
+  tool: string;
+  actionKind: TheiaActionKind;
+  summary: string;
+  argsPreview: string;
+  contentHash: string;
+}
+
+export type TheiaProviderId = 'opencode-go' | 'commandcode' | 'openrouter' | 'byom';
+
+/** Encrypted Vault payload for one provider credential (docs/theia.md §7). */
+export interface TheiaProviderCredential {
+  provider: TheiaProviderId;
+  apiKey: string;
+  baseUrl?: string;
+  defaultModel?: string;
+}
+
+export interface TheiaSkill {
+  name: string;
+  description: string;
+  whenToUse?: string;
+  disableModelInvocation: boolean;
+  userInvocable: boolean;
+  tools: string[];
+  body: string;
+  source?: string;
+}
+
+export interface TheiaPanelSpec {
+  id: string;
+  title: string;
+}
+
+export type TheiaPluginStatus = 'active' | 'planned';
+
+export interface TheiaPluginManifest {
+  id: string;
+  title: string;
+  description?: string;
+  status?: TheiaPluginStatus;
+  tools?: readonly string[];
+  skills?: readonly string[];
+  panels?: readonly TheiaPanelSpec[];
+  uiComponents?: readonly string[];
+  uiFunctions?: readonly string[];
+  uiActions?: readonly string[];
+}

@@ -23,18 +23,11 @@ npx flaxia-design update --force                      # scan 範囲が広がっ�
 - `src/styles/**/*.css`, `src/app.css`
 - `index.html`, `src/app.html`（クリティカルインライン CSS）
 - `src/routes/**/*.svelte`, `src/lib/svelte/*.svelte`,
-  `src/lib/svelte/{arcade,media,ui}/*.svelte`（`src/lib/svelte/computers/**`
-  はレトロ OS スキンなので除外）
+  `src/lib/svelte/{arcade,media,ui}/*.svelte`
 - `src/lib/svelte/**/*.ts`, `src/lib/mail/**/*.ts`, `src/lib/profile/**/*.ts`,
   `src/components/**/*.ts`, および UI 色を持つ `src/lib/*.ts`（個別列挙:
   `file-preview`, `pdf-viewer-page`, `data-saver`, `flash-player-document`,
   `link-preview`, `zip-executor`, `zip-ui-utils`）
-
-仕様の `enforcement.outOfScope` に合わせて `src/lib/computers/**` と
-`src/lib/svelte/computers/**` は scan しない（`xp.css` を含むレトロ OS の
-視覚言語）。トップレベルにある `src/lib/svelte/ComputersPage.svelte` と
-`ComputersBootScreen.svelte` は正のパターンでは除外できないため、
-baseline にレトロ OS の色として記録されている。
 
 除外している生成物・既知の抽出誤検出:
 

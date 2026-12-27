@@ -16,8 +16,5 @@
   "functions/lib/flaxia-auth.ts": 678,
   "functions/lib/render-html.ts": 704,
   "functions/lib/web-index.ts": 566,
-  "functions/lib/wvfs-zip-server.ts": 1088,
-  "src/lib/computers/apps/agents/ollama.ts": 561,
-  "src/lib/computers/apps/media/vlc.ts": 546,
-  "src/lib/computers/shell/keys.ts": 503
+  "functions/lib/wvfs-zip-server.ts": 1088
 }

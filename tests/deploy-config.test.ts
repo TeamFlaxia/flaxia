@@ -157,8 +157,6 @@ test('bundles stay within budget (initial entry + total JS)', async (t) => {
   assert.ok(entry <= 200 * 1024, `initial entry grew past budget: ${entry} bytes`);
   // The budget counts lazy chunks too. MapLibre (engine + worker) is only
   // fetched when /maps opens, but it is still part of the shipped client JS.
-  // Flaxia Computers adds the unkernel/wland/@wterm client runtime on the
-  // /computers route: it is lazy-loaded, yet still ships in the client JS.
   // omt-router adds the tile-graph A* fallback for /maps outside packed cities
   // (~606 KB minified / ~189 KB gzip), so the ceiling moved from 5 to 5.5 MiB.
   assert.ok(total <= 5.5 * 1024 * 1024, `total client JS grew past budget: ${total} bytes`);

@@ -26,6 +26,7 @@ repo:
 | Sandbox Worker (`flaxia-sandbox`) | `wrangler.sandbox.toml` | `npm run deploy:sandbox` |
 | DO Worker (`notif-stream`) | `do-worker/wrangler.toml` | `npm run deploy:do` |
 | Multiplayer Worker (`multiplayer-worker`) | `multiplayer-worker/wrangler.toml` | `npm run deploy:multiplayer` |
+| Wisp Worker (`flaxia-wisp`, `wisp.flaxia.app`) | `wisp-worker/wrangler.toml` | `npm run deploy:wisp` |
 | Status Worker (`status.flaxia.app`) | `status-worker/wrangler.toml.example`（設定は未作成） | 現在デプロイ不可（下記参照） |
 
 Repo / データ所有 / secret / デプロイ順の全体像は
@@ -292,6 +293,32 @@ npm run deploy:sandbox
 
 The sandbox worker serves ZIP/HTML5 content from R2 at the sandbox origin (`sandbox.flaxia.app`).
 
+## Wisp Worker (`flaxia-wisp`)
+
+Theia の Wisp v1 プロキシ（`wisp.flaxia.app`、WebSocket で TCP を多重化）と実験的
+LLM API forwarder（`https://wisp.flaxia.app/llm/<provider>/...`）を提供する Worker です。
+契約は `docs/wisp.md`、設定は `wisp-worker/wrangler.toml`、実装は `wisp-worker/src/` にあります。
+
+```bash
+npm run deploy:wisp
+# This runs:
+# wrangler deploy --config wisp-worker/wrangler.toml
+```
+
+`wisp-worker/wrangler.toml` の `routes` でカスタムドメイン `wisp.flaxia.app` を宣言しています。
+初回デプロイ時に `wisp.flaxia.app` がこの Worker のカスタムドメインとして Cloudflare に割り当てられることを確認してください（`wisp.flaxia.app/*` を Pages にルーティングしないこと）。
+
+チケット署名 secret は Pages と Wisp Worker で同じ値に設定します（`WISP_TICKET_SECRET`）。
+未設定の間は `POST /api/theia/wisp-ticket` と Wisp Worker の認証が必要なリクエストが 503 を返します。
+
+```bash
+npx wrangler secret put WISP_TICKET_SECRET --config wisp-worker/wrangler.toml
+npx wrangler pages secret put WISP_TICKET_SECRET --project-name flaxia
+```
+
+`wisp-worker/wrangler.toml` の `compatibility_date` は `2026-06-02` 固定です（デプロイ時に上書きしないこと）。
+Pages 側の vars `WISP_URL` / `WISP_LLM_URL` は `wrangler.toml` で管理しています。
+
 ## Status Worker (`status.flaxia.app`)
 
 `status.flaxia.app` は Flaxia の各コンポーネント（Web / API / 認証 / Crowd）を定期チェックする
@@ -378,6 +405,7 @@ wrangler tail --config wrangler.worker.toml
 - `wrangler.toml` binds `notif-stream` and `multiplayer-worker` by script name, and `AUTH_SERVICE` / `MAIL_SERVICE` by service name — deploy those services first
 - Mail deploys before Pages (Pages only needs `MAIL_SERVICE` plus the HMAC secrets)
 - Environment-specific config is handled via Wrangler secrets/vars, not `.env` files in production
+- Wisp (`flaxia-wisp`) is an independent Worker; `WISP_TICKET_SECRET` must match between Pages and `wisp-worker/wrangler.toml`
 
 ## ActivityPub delivery dead-letter queue (#141)
 

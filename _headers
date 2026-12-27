@@ -28,15 +28,15 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
 
-# Flaxia Computers: unkernel needs JSPI + SharedArrayBuffer (cross-origin
-# isolation) and serves the read-only Debian image from the same origin.
-# Scoped to Computers; COEP site-wide would break third-party frames/images.
-/computers
+# Flaxia Theia: unkernel needs JSPI + SharedArrayBuffer (cross-origin
+# isolation) and serves the read-only Alpine image from the same origin.
+# Scoped to Theia; COEP site-wide would break third-party frames/images.
+/theia
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
 
-/computers/*
+/theia/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin

@@ -1,7 +1,7 @@
 # UI一貫性監査と修正プラン
 
 - 調査日: 2026-12-26（`flaxia` HEAD `18846dff` 時点の作業ツリー）
-- 対象: SNS本体UI（SvelteKit 5）。Flaxia Computers（XPスキン）とArcadeは意図的サブブランドとして本文の統一対象外（§6例外登録表）
+- 対象: SNS本体UI（SvelteKit 5）。Arcadeは意図的サブブランドとして本文の統一対象外（§6例外登録表）
 - 結論: **色は既に統制済みで、不整合の本体は色ではない。** 共有プリミティブ不在、3世代CSSの重なり、コンポーネント毎の ad-hoc な状態／モーション／ドロップダウン実装、そして「広告されているのに存在しない ⌘K」が実害である。React製ライブラリは直接導入せず、仕様・API・レビュー観点をSvelteネイティブに移植する。
 
 ---
@@ -41,15 +41,14 @@
 
 - 自前トースト `src/lib/toast.ts` は良質: 最大4件スタック、hoverで残り時間を保持してポーズ、errorは `role=alert`/assertive、その他polite、`prefers-reduced-motion` 対応、FLIPによるスタック繰り上がり。
 - しかし並行実装が残る:
-  - `window.alert` / `alert` **14件**（`SettingsAccountSection.svelte` 5件、`AdminUsersTab.svelte` 3件、`AdminAdsTab.svelte` 2件、`SettingsPasswordSection.svelte`、`SettingsBillingSection.svelte` 等）と `confirm` **4件**（`ComputersPage.svelte` の `window.confirm('Reboot Flaxia Computers?')` のような直書き英語フォールバック含む）。
+  - `window.alert` / `alert` **14件**（`SettingsAccountSection.svelte` 5件、`AdminUsersTab.svelte` 3件、`AdminAdsTab.svelte` 2件、`SettingsPasswordSection.svelte`、`SettingsBillingSection.svelte` 等）と `confirm` **4件**。
   - `src/lib/sandbox-bridge.ts` のスコア表示は、`innerHTML`＋インラインスタイル＋`zIndex=1000` の独自トースト。
-  - Computers画面の `xp-toast` / `xp-boot-toast` は独自CSSアニメーション（これはサブブランド側なので例外扱いにする）。
 - 優れた `createConfirmDialog`（`src/lib/confirm-dialog.ts`、alertdialog・フォーカストラップ・復元・scroll lock完備）が存在し12ファイルで使われているのに、同じ設定画面群で `alert()` が混在する。見た目と言葉の両方が割れる。
 
 ### P1 — 共有プリミティブが存在しない（最大の構造要因）
 
 - Svelte側に Button / Input / Select / Switch / Dialog / Menu / Popover / Tooltip / EmptyState / Skeleton / Spinner の共有部品が無い。あるのはCSSクラスと画面毎の再実装。
-- ボタン亜種が画面系統ごとに独立定義されている: `fx-btn --primary/--secondary`（主にconfirm-dialog用）、`mail-button --primary/--secondary/--ghost`、`vault-button`、`profile-button`、`ads-btn`、`composer-file-button`、`arcade-action-btn`、`alerts-btn`、`xp-button` 等。padding・radius・hover・disabled・focusが系統ごとに違う。
+- ボタン亜種が画面系統ごとに独立定義されている: `fx-btn --primary/--secondary`（主にconfirm-dialog用）、`mail-button --primary/--secondary/--ghost`、`vault-button`、`profile-button`、`ads-btn`、`composer-file-button`、`arcade-action-btn`、`alerts-btn` 等。padding・radius・hover・disabled・focusが系統ごとに違う。
 - モーダルも3方式が併存する: ①命令形 `createModalOverlay`（`src/lib/modal-overlay.ts`、`src/lib/modals/`）②`createConfirmDialog` ③Svelteコンポーネント毎の自前backdrop／focus／Escape（`<style>` ブロックを持つ49ファイルのうちモーダル類が多数）。フォーカス復帰やEscapeの細部が方式ごとに微妙に違う。
 - ドロップダウン配置ロジックが複製されている: `positionDropdown` 相当が `PostComposer.svelte` と `ReplyComposer.svelte`（各々メンション候補の手計算配置）、`PostActions.svelte`、`LeftNav.svelte` に独立実装され、衝突回避（flip/clamp/近傍配置）の方針が揃っていない。
 
@@ -131,7 +130,7 @@
 - **Dialog基盤**: `modal-overlay` / `modal-state` の振る舞い（フォーカストラップ、Escape、復帰、scroll lock）をSvelte部品として包み、画面毎の自前backdrop実装を置換する。`createConfirmDialog` はこの基盤の上に寄せる（命令形APIは互換維持）。
 - **Menu/Popover基盤**: アンカー配置（flip/shift/近傍クランプ）、外側クリック・Escape、矢印キー、aria属性を単一実装にする。移行順: メンション候補（Post/Replyの複製解消）→ `PostActions` → `LeftNav` メニュー → 検索サジェスト（`SearchPage.svelte`）。
 - **トースト拡張（SonnerのAPI着想のみ）**: `showToast(message, { variant, action: {label, onClick}, duration, id })` を後方互換で拡張（既存の `isError: boolean` を非推奨化）。hoverに加えfocusでもポーズ、`id` による更新・重複抑制。actionは主に Undo 用途。
-- **alert/confirm の撲滅**: 設定・管理画面の `alert()` をトースト／確認ダイアログへ移行（`SettingsAccountSection`、`AdminUsersTab`、`AdminAdsTab`、`SettingsPasswordSection`、`SettingsBillingSection`）。Computers画面の `window.confirm` も確認ダイアログへ（見た目はXPスキン側に寄せてよいが、nativeダイアログは使わない）。最終形として「許可リスト以外で `alert/confirm` 禁止」のガードテストをPhase 1のラチェットに載せる。
+- **alert/confirm の撲滅**: 設定・管理画面の `alert()` をトースト／確認ダイアログへ移行（`SettingsAccountSection`、`AdminUsersTab`、`AdminAdsTab`、`SettingsPasswordSection`、`SettingsBillingSection`）。最終形として「許可リスト以外で `alert/confirm` 禁止」のガードテストをPhase 1のラチェットに載せる。
 - `sandbox-bridge.ts` のスコア表示は、iframe位置に追従する挙動を保ったままトースト層の `anchor` オプションに寄せ、独自 `innerHTML` を除去する。
 
 ### Phase 3 — トークンとモーションの統一
@@ -201,7 +200,6 @@ npx impeccable detect src/ --sarif
 
 | 対象 | 理由 | 扱い |
 |---|---|---|
-| Flaxia Computers（`src/lib/computers/xp.css`、`src/lib/svelte/computers/`、`ComputersPage.svelte` のXP部品） | Windows XP風サブブランドとして意図的に独立した世界 | トークン監査から除外。ただし native `alert/confirm` は使わない（Phase 2） |
 | Arcade（`src/lib/svelte/arcade/`） | ゲーム画面として独立した演出を持つ | 統一はボタン等の最小限に留め、演出は対象外 |
 | 投稿テキスト色（Flaxia+カラー＋rainbow、`--post-color-*` / `--post-rainbow`） | 製品機能として定義済み、コントラスト検証済み | design-language側の定義を正典とし、監査対象外の登録色にする |
 | 生成物（`*.generated.ts`、pdfjs/sdk同梱） | 手書きでない | 全監査から除外 |
@@ -255,7 +253,6 @@ npx impeccable detect src/ --sarif
 | `broken-image` | 4 | `ImagePreview.svelte`、`PostComposer.svelte`、`ImageLightbox.svelte`、`StageThumbnail.svelte` の `<img>`。いずれも `src` をマークアップに持たず `bind:this` 経由で命令的に設定する書き方であり、走査時点では「壊れた画像」に見える。誤検出の可能性が高いが、**予約枠（fx-box）で寸法を保証しているか**は別途確認する価値がある（出典の layout-shift カタログの画像項） |
 | `side-tab` | 3 | `main.css:1264` の `border-left: 4px solid var(--accent)`（引用カード等の意図的装飾）ほか。未読行の左端ストライプ（mail）は意味のある指標なので、削除ではなく「意図的」として例外登録する候補 |
 | `border-accent-on-rounded` | 1 | `main.css:5000`。要確認 |
-| `overused-font` | 2 | どちらもComputers側（`xp.css` のArial、`nitro.ts` の Geist Mono）で、§6の例外登録表で既に除外対象。**検出器をそのままCIゲートにすると例外画面で恒常的に失敗するため、ignore設定（理由付き）で除外する設計が要る**ことを実測で確認した |
 
 所見: impeccable のソース走査は「slopの見た目の癖」検出に寄っており、Flaxiaの本当の課題（部品不在、状態の欠落、死んだショートカット広告）は拾わない。逆に言えば、**置き場所は lint の補完（新規指摘のみ失敗）であって、統一作業そのものの代わりにはならない**。統一の進捗は§8の棚卸し表と `ui-baseline` の残量で測る。
 

@@ -16,8 +16,8 @@ export const BOTTOM_NAV_ITEMS = [
 ] as const satisfies readonly BottomNavItem[];
 
 /**
- * Tabs for the mobile bar. Computers is deliberately not one of them: it is a
- * toolbox entry, and the bar keeps only the primary destinations.
+ * Tabs for the mobile bar. Only the primary destinations appear; tools and
+ * other drawer-only entries are not tabs here.
  */
 export function bottomNavItemsFor(): BottomNavItem[] {
   return [...BOTTOM_NAV_ITEMS];

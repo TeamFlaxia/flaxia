@@ -8,15 +8,18 @@ declare global {
       cf?: IncomingRequestCfProperties;
     }
   }
+
+  interface ImportMetaEnv {
+    /** `native` for the Tauri/Capacitor static build; absent for the web Worker. */
+    readonly BUILD_TARGET?: string;
+    readonly VITE_THEIA_IMAGE_URL?: string;
+    readonly VITE_THEIA_WISP_SERVERS?: string;
+    readonly VITE_THEIA_DEVICES?: string;
+  }
+
+  interface ImportMeta {
+    readonly env: ImportMetaEnv;
+  }
 }
 
 export {};
-
-interface ImportMetaEnv {
-  /** `native` for the Tauri/Capacitor static build; absent for the web Worker. */
-  readonly BUILD_TARGET?: string;
-}
-
-interface ImportMeta {
-  readonly env: ImportMetaEnv;
-}

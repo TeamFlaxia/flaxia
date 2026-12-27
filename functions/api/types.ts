@@ -37,6 +37,10 @@ export type Bindings = {
   MAIL_SERVICE?: Fetcher;
   MAIL_INTERNAL_SECRET?: string;
   MAIL_DOMAIN?: string;
+  /** Wisp proxy ticket signing secret (shared with flaxia-wisp). */
+  WISP_TICKET_SECRET?: string;
+  WISP_URL?: string;
+  WISP_LLM_URL?: string;
   /** Login UI origin. Override for local development. */
   AUTH_UI_ORIGIN?: string;
   NOTIFICATION_STREAM?: DurableObjectNamespace;
