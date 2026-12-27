@@ -14,6 +14,7 @@ test('Tailwind theme tokens mirror the legacy palette', () => {
   assert.match(tokens, /@theme\s*\{/, 'src/app.css must define an @theme block');
   const pairs = [
     ['--font-sans', '--font-sans'],
+    ['--font-display', '--font-display'],
     ['--bg-primary', '--color-bg-primary'],
     ['--border', '--color-border'],
     ['--text-primary', '--color-text-primary'],
