@@ -298,6 +298,45 @@ describe('TheiaAgent turns', () => {
     assert.equal(assistantEvents(sessionLog.events).length, 2);
   });
 
+  it('records a tool/result error for an unknown tool call and continues', async () => {
+    const { sessionLog, tools } = setup({ tools: [] });
+    const { stream, requests } = makeStream([
+      {
+        events: [
+          {
+            type: 'done',
+            content: '',
+            toolCalls: [{ callId: 'c-missing', tool: 'missing_tool', args: { x: 1 } }],
+          },
+        ],
+      },
+      { events: [{ type: 'done', content: 'Handled the missing tool', toolCalls: [] }] },
+    ]);
+    const agent = new TheiaAgent({ tools, stream, sessionLog, now: () => 1 });
+    const result = await agent.runTurn({ userText: 'use missing', credential });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.text, 'Handled the missing tool');
+    assert.equal(requests.length, 2);
+    const second = requests[1].messages;
+    const toolMessage = second[second.length - 1];
+    assert.equal(toolMessage.role, 'tool');
+    if (toolMessage.role === 'tool') {
+      assert.equal(toolMessage.tool_call_id, 'c-missing');
+      assert.match(toolMessage.content ?? '', /Unknown Theia tool/);
+    }
+    const resultEvent = sessionLog.events.find((event) => event.type === 'tool/result' && event.callId === 'c-missing');
+    assert.ok(resultEvent && resultEvent.type === 'tool/result');
+    if (resultEvent && resultEvent.type === 'tool/result') assert.equal(resultEvent.isError, true);
+    const derived = sessionLog.deriveMessages();
+    assert.equal(
+      derived.filter(
+        (message) => message.role === 'assistant' && message.toolCalls?.some((call) => call.callId === 'c-missing'),
+      ).length,
+      1,
+    );
+    assert.equal(derived.filter((message) => message.role === 'tool' && message.callId === 'c-missing').length, 1);
+  });
+
   it('handles multiple tool calls sequentially', async () => {
     const order: string[] = [];
     const first = makeTool('first_tool', 'read', () => {

@@ -234,6 +234,34 @@ export class TheiaAgent {
             sessionId: request.sessionId ?? this.#sessionId,
           });
         } catch (error) {
+          // Unknown tools throw before the runtime logs anything; pair every
+          // tool call in the assistant message with a tool/result error so the
+          // next model request stays valid.
+          const hasResult = this.sessionLog.events.some(
+            (event) => event.type === 'tool/result' && event.callId === call.callId,
+          );
+          if (!hasResult) {
+            const hasCall = this.sessionLog.events.some(
+              (event) => event.type === 'tool/call' && event.callId === call.callId,
+            );
+            if (!hasCall) {
+              this.sessionLog.append({
+                type: 'tool/call',
+                callId: call.callId,
+                tool: call.tool,
+                args: call.args,
+                operationId: call.operationId ?? call.callId,
+              });
+            }
+            this.sessionLog.append({
+              type: 'tool/result',
+              callId: call.callId,
+              tool: call.tool,
+              output: { error: error instanceof Error ? error.message : String(error) },
+              isError: true,
+            });
+            flush();
+          }
           if (error instanceof TheiaToolError && error.code === 'aborted') {
             return finish('aborted', 'aborted', finalContent);
           }
@@ -242,7 +270,8 @@ export class TheiaAgent {
             flush();
             throw error;
           }
-          // The runtime already recorded the failure result the model will see.
+          // The runtime already recorded the failure result the model will see
+          // (or the error result above pairs an unknown tool call).
         }
         flush();
         if (request.signal?.aborted) return finish('aborted', 'aborted', finalContent);
