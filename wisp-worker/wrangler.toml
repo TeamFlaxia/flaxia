@@ -1,0 +1,16 @@
+name = "flaxia-wisp"
+main = "src/index.ts"
+compatibility_date = "2026-06-02"
+compatibility_flags = ["nodejs_compat"]
+
+routes = [
+  { pattern = "wisp.flaxia.app", custom_domain = true }
+]
+
+[vars]
+ENVIRONMENT = "production"
+WISP_ALLOWED_ORIGINS = "https://flaxia.app"
+
+# Wisp ticket signing secret (docs/wisp.md). Must be the same value as the
+# Pages project's WISP_TICKET_SECRET:
+#   npx wrangler secret put WISP_TICKET_SECRET --config wisp-worker/wrangler.toml
