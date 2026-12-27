@@ -120,6 +120,7 @@ const groups = {
     'theia-models',
     'theia-dev-tools',
     'theia-credentials',
+    'theia-model-client',
     // Federated prior reflection (pure unit test, no dev server required).
     'federated',
   ],
