@@ -7,13 +7,7 @@ import { Hono } from 'hono';
 import { createWispTicket } from '../../../shared/wisp-ticket.ts';
 import { checkRateLimit } from '../../lib/rate-limit.ts';
 import { requireAuth } from '../helpers.ts';
-import type { Bindings as SharedBindings, Variables } from '../types.ts';
-
-type Bindings = SharedBindings & {
-  WISP_TICKET_SECRET?: string;
-  WISP_URL?: string;
-  WISP_LLM_URL?: string;
-};
+import { type Bindings, bindingsFromContext, type Variables } from '../types.ts';
 
 const WISP_TICKET_TTL_SECONDS = 300;
 
@@ -23,10 +17,11 @@ theia.post('/wisp-ticket', requireAuth, async (c) => {
   c.header('Cache-Control', 'no-store');
   const user = c.get('user');
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
-  const secret = c.env.WISP_TICKET_SECRET;
+  const env = bindingsFromContext(c);
+  const secret = env.WISP_TICKET_SECRET;
   if (!secret) return c.json({ error: 'wisp_ticket_unconfigured' }, 503);
 
-  const allowed = await checkRateLimit(c.env.CACHE, `theia:wisp-ticket:${user.id}`, {
+  const allowed = await checkRateLimit(env.CACHE, `theia:wisp-ticket:${user.id}`, {
     maxRequests: 30,
     windowSeconds: 60,
     failureMode: 'closed',
@@ -40,8 +35,8 @@ theia.post('/wisp-ticket', requireAuth, async (c) => {
     ticket,
     expiresAt,
     ttlSeconds: WISP_TICKET_TTL_SECONDS,
-    wispUrl: c.env.WISP_URL ?? 'wss://wisp.flaxia.app/',
-    llmBaseUrl: c.env.WISP_LLM_URL ?? 'https://wisp.flaxia.app/llm',
+    wispUrl: env.WISP_URL ?? 'wss://wisp.flaxia.app/',
+    llmBaseUrl: env.WISP_LLM_URL ?? 'https://wisp.flaxia.app/llm',
   });
 });
 
