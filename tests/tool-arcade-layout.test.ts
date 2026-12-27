@@ -16,6 +16,7 @@ const TOOL_PAGES = [
 ] as const;
 
 const OVERRIDES = '../src/styles/legacy/overrides.css';
+const PAGES_CSS = '../src/styles/redesign/pages.css';
 
 /** The block appended after the Arcade QoL rules in overrides.css. */
 function toolLayoutBlock(): string {
@@ -108,7 +109,7 @@ describe('Arcade-style layout for tool pages', () => {
 
     // And the mail right-rail rule it mirrors is untouched.
     assert.match(
-      read(OVERRIDES),
+      read(PAGES_CSS),
       /\.main-container:has\(\.mail-page\) \.right-panel,\s*\n\.main-container:has\(\.mail-thread-page\) \.right-panel,/,
     );
   });
