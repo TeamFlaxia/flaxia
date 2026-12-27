@@ -140,6 +140,39 @@ export class TheiaAgent {
       flush();
       return { turnId, status, text };
     };
+    // Every tool_call in an assistant message must have a matching tool/result
+    // before the turn can end, even on abort or a thrown error: otherwise the
+    // next model request would carry dangling tool_calls.
+    const pairToolResults = (calls: readonly TheiaToolCall[], startIndex: number, reason: string): void => {
+      for (let index = startIndex; index < calls.length; index += 1) {
+        const call = calls[index];
+        if (!call) continue;
+        const hasResult = this.sessionLog.events.some(
+          (event) => event.type === 'tool/result' && event.callId === call.callId,
+        );
+        if (hasResult) continue;
+        const hasCall = this.sessionLog.events.some(
+          (event) => event.type === 'tool/call' && event.callId === call.callId,
+        );
+        if (!hasCall) {
+          this.sessionLog.append({
+            type: 'tool/call',
+            callId: call.callId,
+            tool: call.tool,
+            args: call.argsError ? {} : call.args,
+            operationId: call.operationId ?? call.callId,
+          });
+        }
+        this.sessionLog.append({
+          type: 'tool/result',
+          callId: call.callId,
+          tool: call.tool,
+          output: { error: reason },
+          isError: true,
+        });
+      }
+      flush();
+    };
 
     this.sessionLog.append({ type: 'turn/start', turnId });
     this.sessionLog.append({ type: 'user/message', text: request.userText });
@@ -202,8 +235,13 @@ export class TheiaAgent {
 
       if (toolCalls.length === 0) return finish('completed', 'completed', finalContent);
 
-      for (const call of toolCalls) {
-        if (request.signal?.aborted) return finish('aborted', 'aborted', finalContent);
+      for (let callIndex = 0; callIndex < toolCalls.length; callIndex += 1) {
+        const call = toolCalls[callIndex];
+        if (!call) continue;
+        if (request.signal?.aborted) {
+          pairToolResults(toolCalls, callIndex, 'Tool call aborted');
+          return finish('aborted', 'aborted', finalContent);
+        }
 
         if (call.argsError) {
           this.sessionLog.append({
@@ -234,38 +272,17 @@ export class TheiaAgent {
             sessionId: request.sessionId ?? this.#sessionId,
           });
         } catch (error) {
-          // Unknown tools throw before the runtime logs anything; pair every
-          // tool call in the assistant message with a tool/result error so the
-          // next model request stays valid.
-          const hasResult = this.sessionLog.events.some(
-            (event) => event.type === 'tool/result' && event.callId === call.callId,
-          );
-          if (!hasResult) {
-            const hasCall = this.sessionLog.events.some(
-              (event) => event.type === 'tool/call' && event.callId === call.callId,
-            );
-            if (!hasCall) {
-              this.sessionLog.append({
-                type: 'tool/call',
-                callId: call.callId,
-                tool: call.tool,
-                args: call.args,
-                operationId: call.operationId ?? call.callId,
-              });
-            }
-            this.sessionLog.append({
-              type: 'tool/result',
-              callId: call.callId,
-              tool: call.tool,
-              output: { error: error instanceof Error ? error.message : String(error) },
-              isError: true,
-            });
-            flush();
-          }
+          const reason = error instanceof Error ? error.message : String(error);
+          // Unknown tools throw before the runtime logs anything; pair the
+          // current call with a tool/result error so the next model request
+          // stays valid.
+          pairToolResults(toolCalls, callIndex, reason);
           if (error instanceof TheiaToolError && error.code === 'aborted') {
+            pairToolResults(toolCalls, callIndex + 1, 'Tool call aborted');
             return finish('aborted', 'aborted', finalContent);
           }
           if (!(error instanceof TheiaToolError)) {
+            pairToolResults(toolCalls, callIndex + 1, 'Tool call skipped after error');
             this.sessionLog.append({ type: 'turn/end', turnId, reason: 'error' });
             flush();
             throw error;
@@ -274,7 +291,10 @@ export class TheiaAgent {
           // (or the error result above pairs an unknown tool call).
         }
         flush();
-        if (request.signal?.aborted) return finish('aborted', 'aborted', finalContent);
+        if (request.signal?.aborted) {
+          pairToolResults(toolCalls, callIndex + 1, 'Tool call aborted');
+          return finish('aborted', 'aborted', finalContent);
+        }
       }
     }
 

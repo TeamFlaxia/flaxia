@@ -337,6 +337,59 @@ describe('TheiaAgent turns', () => {
     assert.equal(derived.filter((message) => message.role === 'tool' && message.callId === 'c-missing').length, 1);
   });
 
+  it('pairs remaining tool calls with error results when a multi-tool turn aborts', async () => {
+    const controller = new AbortController();
+    const executed: string[] = [];
+    const first = makeTool('first_tool', 'read', () => {
+      executed.push('first');
+      controller.abort();
+      return { result: 1 };
+    });
+    const second = makeTool('second_tool', 'read', () => {
+      executed.push('second');
+      return { result: 2 };
+    });
+    const { sessionLog, tools } = setup({ tools: [first, second] });
+    const { stream, requests } = makeStream([
+      {
+        events: [
+          {
+            type: 'done',
+            content: '',
+            toolCalls: [
+              { callId: 'c1', tool: 'first_tool', args: {} },
+              { callId: 'c2', tool: 'second_tool', args: {} },
+            ],
+          },
+        ],
+      },
+    ]);
+    const agent = new TheiaAgent({ tools, stream, sessionLog, now: () => 1 });
+    const result = await agent.runTurn({ userText: 'abort midway', credential, signal: controller.signal });
+    assert.equal(result.status, 'aborted');
+    assert.deepEqual(executed, ['first']);
+    assert.equal(requests.length, 1);
+    const derived = sessionLog.deriveMessages();
+    const assistant = derived.find((message) => message.role === 'assistant' && message.toolCalls?.length);
+    assert.ok(assistant && assistant.role === 'assistant');
+    if (assistant && assistant.role === 'assistant') {
+      assert.deepEqual(
+        assistant.toolCalls?.map((call) => call.callId),
+        ['c1', 'c2'],
+      );
+    }
+    const toolMessages = derived.filter((message) => message.role === 'tool');
+    assert.deepEqual(
+      toolMessages.map((message) => message.callId),
+      ['c1', 'c2'],
+    );
+    const skipped = toolMessages.find((message) => message.callId === 'c2');
+    assert.equal(skipped?.isError, true);
+    const turnEnd = sessionLog.events.at(-1);
+    assert.equal(turnEnd?.type, 'turn/end');
+    if (turnEnd?.type === 'turn/end') assert.equal(turnEnd.reason, 'aborted');
+  });
+
   it('handles multiple tool calls sequentially', async () => {
     const order: string[] = [];
     const first = makeTool('first_tool', 'read', () => {
