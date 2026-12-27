@@ -1,8 +1,9 @@
 # Flaxia Wisp Proxy
 
-- Status: design draft (2026-12-27)
+- Status: MVP implemented (2026-12-27)
 - Service: `flaxia-wisp` (`wisp-worker/`), custom domain `wisp.flaxia.app`
-- Endpoint: `wss://wisp.flaxia.app/` (trailing slash per Wisp spec)
+- Endpoints: `wss://wisp.flaxia.app/?ticket=...` (trailing slash per Wisp spec),
+  `https://wisp.flaxia.app/health`, `https://wisp.flaxia.app/llm/<provider>/...`
 
 ## 1. Purpose
 
@@ -58,6 +59,22 @@ The unkernel client (`js/core/net-wisp.ts`) implements **Wisp v1**:
   multi-worker convention (`wrangler.worker.toml`, `multiplayer-worker/`,
   `do-worker/`): its own `wrangler.toml`, `src/index.ts`, and a
   `deploy:wisp` script in `package.json`.
+- Worker files (MVP):
+  - `wisp-worker/wrangler.toml` — `name = "flaxia-wisp"`, `main = "src/index.ts"`,
+    `compatibility_date = "2026-06-02"`, custom domain route
+    `{ pattern = "wisp.flaxia.app", custom_domain = true }`, vars `ENVIRONMENT`
+    and `WISP_ALLOWED_ORIGINS`, secret `WISP_TICKET_SECRET`
+    (`npx wrangler secret put WISP_TICKET_SECRET --config wisp-worker/wrangler.toml`);
+  - `wisp-worker/src/index.ts` — fetch router (`/`, `/health`, `/llm/*`),
+    WebSocket upgrade auth, `connect()` from `cloudflare:sockets`;
+  - `wisp-worker/src/wisp.ts` — dependency-injectable session runtime (flow
+    control, FIFO socket pumps, limits);
+  - `wisp-worker/src/protocol.ts` — Wisp v1 packet codec and close reasons;
+  - `wisp-worker/src/policy.ts` — destination policy and BYOM URL validation;
+  - `wisp-worker/src/llm.ts`, `wisp-worker/src/origin.ts` — LLM forwarder and
+    origin/CORS allowlist;
+  - `shared/wisp-ticket.ts` (HMAC ticket) and `functions/api/routes/theia.ts`
+    (`POST /api/theia/wisp-ticket`, mounted at `/api/theia`).
 - Workers runtime features used:
   - inbound WebSocket via `fetch()` + `new WebSocketPair()` returning
     `new Response(null, { status: 101, webSocket })` (same pattern as the
@@ -75,14 +92,25 @@ The unkernel client (`js/core/net-wisp.ts`) implements **Wisp v1**:
 ## 4. Authentication and origin checks
 
 - Before upgrading, the Worker requires a **short-lived Wisp ticket** issued by
-  the main Flaxia app to the signed-in user (e.g.
-  `POST /api/theia/wisp-ticket`, session-authenticated, returns an HMAC-signed
-  ticket bound to `userId` + expiry, ~60 s). The Worker verifies it with a
-  shared secret binding (or D1 lookup) and rejects invalid/expired/missing
-  tickets with HTTP 401/403 `{ error: 'wisp_unauthorized' }`.
+  the main Flaxia app to the signed-in user: `POST /api/theia/wisp-ticket`
+  (session-authenticated via `requireAuth`, 30 requests / 60 s per user with a
+  fail-closed rate limit; returns `{ ticket, expiresAt, ttlSeconds: 300,
+  wispUrl, llmBaseUrl }`). The ticket is
+  `v1.<payload-b64url>.<sig-b64url>` — HMAC-SHA256 over the payload with the
+  shared `WISP_TICKET_SECRET` — with payload
+  `{ sub: userId, aud: 'theia', iat, exp }` in Unix seconds. **TTL is 300 s**;
+  `expiresAt` is Unix seconds. Missing secret → 503
+  `{ error: 'wisp_ticket_unconfigured' }`. The Worker verifies it with the same
+  shared secret and rejects invalid/expired/missing tickets with HTTP 401
+  `{ error: 'wisp_unauthorized' }`.
+- WebSocket upgrade passes the ticket as the **`?ticket=` query parameter**
+  (`wss://wisp.flaxia.app/?ticket=...`); browsers cannot add custom headers to a
+  WebSocket handshake. The LLM forwarder uses **`X-Flaxia-Ticket`** (section 10).
 - Check the WebSocket `Origin` header against an allowlist: production Flaxia
-  origins, configured preview/local development origins. Reject others before
-  upgrade.
+  origins from `WISP_ALLOWED_ORIGINS` (comma-separated, `https://flaxia.app`),
+  plus localhost origins when `ENVIRONMENT` is `development` or `test`. Reject
+  missing/other origins before upgrade with HTTP 403
+  `{ error: 'origin_forbidden' }`. Tickets are never logged.
 - Wisp v1 has no in-protocol authentication; the upgrade check is the only gate.
   Do not rely on client-side policy (`policyBackend`) for server protection.
 - Unauthenticated clients never reach `connect()`.
@@ -101,6 +129,21 @@ Blocked / refused:
 - invalid ports (0) and empty/malformed hostnames → `CLOSE 0x41`;
 - UDP streams (`type 2`) → immediately `CLOSE 0x48` (Workers cannot open
   outbound UDP sockets; do not call `connect()` for them).
+
+The MVP implements these defaults in `wisp-worker/src/wisp.ts` (session) and
+`wisp-worker/src/policy.ts` (destination policy):
+
+- initial credit 64 packets on stream 0 (`CONTINUE(0, 64)`);
+- replenish credit with `CONTINUE(streamId, 64)` after every 16 received DATA
+  packets;
+- max streams per WebSocket: 64 (`CLOSE 0x49`);
+- per-stream client→socket FIFO queue cap: 1 MiB (`CLOSE 0x49`);
+- max accepted DATA payload: 64 KiB (`CLOSE 0x41`), socket→client chunks are
+  split into ≤ 64 KiB packets;
+- connect timeout: 10 s (`CLOSE 0x43`); `opened` rejection/error mapping as in
+  section 5;
+- policy also blocks single-label hostnames, IPv4-mapped/NAT64/6to4 private
+  IPv4, and documentation/reserved IPv6 ranges.
 
 Connection failures map to Wisp close reasons on the stream:
 
@@ -157,9 +200,15 @@ The policy lives in a testable module separate from the WebSocket plumbing.
 
 ## 8. Testing
 
-- Unit tests: packet codec, credit accounting, FIFO ordering, close-reason
-  mapping, destination policy (private/metadata/port/IPLiterals), ticket
-  signing/verification.
+- Unit tests (implemented): `tests/wisp-protocol.test.ts`,
+  `tests/wisp-policy.test.ts`, `tests/wisp-session.test.ts`,
+  `tests/wisp-ticket.test.ts`, `tests/wisp-llm.test.ts`,
+  `tests/wisp-deploy-config.test.ts` — run with `npm run test:wisp` (no
+  `cloudflare:sockets` in the test import graph). Coverage: packet codec,
+  credit accounting, FIFO ordering, close-reason mapping, destination policy
+  (private/metadata/port/IP literals), BYOM URL validation, ticket
+  signing/verification, ticket route issuance, forwarder upstream/header/CORS
+  rules.
 - Worker integration: WebSocket upgrade auth (missing/invalid/expired/valid),
   origin rejection, CONNECT to a local test TCP server (via test harness),
   DATA echo, CONTINUE replenishment, UDP refusal, stream/connection limits.
@@ -192,34 +241,52 @@ BYOK model adapters: OpenCode Go, CommandCode, OpenRouter, and BYOM. This is the
 gated behind the experimental flag and is separate from the Wisp TCP proxy.
 
 - Endpoint shape: `https://wisp.flaxia.app/llm/<provider>/...` (provider path
-  segments map to the provider's API family), POST/GET passthrough. Unknown
-  provider paths are rejected. CORS is limited to Flaxia origins.
-- Auth: same short-lived Flaxia ticket as the Wisp upgrade (e.g.
-  `X-Flaxia-Ticket` header), plus `Origin` allowlist; `userId` from the ticket
-  is used for rate limits. No anonymous use.
+  segments map to the provider's API family), GET/POST passthrough with CORS
+  preflight (`OPTIONS`). Unknown provider paths return 404. CORS is limited to
+  Flaxia origins (exact `Access-Control-Allow-Origin`, `Vary: Origin`,
+  `Access-Control-Allow-Headers` including `Authorization`, `Content-Type`,
+  `Accept`, `X-Flaxia-Ticket`, `X-Flaxia-Session`, `X-Flaxia-Upstream-Base`
+  and the provider headers).
+- Auth: the same short-lived Flaxia ticket as the Wisp upgrade, sent as the
+  **`X-Flaxia-Ticket`** header (TTL 300 s; see section 4), plus the `Origin`
+  allowlist. Missing secret → 503 `{ error: 'wisp_ticket_unconfigured' }`;
+  missing/invalid/expired ticket → 401 `{ error: 'wisp_unauthorized' }`;
+  disallowed/missing origin → 403 `{ error: 'origin_forbidden' }`. The `userId`
+  from the ticket is available for rate limits. No anonymous use.
 - Key handling: the client sends the vault-decrypted provider key per request
   (e.g. upstream `Authorization: Bearer <user key>`). The worker forwards it and
   never stores or logs keys, bodies, or responses; Flaxia-specific headers are
   stripped before forwarding; no response caching.
-- Presets / allowlisted upstreams:
-  - **OpenCode Go** → `https://opencode.ai/inference/go/...` (e.g.
-    `/openai/v1/chat/completions`, `/anthropic/v1/messages`); inject/forward the
-    stable `x-opencode-session` per conversation and an identifying
-    `User-Agent` (OpenCode Go expects coding-agent clients to identify
-    themselves).
-  - **CommandCode** → `https://api.commandcode.ai/provider/v1/...`
-    (`/chat/completions`, `/responses`, `/messages`); preserve/set
-    `CommandCode-Session-Id` per conversation.
-  - **OpenRouter** → `https://openrouter.ai/api/v1/...` (`/chat/completions`,
-    `/responses`); optional `HTTP-Referer` (Flaxia origin) and
-    `X-OpenRouter-Title: Flaxia Theia`.
-  - **BYOM** → arbitrary HTTPS OpenAI-compatible (and optionally
-    Anthropic-compatible) base URL; the destination policy below applies after
-    DNS resolution (block private/loopback/link-local/metadata/etc.) so the
-    forwarder cannot be used for SSRF. Guest-local endpoints are not routed
-    through this path.
-- Streaming: pass SSE/streaming responses through without buffering the body;
-  apply request/response timeouts and a max size for non-streaming bodies.
+- Presets / allowlisted upstreams (first path segment after `/llm/`):
+  - **`opencode-go`** → `https://opencode.ai/inference/go/...` (e.g.
+    `/openai/v1/chat/completions`, `/anthropic/v1/messages`); maps
+    `X-Flaxia-Session` (or preserves a provided `x-opencode-session`) to
+    `x-opencode-session` and sets `User-Agent: Flaxia-Theia/0.1`.
+  - **`commandcode`** → `https://api.commandcode.ai/provider/v1/...`
+    (`/chat/completions`, `/responses`, `/messages`); maps `X-Flaxia-Session`
+    (or preserves a provided `CommandCode-Session-Id`) to
+    `CommandCode-Session-Id`.
+  - **`openrouter`** → `https://openrouter.ai/api/v1/...` (`/chat/completions`,
+    `/responses`, `/models`); sets `HTTP-Referer` to the allowed request origin
+    (fallback `https://flaxia.app`) and `X-OpenRouter-Title: Flaxia Theia`.
+  - **`byom`** → arbitrary HTTPS OpenAI-compatible (and optionally
+    Anthropic-compatible) base URL supplied in the **`X-Flaxia-Upstream-Base`**
+    header; validated as HTTPS only, no credentials, no query/hash, no path
+    traversal, public destination per section 5 policy after parsing/resolution,
+    with the normalized base path preserved. The final target must stay on that
+    origin and under the base path. Invalid/unsafe bases return 400/403.
+    Guest-local endpoints are not routed through this path.
+- Forwarding: requests forward `Authorization`, `Content-Type`, `Accept` and the
+  provider-appropriate headers above; all `X-Flaxia-*` headers and `Cookie` are
+  stripped before forwarding. The request body is capped at 2 MiB (declared
+  `Content-Length` and streaming read) → 413 `request_too_large`. Upstream
+  redirects are not followed (502 `upstream_redirect_blocked`); upstream fetch
+  failures return 502 `{ error: 'upstream_failure' }` without secrets. Upstream
+  429 responses pass through (including `Retry-After`). Streaming: pass
+  SSE/streaming response bodies through unchanged without buffering; copy only
+  safe response headers (`Content-Type`, `Retry-After`), add CORS headers and
+  `Cache-Control: no-store`, and drop `Set-Cookie`/hop-by-hop headers; no
+  response caching.
 - Limits: per-account requests/minute and concurrency caps, request body size
   limit; excess → HTTP 429 surfaced in the agent UI. Metrics count requests per
   provider/user without hostnames, keys, or bodies.
