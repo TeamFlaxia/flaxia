@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. Next: Mail/Search/OpenUI/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -82,6 +82,17 @@
 - Route: `src/routes/theia/+page.svelte`, auth-gated like other private pages,
   listed in `PRIVATE_ROUTE_IDS`, added to `src/lib/router.ts` (`RouteView`),
   `src/lib/page-title.ts`, command palette, and locales.
+- Current UI is **chat-only**: `/theia` shows the agent chat plus a compact
+  workspace status line while booting/not running. Terminal, display, log,
+  plugins and dev-console panels are removed from the page; shell tools remain
+  available to the agent through `run_command`.
+- Model tokens/model connections and OS (Alpine workspace) settings live in
+  **Settings > Theia** (signed-in, preferences group; deep link
+  `/settings?category=theia`): Personal Vault unlock, encrypted BYOK
+  connections and active-connection selection, the auto-load toggle, and
+  workspace disk info/reset.
+- The Alpine workspace **auto-loads on opening `/theia` by default**; the
+  toggle in Settings > Theia turns it off.
 - Hidden behind the experimental-features flag at first
   (`src/lib/nav-items.ts`, `src/lib/settings.ts`).
 - Layout: agent/session rail on the left, Alpine work surface in the centre
@@ -335,7 +346,11 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      agent loop (tool events/approvals, invalid-args handling, max steps) and
      the Theia Agent/model-connection UI (Vault unlock, encrypted connections,
      chat transcript, approval cards, stop). Mail/Search/OpenUI/Video/routines
-     remain next.
+     remain next. UX refactor: `/theia` is chat-only and auto-loads the Alpine
+     workspace on open (default on); model tokens/connections and OS settings
+     (auto-load toggle, disk info/reset, active connection) moved to Settings >
+     Theia with the `?category=theia` deep link; unused page panels were
+     removed while the underlying library modules remain.
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
    (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
