@@ -1,10 +1,14 @@
 <script lang="ts">
 // Theia model connections: BYOK provider credentials stored encrypted in the
-// Personal Vault. Existing keys are never echoed back into the form.
+// Personal Vault. Existing keys are never echoed back into the form, and the
+// default model is chosen from the provider's fetched model list (no manual
+// model-id text input).
 import { translate } from '../../i18n-svelte.ts';
+import { theiaTicketProvider } from '../../theia/agent-wiring.ts';
 import { getTheiaProvider, isTheiaProviderId, THEIA_PROVIDER_PRESETS } from '../../theia/models.ts';
 import type { TheiaProviderCredential } from '../../theia/types.ts';
 import type { TheiaCredentialEntry, TheiaCredentialStore } from '../../theia/vault-credentials.ts';
+import TheiaModelPicker from './TheiaModelPicker.svelte';
 
 let {
   store,
@@ -28,13 +32,38 @@ let provider = $state<string>(THEIA_PROVIDER_PRESETS[0].id);
 let apiKey = $state('');
 let defaultModel = $state('');
 let baseUrl = $state('');
+let draftRevision = $state(0);
 let saving = $state(false);
 let busyId = $state<string | null>(null);
 let message = $state<string | null>(null);
 let errorText = $state<string | null>(null);
+const ticketProvider = theiaTicketProvider();
+
+const draftCredential = $derived.by((): TheiaProviderCredential | null => {
+  if (!isTheiaProviderId(provider)) return null;
+  const key = apiKey.trim();
+  if (!key) return null;
+  if (provider === 'byom') {
+    const base = baseUrl.trim();
+    if (!base || !/^https:\/\//i.test(base)) return null;
+    return { provider, apiKey: key, baseUrl: base };
+  }
+  return { provider, apiKey: key };
+});
 
 function providerLabel(id: string): string {
   return isTheiaProviderId(id) ? getTheiaProvider(id).label : id;
+}
+
+function selectProvider(next: string): void {
+  provider = next;
+  defaultModel = '';
+  draftRevision += 1;
+}
+
+function touchDraft(clearModel: boolean): void {
+  if (clearModel) defaultModel = '';
+  draftRevision += 1;
 }
 
 async function saveConnection(): Promise<void> {
@@ -74,6 +103,7 @@ async function saveConnection(): Promise<void> {
     apiKey = '';
     defaultModel = '';
     baseUrl = '';
+    draftRevision += 1;
     message = $translate('theia.connection_saved');
     await onChanged();
   } catch (error) {
@@ -112,41 +142,54 @@ async function deleteConnection(id: string): Promise<void> {
       }}
     >
       <label for="theia-provider">{$translate('theia.provider')}</label>
-      <select id="theia-provider" bind:value={provider} disabled={disabled || saving}>
+      <select
+        id="theia-provider"
+        value={provider}
+        onchange={(event) => selectProvider(event.currentTarget.value)}
+        disabled={disabled || saving}
+      >
         {#each THEIA_PROVIDER_PRESETS as preset (preset.id)}
           <option value={preset.id}>{preset.label}</option>
         {/each}
       </select>
-      <label for="theia-api-key">{$translate('theia.api_key')}</label>
-      <input
-        id="theia-api-key"
-        type="password"
-        bind:value={apiKey}
-        placeholder={$translate('theia.api_key_placeholder')}
-        autocomplete="off"
-        disabled={disabled || saving}
-      />
-      <label for="theia-model">{$translate('theia.model')}</label>
-      <input
-        id="theia-model"
-        type="text"
-        bind:value={defaultModel}
-        placeholder={$translate('theia.model_placeholder')}
-        autocomplete="off"
-        spellcheck="false"
-        disabled={disabled || saving}
-      />
       {#if provider === 'byom'}
         <label for="theia-base-url">{$translate('theia.base_url')}</label>
         <input
           id="theia-base-url"
           type="url"
           bind:value={baseUrl}
+          oninput={() => touchDraft(true)}
           placeholder={$translate('theia.base_url_placeholder')}
           autocomplete="off"
           spellcheck="false"
           disabled={disabled || saving}
         />
+      {/if}
+      <label for="theia-api-key">{$translate('theia.api_key')}</label>
+      <input
+        id="theia-api-key"
+        type="password"
+        bind:value={apiKey}
+        oninput={() => touchDraft(false)}
+        placeholder={$translate('theia.api_key_placeholder')}
+        autocomplete="off"
+        disabled={disabled || saving}
+      />
+      <span class="theia-form-label">{$translate('theia.model')}</span>
+      {#if draftCredential}
+        <TheiaModelPicker
+          credentialId={`draft-${draftRevision}`}
+          credential={draftCredential}
+          model={defaultModel}
+          {ticketProvider}
+          autoLoad={false}
+          placement="bottom"
+          fullWidth
+          disabled={disabled || saving}
+          onSelect={(nextModel) => (defaultModel = nextModel)}
+        />
+      {:else}
+        <p class="theia-model-hint">{$translate('theia.model_picker_hint')}</p>
       {/if}
       <button class="theia-button theia-button-primary" type="submit" disabled={disabled || saving}>
         {$translate('theia.save_connection')}
@@ -264,6 +307,16 @@ async function deleteConnection(id: string): Promise<void> {
   .theia-connection-form label {
     font-size: 0.82rem;
     color: var(--text-secondary);
+  }
+  .theia-form-label {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+  }
+  .theia-model-hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+    line-height: 1.45;
   }
   .theia-connection-form input,
   .theia-connection-form select {

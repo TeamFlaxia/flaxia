@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. Next: Mail/Search/OpenUI/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, attached tool/approval cards, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -82,21 +82,23 @@
 - Route: `src/routes/theia/+page.svelte`, auth-gated like other private pages,
   listed in `PRIVATE_ROUTE_IDS`, added to `src/lib/router.ts` (`RouteView`),
   `src/lib/page-title.ts`, command palette, and locales.
-- Current UI is a **Fuse-inspired, chat-centered shell**: a compact agent header
-  (rounded avatar, `Theia`, live status such as `Starting Alpine…` /
-  `Alpine is ready` / workspace auto-load off, with an Open Settings link on
-  error or unsupported browsers), a compact workspace status line while not
-  running, and a **top pill tab bar** switching `Chat / Activity / Goals / Apps`
-  (Flaxia's global bottom nav remains on mobile; tabs are never at the bottom).
+- Current UI is a **calm, Muse-inspired, minimal chat shell**: a compact top
+  header (round home button, small centered rounded avatar + `Theia` name with
+  a live status dot, right `Settings` pill), an icon-only **top pill tab bar**
+  switching `Chat / Activity / Goals / Apps` (Flaxia's global bottom nav
+  remains on mobile; tabs are never at the bottom), and soft rounded grey
+  bubbles/cards on a clean canvas with no heavy borders or uppercase labels.
   Chat is the default tab and every tab panel stays mounted while hidden so the
   session, approvals and live events survive tab switches. Terminal, display,
   log, plugins and dev-console panels remain removed from the page; shell tools
   stay available to the agent through `run_command`.
-- **Chat** keeps Vault credential selection and model gating; the transcript and
-  composer are restyled (soft accent user bubbles, clean assistant text, inline
-  tool/approval cards, pill composer with Send/Stop), preserving abort,
-  approvals, streaming and model-error handling. The composer has pill
-  **model** and **agent preset** pickers:
+- **Chat** keeps Vault credential selection and model gating; the transcript
+  uses soft rounded assistant bubbles, light-blue user bubbles, attached
+  tool/approval cards with collapsible details and a pill composer (plus button
+  opens the options tray with the model/preset pickers, circular send/stop
+  button, `Message` placeholder), preserving abort, approvals, streaming and
+  model-error handling. The options tray has pill **model** and **agent preset**
+  pickers:
   - the model picker fetches the active connection's provider model list
     through the Wisp forwarder (`/models` family: OpenCode Go
     `openai/v1/models`, CommandCode/OpenRouter/BYOM `models`), supports
@@ -130,7 +132,10 @@
   settings live in **Settings > Theia** (signed-in, preferences group; deep
   link `/settings?category=theia`): Personal Vault unlock, encrypted BYOK
   connections and active-connection selection, built-in/custom agent presets,
-  the auto-load toggle, and workspace disk info/reset.
+  the auto-load toggle, and workspace disk info/reset. When saving a connection,
+  the default model is selected from the provider's fetched `/models` list
+  through `TheiaModelPicker` (no manual model-id text input); models load on
+  open and can be refreshed/searched in the picker.
 - The Alpine workspace **auto-loads on opening `/theia` by default**; the
   toggle in Settings > Theia turns it off.
 - Hidden behind the experimental-features flag at first
@@ -396,12 +401,15 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      (auto-load toggle, disk info/reset, active connection) moved to Settings >
      Theia with the `?category=theia` deep link; unused page panels were
      removed while the underlying library modules remain. Follow-up
-     Fuse-inspired shell: top pill tabs Chat/Activity/Goals/Apps (chat default,
-     panels kept mounted), agent header with live status, restyled
-     chat/composer/approval cards, Activity timeline from session events, local
-     Goals persistence (`src/lib/theia/goals.ts` with unit tests), Apps
-     connections/capabilities panel, and en/ja locale copy. Settings > Theia and
-     automatic workspace loading are unchanged.
+     Muse-inspired minimal shell: icon-only top pill tabs Chat/Activity/Goals/Apps
+     (chat default, panels kept mounted), round header controls with centered
+     avatar/live dot and Settings pill, soft rounded grey assistant bubbles and
+     light-blue user bubbles, attached tool/approval cards with collapsible
+     details, pill composer with plus options tray and circular send/stop,
+     restyled Activity/Goals/Apps panels, local Goals persistence
+     (`src/lib/theia/goals.ts` with unit tests), en/ja locale copy, and a
+     provider-fetched model picker in Settings > Theia connection setup (no
+     manual model-id text input).
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
    (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
