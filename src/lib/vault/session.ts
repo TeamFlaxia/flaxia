@@ -23,6 +23,7 @@ import {
 } from '../../../shared/vault/primitives.ts';
 import { createSrpProof } from '../auth-srp.ts';
 import {
+  fetchTheiaSessionKeys,
   fetchVaultItemKeys,
   fetchVaultKeys,
   registerSelfDevice,
@@ -287,9 +288,10 @@ export async function adoptPairedVaultKey(
 
 /**
  * Revoke a device and rotate VK. The caller must already hold VK (the settings
- * UI only shows this on an unlocked device); every item key is re-wrapped under
- * the new VK before the server swaps the envelope and deletes the row. Payloads
- * are intentionally never rewritten.
+ * UI only shows this on an unlocked device); every vault item key and every
+ * Theia session key is re-wrapped under the new VK before the server swaps the
+ * envelope and deletes the row atomically. Payloads are never rewritten, and a
+ * missing key inventory aborts rather than orphaning rows at the old version.
  */
 export async function revokeDeviceWithRotation(
   deviceId: string,
@@ -313,18 +315,37 @@ export async function revokeDeviceWithRotation(
   const proof = await createSrpProof(password);
   if (!proof) return false;
 
-  const items = await fetchVaultItemKeys();
-  // Rotation must include every item. Treat an unavailable inventory as a
-  // failed operation rather than sending an empty rewrap list to the server.
-  if (!items) return false;
+  const [items, sessions] = await Promise.all([fetchVaultItemKeys(), fetchTheiaSessionKeys()]);
+  // Rotation must include every item and every Theia session. Treat an
+  // unavailable inventory as a failed operation rather than sending a partial
+  // rewrap list to the server.
+  if (!items || !sessions) return false;
+  if (sessions.some((session) => session.vk_version !== keys.vk_version)) return false;
   const newVk = generateVaultKey();
-  const rewrapped = await Promise.all(
-    items.map(async (item) => ({
-      item_id: item.id,
-      item_key_wrapped: await rewrapItemKeyForVaultKey(currentVk, newVk, item.id, item.item_key_wrapped),
-      item_key_wrapped_before: item.item_key_wrapped,
-    })),
-  );
+  let rewrapped: Array<{ item_id: string; item_key_wrapped: string; item_key_wrapped_before: string }>;
+  let rewrappedSessions: Array<{ id: string; item_key_wrapped: string; item_key_wrapped_before: string }>;
+  try {
+    [rewrapped, rewrappedSessions] = await Promise.all([
+      Promise.all(
+        items.map(async (item) => ({
+          item_id: item.id,
+          item_key_wrapped: await rewrapItemKeyForVaultKey(currentVk, newVk, item.id, item.item_key_wrapped),
+          item_key_wrapped_before: item.item_key_wrapped,
+        })),
+      ),
+      Promise.all(
+        sessions.map(async (session) => ({
+          id: session.id,
+          item_key_wrapped: await rewrapItemKeyForVaultKey(currentVk, newVk, session.id, session.item_key_wrapped),
+          item_key_wrapped_before: session.item_key_wrapped,
+        })),
+      ),
+    ]);
+  } catch {
+    // A wrapped key that cannot be opened under the current VK (for example a
+    // legacy stale row) must abort rotation before the envelope is replaced.
+    return false;
+  }
 
   const salt = generateVaultSalt();
   const wrapped_vk = await rewrapVaultKeyForPassword(newVk, password, salt, keys.kdf_params);
@@ -345,6 +366,7 @@ export async function revokeDeviceWithRotation(
     wrapped_vk,
     recovery_blob,
     item_keys: rewrapped,
+    theia_session_keys: rewrappedSessions,
   });
   if (!ok) return false;
 

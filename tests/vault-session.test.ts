@@ -10,12 +10,14 @@
 // proxied to the real server, so enable → fetch → unlock is a genuine E2E
 // path, not a mock.
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { beforeEach, type TestContext, test } from 'node:test';
 import { validateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import {
   DEFAULT_VAULT_KDF_PARAMS,
+  decryptVaultItem,
   encodeB64,
+  encryptVaultItem,
   isValidRecoveryPhrase,
   unlockVaultWithPassword,
 } from '../shared/vault/primitives.ts';
@@ -47,6 +49,8 @@ let sessionCookie = '';
 let failNextKeys = false;
 /** Return a transient server error for the next wrapped-item inventory request. */
 let failNextVaultItems = false;
+/** Return a transient server error for the next Theia session key inventory request. */
+let failNextTheiaSessions = false;
 /** One-shot response body for the next vault-keys request. */
 let overrideKeysBody: unknown = null;
 
@@ -76,6 +80,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       headers: { 'Content-Type': 'application/json' },
     });
   }
+  if (raw === '/api/theia/sessions?keys=1' && failNextTheiaSessions) {
+    failNextTheiaSessions = false;
+    return new Response(JSON.stringify({ error: 'temporary failure' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
   const headers = new Headers(init?.headers);
   if (sessionCookie) headers.set('Cookie', sessionCookie);
   return realFetch(url, { ...init, headers });
@@ -93,6 +104,7 @@ function readJson(path: string): Promise<KeysResponse> {
 beforeEach(async () => {
   failNextKeys = false;
   failNextVaultItems = false;
+  failNextTheiaSessions = false;
   overrideKeysBody = null;
   lockVault();
   await resetDb();
@@ -100,53 +112,11 @@ beforeEach(async () => {
   sessionCookie = seeded.cookie;
 });
 
-test('device revocation refuses to rotate VK when item-key inventory cannot be fetched', async (t) => {
-  assert.deepEqual(await enableVault(PASSWORD, PHRASE), { ok: true });
-  const oldVk = getVaultKey();
-  assert.ok(oldVk);
-
-  const seeded = await fetch('/api/test/vault-item', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      item_id: 'keep-me',
-      item_key_wrapped: 'old-wrapped-item-key',
-      payload: 'encrypted-payload',
-    }),
-  });
-  assert.equal(seeded.status, 201);
-
-  const currentDevice = (await (await fetch('/api/vault/devices')).json()) as {
-    devices: Array<{ id: string; state: string }>;
-  };
-  const currentDeviceId = currentDevice.devices.find((device) => device.state === 'active')?.id;
-  assert.ok(currentDeviceId);
-
-  // Create a second active device, which is the one being revoked.
-  const joiner = generateEphemeralKeyPair();
-  const created = await fetch('/api/vault/devices', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ label: 'Second device', peer_pub: encodeB64(joiner.publicKey) }),
-  });
-  assert.equal(created.status, 201);
-  const { id: deviceToRevoke } = (await created.json()) as { id: string };
-  const approver = generateEphemeralKeyPair();
-  const wrappedVk = await wrapVaultKeyForPairing(oldVk, approver.secretKey, joiner.publicKey, deviceToRevoke);
-  const approved = await fetch(`/api/vault/devices/${deviceToRevoke}/approve`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      peer_pub: encodeB64(joiner.publicKey),
-      approved_pub: encodeB64(approver.publicKey),
-      wrapped_vk: wrappedVk,
-      vk_version: 1,
-    }),
-  });
-  assert.equal(approved.status, 200);
-
-  // Node has no IndexedDB; expose the server-registered current device id to
-  // the client code so this test exercises the same revocation path as a browser.
+/**
+ * Node has no IndexedDB: expose the server-registered current device id to the
+ * client code so revocation tests exercise the same path as a browser.
+ */
+function installClientDeviceShims(t: TestContext, currentDeviceId: string): void {
   const priorLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const priorIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
   const storedDevices = new Map<string, unknown>();
@@ -196,6 +166,59 @@ test('device revocation refuses to rotate VK when item-key inventory cannot be f
     if (priorIndexedDb) Object.defineProperty(globalThis, 'indexedDB', priorIndexedDb);
     else Reflect.deleteProperty(globalThis, 'indexedDB');
   });
+}
+
+/** Enable the vault and create + approve a second device to revoke later. */
+async function setupRevocation(t: TestContext): Promise<{ deviceToRevoke: string; currentDeviceId: string }> {
+  assert.deepEqual(await enableVault(PASSWORD, PHRASE), { ok: true });
+  const oldVk = getVaultKey();
+  assert.ok(oldVk);
+  const currentDevice = (await (await fetch('/api/vault/devices')).json()) as {
+    devices: Array<{ id: string; state: string }>;
+  };
+  const currentDeviceId = currentDevice.devices.find((device) => device.state === 'active')?.id;
+  assert.ok(currentDeviceId);
+
+  const joiner = generateEphemeralKeyPair();
+  const created = await fetch('/api/vault/devices', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ label: 'Second device', peer_pub: encodeB64(joiner.publicKey) }),
+  });
+  assert.equal(created.status, 201);
+  const { id: deviceToRevoke } = (await created.json()) as { id: string };
+  const approver = generateEphemeralKeyPair();
+  const wrappedVk = await wrapVaultKeyForPairing(oldVk, approver.secretKey, joiner.publicKey, deviceToRevoke);
+  const approved = await fetch(`/api/vault/devices/${deviceToRevoke}/approve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      peer_pub: encodeB64(joiner.publicKey),
+      approved_pub: encodeB64(approver.publicKey),
+      wrapped_vk: wrappedVk,
+      vk_version: 1,
+    }),
+  });
+  assert.equal(approved.status, 200);
+  installClientDeviceShims(t, currentDeviceId);
+  return { deviceToRevoke, currentDeviceId };
+}
+
+test('device revocation refuses to rotate VK when item-key inventory cannot be fetched', async (t) => {
+  const { deviceToRevoke } = await setupRevocation(t);
+  const oldVk = getVaultKey();
+  assert.ok(oldVk);
+
+  const seeded = await fetch('/api/test/vault-item', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      item_id: 'keep-me',
+      item_key_wrapped: 'old-wrapped-item-key',
+      payload: 'encrypted-payload',
+    }),
+  });
+  assert.equal(seeded.status, 201);
 
   const before = (await (await fetch('/api/vault/keys')).json()) as { vk_version: number };
   failNextVaultItems = true;
@@ -219,6 +242,62 @@ test('device revocation refuses to rotate VK when item-key inventory cannot be f
     },
     'failed inventory retrieval must not rotate VK while leaving item keys under the old VK',
   );
+});
+
+test('device revocation rewraps Theia session keys and refuses a missing inventory', async (t) => {
+  const { deviceToRevoke } = await setupRevocation(t);
+  const oldVk = getVaultKey();
+  assert.ok(oldVk);
+  const threadId = 'th_88888888-8888-8888-8888-888888888888';
+  const plaintext = 'Theia rotation secret';
+  const encrypted = await encryptVaultItem(oldVk, threadId, new TextEncoder().encode(plaintext));
+  const seeded = await fetch(`/api/theia/sessions/${threadId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      item_key_wrapped: encrypted.item_key_wrapped,
+      payload: encrypted.payload,
+      vk_version: 1,
+    }),
+  });
+  assert.equal(seeded.status, 200);
+
+  failNextTheiaSessions = true;
+  const refused = await revokeDeviceWithRotation(deviceToRevoke, PASSWORD, PHRASE);
+  assert.equal(refused, false, 'a missing Theia key inventory must abort rotation');
+  const keysAfterRefusal = (await (await fetch('/api/vault/keys')).json()) as { vk_version: number };
+  assert.equal(keysAfterRefusal.vk_version, 1);
+  assert.equal(getVaultKeyVersion(), 1);
+  const sessionsAfterRefusal = (await (await fetch('/api/theia/sessions?keys=1')).json()) as {
+    sessions: Array<{ id: string; item_key_wrapped: string; vk_version: number }>;
+  };
+  assert.deepEqual(
+    sessionsAfterRefusal.sessions.map((row) => [row.id, row.item_key_wrapped, row.vk_version]),
+    [[threadId, encrypted.item_key_wrapped, 1]],
+  );
+
+  failNextTheiaSessions = false;
+  const rotated = await revokeDeviceWithRotation(deviceToRevoke, PASSWORD, PHRASE);
+  assert.equal(rotated, true);
+  const newVk = getVaultKey();
+  assert.ok(newVk);
+  assert.equal(getVaultKeyVersion(), 2);
+  const keysAfter = (await (await fetch('/api/vault/keys')).json()) as { vk_version: number };
+  assert.equal(keysAfter.vk_version, 2);
+  const sessionsAfter = (await (await fetch('/api/theia/sessions?keys=1')).json()) as {
+    sessions: Array<{ id: string; item_key_wrapped: string; vk_version: number }>;
+  };
+  assert.equal(sessionsAfter.sessions.length, 1);
+  const row = sessionsAfter.sessions[0];
+  assert.ok(row);
+  assert.equal(row.vk_version, 2);
+  assert.notEqual(row.item_key_wrapped, encrypted.item_key_wrapped);
+  const full = (await (await fetch(`/api/theia/sessions/${threadId}`)).json()) as {
+    session: { item_key_wrapped: string; payload: string; vk_version: number };
+  };
+  assert.equal(full.session.vk_version, 2);
+  const decrypted = await decryptVaultItem(newVk, threadId, full.session.item_key_wrapped, full.session.payload);
+  assert.equal(new TextDecoder().decode(decrypted), plaintext);
 });
 
 // ─── enable ─────────────────────────────────────────────────────────────────

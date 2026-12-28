@@ -45,10 +45,21 @@ async function readSession(
 }
 
 // GET /api/theia/sessions — list the signed-in user's encrypted rows.
+// ?keys=1 returns only the wrapped item-key inventory (id, item_key_wrapped,
+// vk_version) for VK rotation, without transferring ciphertext payloads.
 theiaSessions.get('/sessions', requireAuth, async (c) => {
   c.header('Cache-Control', 'no-store');
   const user = c.get('user');
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
+  if (c.req.query('keys') === '1') {
+    const inventory = await c.env.DB.prepare(
+      `SELECT id, item_key_wrapped, vk_version
+       FROM theia_sessions WHERE user_id = ? ORDER BY id`,
+    )
+      .bind(user.id)
+      .all<{ id: string; item_key_wrapped: string; vk_version: number }>();
+    return c.json({ sessions: inventory.results ?? [] });
+  }
   const result = await c.env.DB.prepare(
     `SELECT id, item_key_wrapped, payload, vk_version, created_at, updated_at
      FROM theia_sessions WHERE user_id = ? ORDER BY updated_at DESC, id DESC`,

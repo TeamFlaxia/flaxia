@@ -115,8 +115,19 @@ columns (no title/text/events), and request handlers never decrypt or log
 payloads. PUT/DELETE require ownership by `user_id` and the account's current
 `vault_keys.vk_version` (409 `vault_key_changed` if stale); an optional
 `base_updated_at` optimistic check returns 409 `conflict` when another device
-wrote later. Per-account limits are 200 sessions, 4,000,000 payload wire chars
-per row and 24,000,000 chars total. Merge is last-write-wins by the encrypted
+wrote later. Per-account limits are 200 sessions, 1,000,000 payload wire chars
+per row (well below D1's ~2 MB row limit; over-cap PUT returns 413
+`payload_too_large` before any D1 write) and 12,000,000 chars total. `GET
+/api/theia/sessions?keys=1` returns only the wrapped-key inventory
+(`id`, `item_key_wrapped`, `vk_version`) for VK rotation without transferring
+ciphertext payloads. Every VK rotation path (`PUT /api/vault/keys` and
+`POST /api/vault/keys/revoke-device`) requires the complete Theia session
+key inventory in `theia_session_keys` (`id`, new `item_key_wrapped`, and
+`item_key_wrapped_before`) and updates every `theia_sessions` row, its
+`vk_version` and `item_key_wrapped`, atomically with the envelope; a missing,
+incomplete or stale inventory rejects the rotation without changing anything.
+Rows created before this rule could in theory still carry an old `vk_version`;
+no post-fix rotation can leave one behind. Merge is last-write-wins by the encrypted
 `updatedAt`: local-only threads upload, remote-only download, and when both
 sides changed since the last sync the losing copy is preserved as an archived
 local duplicate. A mismatched VK pauses sync in an "unlock again" state rather
@@ -219,7 +230,7 @@ version after the change so later item writes are not rejected as stale.
 |---|---|---|
 | `GET /api/vault/keys` | Fetch the envelope + device list to unlock | session |
 | `POST /api/vault/keys` | Provision the vault (409 if one exists); Auth's signup/login UI calls this automatically. Optional `device_id`/`device_label` self-registers the enabling device | `current_srp` |
-| `PUT /api/vault/keys` | Rotate the whole envelope (bumps `vk_version`) | `current_srp` + `vk_version` |
+| `PUT /api/vault/keys` | Rotate the whole envelope (bumps `vk_version`); requires the complete Theia session key inventory | `current_srp` + `vk_version` + `theia_session_keys` |
 | `GET /api/vault/items` | Fetch item-key inventory for VK rotation; omits payloads | session |
 | `GET /api/vault/items?kind=…` | Fetch one kind's ciphertext rows for the unlocked client | session |
 | `PUT /api/vault/items/:id` | Create or replace one encrypted item; rejects stale `vk_version` | session + `vk_version` |
@@ -232,7 +243,7 @@ version after the change so later item writes are not rejected as stale.
 | `GET /api/vault/devices/:id` | Joiner poll: `pending` → `active` or `expired` | session |
 | `POST /api/vault/devices/:id/approve` | Hand VK to the joiner; requires current `vk_version` (409 stale/reused, 410 expired) | session + QR + `vk_version` |
 | `DELETE /api/vault/devices/:id` | Revoke a device | session |
-| `POST /api/vault/keys/revoke-device` | Revoke paired devices and rotate VK while re-wrapping every item key | `current_srp` + `vk_version` + full item-key snapshot |
+| `POST /api/vault/keys/revoke-device` | Revoke paired devices and rotate VK while re-wrapping every item key and Theia session key | `current_srp` + `vk_version` + full item-key + Theia session-key snapshots |
 
 If an account has `vault_keys` and the password change omits `vault_kek`, the
 request fails with **409 `vault_rewrap_required`** — an envelope left wrapped
@@ -244,9 +255,13 @@ envelope; a concurrent vault rotation fails with 409 instead of replacing the
 new VK with a stale copy.
 
 Device revocation with VK rotation includes every item's previous wrapped key
-alongside its new wrap. The server checks that the complete inventory still
-matches inside the envelope update; if an item changed while the client was
-rewrapping keys, it returns 409 without changing the envelope or device rows.
+alongside its new wrap, and the same complete inventory for every
+`theia_sessions` row (`id`, `item_key_wrapped`, `item_key_wrapped_before`).
+The server checks that both inventories still match inside the envelope update;
+if an item or Theia session changed while the client was rewrapping keys, it
+returns 409 without changing the envelope, item keys, session keys or device
+rows. `PUT /api/vault/keys` applies the same complete `theia_session_keys`
+inventory check and rewrap atomically with its `vk_version` bump.
 
 ### Pairing a second device
 

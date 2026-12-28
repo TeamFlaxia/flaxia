@@ -8,8 +8,11 @@ import { beforeEach, describe, it } from 'node:test';
 import {
   createVaultEnvelope,
   DEFAULT_VAULT_KDF_PARAMS,
+  decryptVaultItem,
   encodeB64,
+  encryptVaultItem,
   generateVaultSalt,
+  rewrapItemKeyForVaultKey,
   rewrapVaultKeyForPassword,
   unlockVaultWithPassword,
 } from '../shared/vault/primitives.ts';
@@ -187,6 +190,7 @@ describe('PUT /api/vault/keys — envelope rotation', () => {
         current_srp: proof,
         ...fresh.envelope,
         vk_version: 99,
+        theia_session_keys: [],
       }),
     });
     assert.equal(stale.status, 409);
@@ -199,12 +203,97 @@ describe('PUT /api/vault/keys — envelope rotation', () => {
         current_srp: await createSrpProof(cookie, PASSWORD),
         ...fresh.envelope,
         vk_version: current.vk_version,
+        theia_session_keys: [],
       }),
     });
     assert.equal(updated.status, 200);
 
     const after = (await (await getKeys(cookie)).json()) as { vk_version: number };
     assert.equal(after.vk_version, current.vk_version + 1);
+  });
+
+  it('requires the complete Theia session inventory and rewraps it atomically', async () => {
+    const { cookie } = await seedUserAndLogin('1');
+    const enabled = await enableVault(cookie, PASSWORD);
+    assert.equal(enabled.res.status, 201);
+    const threadId = 'th_55555555-5555-5555-5555-555555555555';
+    const threadPlaintext = 'Rotate my Theia thread';
+    const encrypted = await encryptVaultItem(enabled.vk, threadId, new TextEncoder().encode(threadPlaintext));
+    const seeded = await fetch(`${BASE_URL}/api/theia/sessions/${threadId}`, {
+      method: 'PUT',
+      headers: headers(cookie),
+      body: JSON.stringify({
+        item_key_wrapped: encrypted.item_key_wrapped,
+        payload: encrypted.payload,
+        vk_version: 1,
+      }),
+    });
+    assert.equal(seeded.status, 200);
+
+    const rotated = await createVaultEnvelope(PASSWORD, PHRASE);
+    const newWrap = await rewrapItemKeyForVaultKey(enabled.vk, rotated.vk, threadId, encrypted.item_key_wrapped);
+    const rotateBody = async (theiaKeys: unknown, include = true) => {
+      const body: Record<string, unknown> = {
+        current_srp: await createSrpProof(cookie, PASSWORD),
+        ...rotated.envelope,
+        vk_version: 1,
+      };
+      if (include) body.theia_session_keys = theiaKeys;
+      return fetch(`${BASE_URL}/api/vault/keys`, {
+        method: 'PUT',
+        headers: headers(cookie),
+        body: JSON.stringify(body),
+      });
+    };
+
+    // Missing or incomplete inventory rejects without touching the envelope or rows.
+    assert.equal((await rotateBody(undefined, false)).status, 400);
+    const incomplete = await rotateBody([]);
+    assert.equal(incomplete.status, 409);
+    const afterRejected = (await (await getKeys(cookie)).json()) as {
+      vk_version: number;
+      wrapped_vk: string;
+    };
+    assert.equal(afterRejected.vk_version, 1);
+    assert.equal(afterRejected.wrapped_vk, enabled.envelope.wrapped_vk);
+    const sessionAfterRejected = (await (
+      await fetch(`${BASE_URL}/api/theia/sessions?keys=1`, { headers: headers(cookie) })
+    ).json()) as { sessions: Array<{ item_key_wrapped: string; vk_version: number }> };
+    assert.deepEqual(
+      sessionAfterRejected.sessions.map((row) => [row.item_key_wrapped, row.vk_version]),
+      [[encrypted.item_key_wrapped, 1]],
+      'a rejected rotation must not advance or rewrap Theia session rows',
+    );
+
+    // Malformed entries are shape errors; a stale previous wrap is a conflict.
+    const malformed = await rotateBody([null]);
+    assert.equal(malformed.status, 400);
+    const staleWrap = await rewrapItemKeyForVaultKey(
+      enabled.vk,
+      rotated.vk,
+      threadId,
+      (await encryptVaultItem(enabled.vk, threadId, new TextEncoder().encode('other'))).item_key_wrapped,
+    );
+    const stale = await rotateBody([{ id: threadId, item_key_wrapped: newWrap, item_key_wrapped_before: staleWrap }]);
+    assert.equal(stale.status, 409);
+
+    const updated = await rotateBody([
+      { id: threadId, item_key_wrapped: newWrap, item_key_wrapped_before: encrypted.item_key_wrapped },
+    ]);
+    assert.equal(updated.status, 200);
+    const sessionAfter = (await (
+      await fetch(`${BASE_URL}/api/theia/sessions/${threadId}`, { headers: headers(cookie) })
+    ).json()) as { session: { item_key_wrapped: string; payload: string; vk_version: number } };
+    assert.equal(sessionAfter.session.vk_version, 2);
+    assert.equal(sessionAfter.session.item_key_wrapped, newWrap);
+    assert.equal(sessionAfter.session.payload, encrypted.payload, 'payloads are never rewritten');
+    const decrypted = await decryptVaultItem(
+      rotated.vk,
+      threadId,
+      sessionAfter.session.item_key_wrapped,
+      sessionAfter.session.payload,
+    );
+    assert.equal(new TextDecoder().decode(decrypted), threadPlaintext);
   });
 });
 
@@ -222,7 +311,11 @@ describe('password change with a vault', () => {
     const rotation = await fetch(`${BASE_URL}/api/vault/keys`, {
       method: 'PUT',
       headers: headers(cookie),
-      body: JSON.stringify({ ...rotated.envelope, current_srp: await createSrpProof(cookie, PASSWORD) }),
+      body: JSON.stringify({
+        ...rotated.envelope,
+        current_srp: await createSrpProof(cookie, PASSWORD),
+        theia_session_keys: [],
+      }),
     });
     assert.equal(rotation.status, 200);
     const response = await changePassword(cookie, PASSWORD, NEW_PASSWORD, {
@@ -443,7 +536,12 @@ describe('hostile values against the envelope API', () => {
     const fresh = await createVaultEnvelope(PASSWORD, PHRASE);
     const proof = await createSrpProof(cookie, PASSWORD);
     assert.ok(proof, 'should be able to prove the current password');
-    const body = JSON.stringify({ current_srp: proof, ...fresh.envelope, vk_version: 1 });
+    const body = JSON.stringify({
+      current_srp: proof,
+      ...fresh.envelope,
+      vk_version: 1,
+      theia_session_keys: [],
+    });
 
     const first = await fetch(`${BASE_URL}/api/vault/keys`, { method: 'PUT', headers: headers(cookie), body });
     assert.equal(first.status, 200, 'the first use succeeds');

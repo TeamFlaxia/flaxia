@@ -3,6 +3,8 @@
 // This module is the only place that fetches the wrapped envelope and turns it
 // back into a key. The VK it produces stays in memory for the length of a call
 // and is never written to storage.
+
+import { isValidTheiaThreadId, isValidWrappedTheiaKey, THEIA_SYNC_API_PATH } from '../../../shared/theia-sync.ts';
 import {
   DEFAULT_VAULT_KDF_PARAMS,
   encodeB64,
@@ -240,12 +242,48 @@ export interface VaultItemKeySummary {
   vk_version: number;
 }
 
+export interface TheiaSessionKeySummary {
+  id: string;
+  item_key_wrapped: string;
+  vk_version: number;
+}
+
 export async function fetchVaultItemKeys(): Promise<VaultItemKeySummary[] | null> {
   try {
     const res = await fetch('/api/vault/items', { credentials: 'include' });
     if (!res.ok) return null;
     const data = (await res.json()) as { items?: VaultItemKeySummary[] };
     return Array.isArray(data.items) ? data.items : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Wrapped Theia thread keys only — payloads stay on the server during rotation. */
+export async function fetchTheiaSessionKeys(): Promise<TheiaSessionKeySummary[] | null> {
+  try {
+    const res = await fetch(`${THEIA_SYNC_API_PATH}?keys=1`, { credentials: 'include' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { sessions?: unknown };
+    if (!Array.isArray(data.sessions)) return null;
+    const sessions: TheiaSessionKeySummary[] = [];
+    for (const raw of data.sessions) {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+      const entry = raw as Record<string, unknown>;
+      if (
+        !isValidTheiaThreadId(entry.id) ||
+        !isValidWrappedTheiaKey(entry.item_key_wrapped) ||
+        !Number.isInteger(entry.vk_version) ||
+        (entry.vk_version as number) < 1
+      )
+        return null;
+      sessions.push({
+        id: entry.id,
+        item_key_wrapped: entry.item_key_wrapped,
+        vk_version: entry.vk_version as number,
+      });
+    }
+    return sessions;
   } catch {
     return null;
   }
@@ -262,6 +300,7 @@ export async function revokeDeviceAndRotate(body: {
   wrapped_vk: string;
   recovery_blob?: string;
   item_keys: Array<{ item_id: string; item_key_wrapped: string; item_key_wrapped_before: string }>;
+  theia_session_keys: Array<{ id: string; item_key_wrapped: string; item_key_wrapped_before: string }>;
 }): Promise<boolean> {
   try {
     const res = await fetch('/api/vault/keys/revoke-device', {
