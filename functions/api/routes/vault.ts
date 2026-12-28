@@ -757,10 +757,15 @@ vault.post('/vault/devices/:id/approve', requireAuth, async (c) => {
     approved_pub?: unknown;
     peer_pub?: unknown;
     wrapped_vk?: unknown;
+    vk_version?: unknown;
   };
   if (!isValidB64(body.approved_pub, 32)) return c.json({ error: 'Invalid pairing public key' }, 400);
   if (!isValidB64(body.peer_pub, 32)) return c.json({ error: 'Invalid QR public key' }, 400);
   if (!isValidWrappedKey(body.wrapped_vk)) return c.json({ error: 'Invalid wrapped vault key' }, 400);
+  if (!Number.isInteger(body.vk_version) || (body.vk_version as number) < 1) {
+    return c.json({ error: 'Invalid vault key version' }, 400);
+  }
+  const version = body.vk_version as number;
 
   const deviceId = c.req.param('id') ?? '';
   const row = await readDevice(c, user.id, deviceId);
@@ -770,15 +775,32 @@ vault.post('/vault/devices/:id/approve', requireAuth, async (c) => {
   // The QR carries the joiner's public key; a stolen session cannot read it
   // from the pending-pairing API. Approval must prove knowledge of this value.
   if (body.peer_pub !== row.peer_pub) return c.json({ error: 'pairing_peer_mismatch' }, 403);
+  // A stale approver holds an old VK (after another device rotated). Handing it
+  // to the joiner would produce a device that cannot decrypt anything.
+  const current = await readEnvelope(c, user.id);
+  if (!current) return c.json({ error: 'Vault not enabled' }, 404);
+  if (current.vk_version !== version) return c.json({ error: 'pairing_stale_key' }, 409);
 
   const updated = await c.env.DB.prepare(
     `UPDATE device_keys
      SET state = 'active', approved_pub = ?, wrapped_vk = ?, last_seen_at = ${NOW_SQL}
-     WHERE id = ? AND user_id = ? AND state = 'pending' AND peer_pub = ?`,
+     WHERE id = ? AND user_id = ? AND state = 'pending' AND peer_pub = ?
+       AND EXISTS (SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ?)`,
   )
-    .bind(body.approved_pub as string, body.wrapped_vk as string, row.id, user.id, body.peer_pub as string)
+    .bind(
+      body.approved_pub as string,
+      body.wrapped_vk as string,
+      row.id,
+      user.id,
+      body.peer_pub as string,
+      user.id,
+      version,
+    )
     .run();
-  if (!updated.success || updated.meta.changes === 0) {
+  if (!updated.success) return c.json({ error: 'Failed to approve pairing' }, 500);
+  if (updated.meta.changes === 0) {
+    const latest = await readEnvelope(c, user.id);
+    if (!latest || latest.vk_version !== version) return c.json({ error: 'pairing_stale_key' }, 409);
     return c.json({ error: 'pairing_already_used' }, 409);
   }
   return c.json({ ok: true });

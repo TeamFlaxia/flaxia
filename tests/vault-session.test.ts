@@ -140,6 +140,7 @@ test('device revocation refuses to rotate VK when item-key inventory cannot be f
       peer_pub: encodeB64(joiner.publicKey),
       approved_pub: encodeB64(approver.publicKey),
       wrapped_vk: wrappedVk,
+      vk_version: 1,
     }),
   });
   assert.equal(approved.status, 200);
@@ -355,6 +356,7 @@ test('adoptPairedVaultKey opens the handoff blob with the joiner secret', async 
       peer_pub: encodeB64(joiner.publicKey),
       approved_pub: encodeB64(approver.publicKey),
       wrapped_vk: wrapped,
+      vk_version: 1,
     }),
   });
   assert.equal(approved.status, 200);

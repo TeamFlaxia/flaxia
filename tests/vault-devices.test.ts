@@ -222,6 +222,7 @@ describe('POST /api/vault/devices — joiner starts pairing', () => {
         peer_pub: encodeB64(joiner.publicKey),
         approved_pub: encodeB64(approver.publicKey),
         wrapped_vk: wellFormedDummy,
+        vk_version: 1,
       });
       assert.equal(approved.status, 200, `approval ${i} must count towards the cap`);
     }
@@ -259,6 +260,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(joiner.publicKey),
       approved_pub: encodeB64(approver.publicKey),
       wrapped_vk: wrapped,
+      vk_version: 1,
     });
     assert.equal(approved.status, 200);
 
@@ -282,6 +284,39 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
     assert.ok(reparsed && reparsed.pairingId === id);
   });
 
+  it('rejects a stale vk_version without activating the pairing → 409', async () => {
+    const { cookie } = await seedUserAndLogin('1');
+    const { vk } = await enableVault(cookie);
+    const joiner = generateEphemeralKeyPair();
+    const { id } = (await (
+      await createPairing(cookie, { label: 'Stale approver', peer_pub: encodeB64(joiner.publicKey) })
+    ).json()) as { id: string };
+    const approver = generateEphemeralKeyPair();
+    const wrapped_vk = await wrapVaultKeyForPairing(vk, approver.secretKey, joiner.publicKey, id);
+    const base = {
+      peer_pub: encodeB64(joiner.publicKey),
+      approved_pub: encodeB64(approver.publicKey),
+      wrapped_vk,
+    };
+
+    // Missing or non-positive versions are shape errors, not stale conflicts.
+    for (const vk_version of [undefined, 0, -1, 1.5, '1']) {
+      const res = await approve(cookie, id, { ...base, ...(vk_version === undefined ? {} : { vk_version }) });
+      assert.equal(res.status, 400, `vk_version=${String(vk_version)}`);
+    }
+
+    // The session holds VK v1, but the server already expects another version.
+    const stale = await approve(cookie, id, { ...base, vk_version: 2 });
+    assert.equal(stale.status, 409);
+    assert.equal(((await stale.json()) as { error?: string }).error, 'pairing_stale_key');
+    const pending = (await (await getPairing(cookie, id)).json()) as { state: string };
+    assert.equal(pending.state, 'pending', 'refusing a stale key must not activate the pairing');
+
+    // The correct version still succeeds afterwards.
+    const fresh = await approve(cookie, id, { ...base, vk_version: 1 });
+    assert.equal(fresh.status, 200);
+  });
+
   it('cannot be replayed → 409', async () => {
     const { cookie } = await seedUserAndLogin('1');
     const { vk } = await enableVault(cookie);
@@ -297,6 +332,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(joiner.publicKey),
       approved_pub: encodeB64(approver.publicKey),
       wrapped_vk: await wrapVaultKeyForPairing(vk, approver.secretKey, joiner.publicKey, id),
+      vk_version: 1,
     };
     assert.equal((await approve(cookie, id, body)).status, 200);
 
@@ -318,6 +354,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(stranger.publicKey),
       approved_pub: encodeB64(stranger.publicKey),
       wrapped_vk: wellFormedDummy,
+      vk_version: 1,
     });
     assert.equal(unknown.status, 404);
 
@@ -328,8 +365,14 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       id: string;
     };
     assert.equal(
-      (await approve(cookie, id, { peer_pub: encodeB64(joiner.publicKey), approved_pub: 'nope', wrapped_vk: 'x.y' }))
-        .status,
+      (
+        await approve(cookie, id, {
+          peer_pub: encodeB64(joiner.publicKey),
+          approved_pub: 'nope',
+          wrapped_vk: 'x.y',
+          vk_version: 1,
+        })
+      ).status,
       400,
     );
 
@@ -337,6 +380,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(generateEphemeralKeyPair().publicKey),
       approved_pub: encodeB64(generateEphemeralKeyPair().publicKey),
       wrapped_vk: wellFormedDummy,
+      vk_version: 1,
     });
     assert.equal(wrongPeer.status, 403, 'a session alone must not approve a QR without its peer key');
 
@@ -348,6 +392,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
           peer_pub: encodeB64(joiner.publicKey),
           approved_pub: encodeB64(approver.publicKey),
           wrapped_vk: `${blob}.extra`,
+          vk_version: 1,
         })
       ).status,
       400,
@@ -378,6 +423,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(joiner.publicKey),
       approved_pub: encodeB64(approver.publicKey),
       wrapped_vk: await wrapVaultKeyForPairing(vk, approver.secretKey, joiner.publicKey, id),
+      vk_version: 1,
     });
     assert.equal(res.status, 410, 'a stale QR must not be approvable');
     assert.equal(((await res.json()) as { error?: string }).error, 'pairing_expired');
@@ -412,6 +458,7 @@ describe('device management', () => {
           peer_pub: encodeB64(joiner.publicKey),
           approved_pub: encodeB64(approver.publicKey),
           wrapped_vk: await wrapVaultKeyForPairing(vk, approver.secretKey, joiner.publicKey, id),
+          vk_version: 1,
         })
       ).status,
       200,

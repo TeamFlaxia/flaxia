@@ -23,6 +23,12 @@ export interface StoredDevice {
   key: CryptoKey;
   /** VK wrapped under `key`; absent until the device has unlocked once. */
   wrappedVk?: string;
+  /**
+   * `vk_version` of the wrapped VK (docs/e2ee.md). Non-secret metadata: an
+   * auto-unlock whose stored version differs from the server's current
+   * `vk_version` holds a stale VK (after a rotation) and must be refused.
+   */
+  vkVersion?: number;
 }
 
 function unavailable(detail: string): Error {
@@ -143,19 +149,39 @@ export async function getOrCreateCurrentDevice(label?: string): Promise<StoredDe
 }
 
 /** Persist VK wrapped under this device's key — raw VK never touches storage. */
-export async function saveVaultKeyForDevice(device: StoredDevice, vk: Uint8Array): Promise<StoredDevice> {
+export async function saveVaultKeyForDevice(
+  device: StoredDevice,
+  vk: Uint8Array,
+  version: number,
+): Promise<StoredDevice> {
   const wrappedVk = await wrapVaultKeyForDevice(vk, device.key);
-  const updated: StoredDevice = { ...device, wrappedVk };
+  const updated: StoredDevice = { ...device, wrappedVk, vkVersion: version };
   await withStore<IDBValidKey>('readwrite', (store) => store.put(updated));
   return updated;
 }
 
-/** Auto-unlock on reload. Returns null when this device has never unlocked. */
-export async function unlockWithDevice(deviceId?: string): Promise<Uint8Array | null> {
+/**
+ * Auto-unlock on reload. Returns null when this device has never unlocked or
+ * when its stored wrapped VK is bound to a different `vk_version` than the
+ * server's current one — legacy records without `vkVersion` are mismatches too.
+ * A stale wrapped VK is dropped so the password path is the one-time fallback.
+ */
+export async function unlockWithDevice(deviceId?: string, expectedVersion?: number): Promise<Uint8Array | null> {
   const id = deviceId ?? getCurrentDeviceId();
   if (!id) return null;
   const device = await getDevice(id);
   if (!device?.wrappedVk) return null;
+  if (!Number.isInteger(device.vkVersion) || device.vkVersion !== expectedVersion) {
+    // Drop the stale wrap (keep the device identity/key) so every reload does
+    // not retry a VK that no longer opens current items.
+    const cleared: StoredDevice = { id: device.id, label: device.label, createdAt: device.createdAt, key: device.key };
+    try {
+      await withStore<IDBValidKey>('readwrite', (store) => store.put(cleared));
+    } catch {
+      // Best-effort cleanup; the version check still refuses the stale key.
+    }
+    return null;
+  }
   try {
     return await unwrapVaultKeyWithDevice(device.wrappedVk, device.key);
   } catch {

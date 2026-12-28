@@ -134,7 +134,7 @@ export interface PairingPoll {
   wrapped_vk?: string;
 }
 
-export type ApproveResult = 'ok' | 'reused' | 'expired' | 'failed';
+export type ApproveResult = 'ok' | 'stale' | 'reused' | 'expired' | 'failed';
 
 /** Register this browser device after a password unlock (no wrapped key is sent). */
 export async function registerSelfDevice(id: string, label: string): Promise<boolean> {
@@ -197,16 +197,25 @@ export async function approvePairing(
   peerPub: string,
   approvedPub: string,
   wrappedVk: string,
+  vkVersion: number,
 ): Promise<ApproveResult> {
   try {
     const res = await fetch(`/api/vault/devices/${encodeURIComponent(id)}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ peer_pub: peerPub, approved_pub: approvedPub, wrapped_vk: wrappedVk }),
+      body: JSON.stringify({
+        peer_pub: peerPub,
+        approved_pub: approvedPub,
+        wrapped_vk: wrappedVk,
+        vk_version: vkVersion,
+      }),
     });
     if (res.ok) return 'ok';
-    if (res.status === 409) return 'reused';
+    if (res.status === 409) {
+      const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+      return data.error === 'pairing_stale_key' ? 'stale' : 'reused';
+    }
     if (res.status === 410) return 'expired';
     return 'failed';
   } catch {
