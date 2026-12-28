@@ -6,7 +6,6 @@
 // allowlists below are the entire server-side "understanding" of this data.
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
-import { isValidTheiaSessionKeyInventory, type TheiaSessionKeyInventoryEntry } from '../../../shared/theia-sync.ts';
 import {
   isValidB64,
   isValidVaultItemId,
@@ -17,6 +16,14 @@ import {
 import { getSessionToken, verifySrpPassword } from '../../lib/auth';
 import { authIsAuthoritative, authVaultRequest, sessionGrant } from '../../lib/flaxia-auth';
 import { ensureAuthVault, registerSelfDevice } from '../../lib/flaxia-auth-vault';
+import {
+  buildRevokeDeviceStatements,
+  buildVaultKeyUpdateStatements,
+  parseRotationItemKeys,
+  parseTheiaSessionKeys,
+  readTheiaSessionIds,
+  sameIdInventory,
+} from '../../lib/vault-rotation';
 import { requireAuth } from '../helpers';
 import type { Bindings, SrpProofBody, Variables } from '../types';
 
@@ -167,22 +174,6 @@ function hasProofShape(proof: SrpProofBody | undefined): boolean {
   return Boolean(proof?.challenge_id && proof.A && proof.M1);
 }
 
-function parseTheiaSessionKeys(value: unknown): TheiaSessionKeyInventoryEntry[] | null {
-  if (!isValidTheiaSessionKeyInventory(value)) return null;
-  return value;
-}
-
-async function readTheiaSessionIds(c: { env: { DB: D1Database } }, userId: string): Promise<string[]> {
-  const result = await c.env.DB.prepare('SELECT id FROM theia_sessions WHERE user_id = ?')
-    .bind(userId)
-    .all<{ id: string }>();
-  return (result.results ?? []).map((session) => session.id);
-}
-
-function sameIdInventory(existing: string[], submitted: string[]): boolean {
-  return existing.length === submitted.length && existing.every((id) => submitted.includes(id));
-}
-
 // GET /vault/keys — everything the client needs to unlock an existing vault.
 // The values are all wrapped, so returning them reveals nothing to a caller
 // who lacks the password, the phrase, or an approved device.
@@ -307,7 +298,7 @@ vault.put('/vault/keys', requireAuth, async (c) => {
     return c.json({ error: 'Vault key version conflict' }, 409);
   }
 
-  const existingTheiaIds = await readTheiaSessionIds(c, user.id);
+  const existingTheiaIds = await readTheiaSessionIds(c.env.DB, user.id);
   const submittedTheiaIds = theiaKeys.map((entry) => entry.id);
   if (!sameIdInventory(existingTheiaIds, submittedTheiaIds)) {
     return c.json({ error: 'Theia session key inventory is incomplete' }, 409);
@@ -318,66 +309,19 @@ vault.put('/vault/keys', requireAuth, async (c) => {
   // atomically with the envelope. Theia sessions are re-wrapped from the
   // client-supplied complete inventory exactly like vault items.
   const version = body.vk_version as number;
-  const theiaInventorySnapshot = JSON.stringify(
-    theiaKeys.map((entry) => ({ id: entry.id, item_key_wrapped_before: entry.item_key_wrapped_before })),
+  const statements = buildVaultKeyUpdateStatements(
+    c.env.DB,
+    user.id,
+    version,
+    {
+      salt: body.salt as string,
+      recovery_salt: body.recovery_salt as string,
+      kdf_params: body.kdf_params,
+      wrapped_vk: body.wrapped_vk as string,
+      recovery_blob: body.recovery_blob as string,
+    },
+    theiaKeys,
   );
-  const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
-      `UPDATE vault_keys
-       SET salt = ?, recovery_salt = ?, kdf_params = ?, wrapped_vk = ?, recovery_blob = ?,
-           vk_version = vk_version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE user_id = ? AND vk_version = ?
-         AND (SELECT COUNT(*) FROM theia_sessions WHERE user_id = ?) = ?
-         AND NOT EXISTS (
-           SELECT 1 FROM theia_sessions AS current_session
-           WHERE current_session.user_id = ?
-             AND NOT EXISTS (
-               SELECT 1 FROM json_each(?) AS requested_session
-               WHERE json_extract(requested_session.value, '$.id') = current_session.id
-                 AND json_extract(requested_session.value, '$.item_key_wrapped_before') = current_session.item_key_wrapped
-                 AND current_session.vk_version = ?
-             )
-         )`,
-    ).bind(
-      body.salt as string,
-      body.recovery_salt as string,
-      JSON.stringify(body.kdf_params),
-      body.wrapped_vk as string,
-      body.recovery_blob as string,
-      user.id,
-      version,
-      user.id,
-      theiaKeys.length,
-      user.id,
-      theiaInventorySnapshot,
-      version,
-    ),
-    c.env.DB.prepare(
-      `UPDATE vault_items SET vk_version = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE user_id = ? AND vk_version = ?
-         AND EXISTS (SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ?)`,
-    ).bind(version + 1, user.id, version, user.id, version + 1),
-  ];
-  for (const session of theiaKeys)
-    statements.push(
-      c.env.DB.prepare(
-        `UPDATE theia_sessions SET item_key_wrapped = ?, vk_version = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE user_id = ? AND id = ? AND item_key_wrapped = ? AND vk_version = ?
-           AND EXISTS (
-             SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ? AND wrapped_vk = ?
-           )`,
-      ).bind(
-        session.item_key_wrapped,
-        version + 1,
-        user.id,
-        session.id,
-        session.item_key_wrapped_before,
-        version,
-        user.id,
-        version + 1,
-        body.wrapped_vk as string,
-      ),
-    );
   const results = await c.env.DB.batch(statements);
   if (results.some((result) => !result.success)) return c.json({ error: 'Failed to update vault keys' }, 500);
   if (results[0].meta.changes === 0) {
@@ -588,31 +532,9 @@ vault.post('/vault/keys/revoke-device', requireAuth, async (c) => {
     return c.json({ error: 'Invalid current device id' }, 400);
   }
   if (body.device_id === body.current_device_id) return c.json({ error: 'Cannot revoke the current device' }, 400);
-  if (!Array.isArray(body.item_keys) || body.item_keys.length > MAX_VAULT_ITEMS) {
-    return c.json({ error: 'Invalid vault item keys' }, 400);
-  }
-  const itemKeys = body.item_keys as Array<{
-    item_id?: unknown;
-    item_key_wrapped?: unknown;
-    item_key_wrapped_before?: unknown;
-  }>;
-  if (
-    itemKeys.some(
-      (item) =>
-        typeof item !== 'object' ||
-        item === null ||
-        Array.isArray(item) ||
-        !isValidVaultItemId(item.item_id) ||
-        !isValidWrappedKey(item.item_key_wrapped) ||
-        !isValidWrappedKey(item.item_key_wrapped_before),
-    )
-  ) {
-    return c.json({ error: 'Invalid vault item keys' }, 400);
-  }
-  const submittedItemIds = itemKeys.map((item) => item.item_id as string);
-  if (new Set(submittedItemIds).size !== submittedItemIds.length) {
-    return c.json({ error: 'Invalid vault item keys' }, 400);
-  }
+  const itemKeys = parseRotationItemKeys(body.item_keys, MAX_VAULT_ITEMS);
+  if (!itemKeys) return c.json({ error: 'Invalid vault item keys' }, 400);
+  const submittedItemIds = itemKeys.map((item) => item.item_id);
   const theiaKeys = parseTheiaSessionKeys(body.theia_session_keys);
   if (!theiaKeys) return c.json({ error: 'Invalid Theia session keys' }, 400);
 
@@ -628,7 +550,7 @@ vault.post('/vault/keys/revoke-device', requireAuth, async (c) => {
   ) {
     return c.json({ error: 'Vault item key inventory is incomplete' }, 409);
   }
-  const existingTheiaIds = await readTheiaSessionIds(c, user.id);
+  const existingTheiaIds = await readTheiaSessionIds(c.env.DB, user.id);
   const submittedTheiaIds = theiaKeys.map((entry) => entry.id);
   if (!sameIdInventory(existingTheiaIds, submittedTheiaIds)) {
     return c.json({ error: 'Theia session key inventory is incomplete' }, 409);
@@ -638,121 +560,19 @@ vault.post('/vault/keys/revoke-device', requireAuth, async (c) => {
   }
 
   const version = body.vk_version as number;
-  const itemInventorySnapshot = JSON.stringify(
-    itemKeys.map((item) => ({ item_id: item.item_id, item_key_wrapped_before: item.item_key_wrapped_before })),
-  );
-  const theiaInventorySnapshot = JSON.stringify(
-    theiaKeys.map((entry) => ({ id: entry.id, item_key_wrapped_before: entry.item_key_wrapped_before })),
-  );
-  const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
-      `UPDATE vault_keys
-       SET salt = ?, recovery_salt = ?, kdf_params = ?, wrapped_vk = ?, recovery_blob = ?,
-           vk_version = vk_version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE user_id = ? AND vk_version = ?
-         AND EXISTS (SELECT 1 FROM device_keys WHERE user_id = ? AND id = ?)
-         AND (SELECT COUNT(*) FROM vault_items WHERE user_id = ?) = ?
-         AND NOT EXISTS (
-           SELECT 1 FROM vault_items AS current_item
-           WHERE current_item.user_id = ?
-             AND NOT EXISTS (
-               SELECT 1 FROM json_each(?) AS requested_item
-               WHERE json_extract(requested_item.value, '$.item_id') = current_item.id
-                 AND json_extract(requested_item.value, '$.item_key_wrapped_before') = current_item.item_key_wrapped
-                 AND current_item.vk_version = ?
-             )
-         )
-         AND (SELECT COUNT(*) FROM theia_sessions WHERE user_id = ?) = ?
-         AND NOT EXISTS (
-           SELECT 1 FROM theia_sessions AS current_session
-           WHERE current_session.user_id = ?
-             AND NOT EXISTS (
-               SELECT 1 FROM json_each(?) AS requested_session
-               WHERE json_extract(requested_session.value, '$.id') = current_session.id
-                 AND json_extract(requested_session.value, '$.item_key_wrapped_before') = current_session.item_key_wrapped
-                 AND current_session.vk_version = ?
-             )
-         )`,
-    ).bind(
-      body.salt as string,
-      body.recovery_salt as string,
-      JSON.stringify(body.kdf_params),
-      body.wrapped_vk as string,
-      (body.recovery_blob ?? current.recovery_blob) as string,
-      user.id,
-      version,
-      user.id,
-      String(body.device_id),
-      user.id,
-      itemKeys.length,
-      user.id,
-      itemInventorySnapshot,
-      version,
-      user.id,
-      theiaKeys.length,
-      user.id,
-      theiaInventorySnapshot,
-      version,
-    ),
-  ];
-  for (const item of itemKeys)
-    statements.push(
-      c.env.DB.prepare(
-        `UPDATE vault_items SET item_key_wrapped = ?, vk_version = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE user_id = ? AND id = ? AND item_key_wrapped = ? AND vk_version = ?
-           AND EXISTS (
-             SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ? AND wrapped_vk = ?
-           )`,
-      ).bind(
-        item.item_key_wrapped as string,
-        version + 1,
-        user.id,
-        item.item_id as string,
-        item.item_key_wrapped_before as string,
-        version,
-        user.id,
-        version + 1,
-        body.wrapped_vk as string,
-      ),
-    );
-  for (const session of theiaKeys)
-    statements.push(
-      c.env.DB.prepare(
-        `UPDATE theia_sessions SET item_key_wrapped = ?, vk_version = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE user_id = ? AND id = ? AND item_key_wrapped = ? AND vk_version = ?
-           AND EXISTS (
-             SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ? AND wrapped_vk = ?
-           )`,
-      ).bind(
-        session.item_key_wrapped,
-        version + 1,
-        user.id,
-        session.id,
-        session.item_key_wrapped_before,
-        version,
-        user.id,
-        version + 1,
-        body.wrapped_vk as string,
-      ),
-    );
-  statements.push(
-    c.env.DB.prepare(
-      `DELETE FROM device_keys
-       WHERE user_id = ? AND id <> ?
-         AND EXISTS (
-           SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ? AND wrapped_vk = ?
-         )
-         AND EXISTS (SELECT 1 FROM device_keys WHERE user_id = ? AND id = ?)`,
-    ).bind(
-      user.id,
-      String(body.current_device_id),
-      user.id,
-      version + 1,
-      body.wrapped_vk as string,
-      user.id,
-      String(body.device_id),
-    ),
-  );
+  const statements = buildRevokeDeviceStatements(c.env.DB, {
+    userId: user.id,
+    version,
+    salt: body.salt as string,
+    recoverySalt: body.recovery_salt as string,
+    kdfParams: body.kdf_params,
+    wrappedVk: body.wrapped_vk as string,
+    recoveryBlob: (body.recovery_blob ?? current.recovery_blob) as string,
+    deviceId: String(body.device_id),
+    currentDeviceId: String(body.current_device_id),
+    itemKeys,
+    theiaKeys,
+  });
 
   const results = await c.env.DB.batch(statements);
   if (results.some((result) => !result.success)) return c.json({ error: 'Failed to revoke device' }, 500);
