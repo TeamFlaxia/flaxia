@@ -126,6 +126,7 @@ const groups = {
     'theia-agent',
     'theia-goals',
     'theia-presets',
+    'theia-svelte-imports',
     // Federated prior reflection (pure unit test, no dev server required).
     'federated',
   ],
