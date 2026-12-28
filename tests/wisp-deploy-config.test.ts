@@ -19,6 +19,19 @@ describe('Wisp deployment config and wiring', () => {
     assert.match(toml, /wrangler secret put WISP_TICKET_SECRET --config wisp-worker\/wrangler\.toml/);
   });
 
+  it('deploys the Wisp Worker from CI/CD on main and manual dispatch', () => {
+    const workflow = source('../.github/workflows/deploy.yml');
+    const match = workflow.match(/^ {2}deploy-wisp:\n([\s\S]*?)(?=^ {2}\S|$(?![\s\S]))/m);
+    assert.ok(match, 'deploy-wisp job must exist in deploy.yml');
+    const job = match[1];
+    assert.match(job, /github\.event_name == 'workflow_dispatch'/);
+    assert.match(job, /github\.event\.workflow_run\.head_branch == 'main'/);
+    assert.match(job, /npm run deploy:wisp/);
+    assert.match(job, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);
+    assert.match(job, /CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.CLOUDFLARE_ACCOUNT_ID \}\}/);
+    assert.match(job, /github\.event\.workflow_run\.head_sha \|\| github\.sha/);
+  });
+
   it('adds deploy/dev/test scripts and typechecks wisp-worker', () => {
     const pkg = JSON.parse(source('../package.json')) as { scripts: Record<string, string> };
     assert.equal(pkg.scripts['deploy:wisp'], 'wrangler deploy --config wisp-worker/wrangler.toml');

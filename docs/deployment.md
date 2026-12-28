@@ -26,7 +26,7 @@ repo:
 | Sandbox Worker (`flaxia-sandbox`) | `wrangler.sandbox.toml` | `npm run deploy:sandbox` |
 | DO Worker (`notif-stream`) | `do-worker/wrangler.toml` | `npm run deploy:do` |
 | Multiplayer Worker (`multiplayer-worker`) | `multiplayer-worker/wrangler.toml` | `npm run deploy:multiplayer` |
-| Wisp Worker (`flaxia-wisp`, `wisp.flaxia.app`) | `wisp-worker/wrangler.toml` | `npm run deploy:wisp` |
+| Wisp Worker (`flaxia-wisp`, `wisp.flaxia.app`) | `wisp-worker/wrangler.toml` | GitHub Actions `deploy-wisp` (`npm run deploy:wisp`) |
 | Status Worker (`status.flaxia.app`) | `status-worker/wrangler.toml.example`（設定は未作成） | 現在デプロイ不可（下記参照） |
 
 Repo / データ所有 / secret / デプロイ順の全体像は
@@ -304,6 +304,10 @@ npm run deploy:wisp
 # This runs:
 # wrangler deploy --config wisp-worker/wrangler.toml
 ```
+
+main では CI 成功後の Deploy ワークフロー（`deploy-wisp` ジョブ）と
+`workflow_dispatch` で自動デプロイされます。手動で実行する場合も上記コマンドで
+デプロイできます。
 
 `wisp-worker/wrangler.toml` の `routes` でカスタムドメイン `wisp.flaxia.app` を宣言しています。
 初回デプロイ時に `wisp.flaxia.app` がこの Worker のカスタムドメインとして Cloudflare に割り当てられることを確認してください（`wisp.flaxia.app/*` を Pages にルーティングしないこと）。
