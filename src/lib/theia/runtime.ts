@@ -5,6 +5,11 @@
 // network, the cross-tab disk lock, the terminal and display entry points.
 // Input lives in wterm and the display surface; the SDK import is dynamic so
 // it is loaded only by /theia.
+//
+// /theia is a chat/agent workspace now: it boots headless (no guest framebuffer,
+// virtio-gpu, WebGL or Vulkan) so the page does not create WebGL contexts or
+// fight the browser's other GPU/WASM workloads. Guest commands still run over
+// vsock/kwshm through the kernel worker.
 
 import type {
   BootProgress,
@@ -18,12 +23,9 @@ import type {
 import {
   THEIA_DISK_BYTES,
   THEIA_DISK_VERSION,
-  THEIA_DISPLAY_HEIGHT,
-  THEIA_DISPLAY_WIDTH,
   THEIA_MEMORY_MIB,
   THEIA_NET_ROUTES,
   theiaCpus,
-  theiaDevices,
   theiaDiskName,
 } from './config.ts';
 import { isDataDiskResetError } from './disk-errors.ts';
@@ -131,8 +133,6 @@ export class TheiaRuntime {
         return;
       }
       this.setStatus('booting', 'Booting Flaxia Theia…');
-      const devices = theiaDevices();
-      const display = { width: THEIA_DISPLAY_WIDTH, height: THEIA_DISPLAY_HEIGHT };
       const name = theiaDiskName(this.#accountId);
       const disk = (): DataDiskSpec => ({
         kind: 'data',
@@ -150,14 +150,7 @@ export class TheiaRuntime {
         // Guest process buffers stay in guest memory (kwshm); the Wisp proxy
         // carries the guest's TCP.
         shm: true,
-        gl: devices.gl,
-        gpu: devices.gpu,
-        vk: devices.vk,
-        display,
-        onDisplay: (mode: DisplayMode | null) => {
-          this.#displayMode = mode;
-          this.#onDisplayChange?.(mode);
-        },
+        // Headless workspace: no guest display, virtio-gpu, GL or Vulkan.
         net: {
           kind: 'net' as const,
           backend: { kind: 'wisp' as const, servers: this.#wispServers, routes: { ...THEIA_NET_ROUTES } },

@@ -220,8 +220,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx svelte-kit sync
       - run: npm run test:render
-      # Use the runner's installed Chrome; avoid OS package/browser downloads.
+      # Keep the runner's installed Chrome for the render tests; install
+      # Playwright's bundled Chromium for app-shell (avoids channel differences).
       - run: npm install --prefix "$RUNNER_TEMP/flaxia-browser-tools" --package-lock=false --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/flaxia-browser-tools/node_modules/playwright/cli.js" install chromium
       - run: npm run test:render:browser
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/flaxia-browser-tools/node_modules/playwright/index.mjs

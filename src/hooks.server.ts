@@ -20,6 +20,39 @@ const VARY_COOKIE = /(?:^|,)\s*cookie\s*(?:,|$)/i;
 // which runs after the CSP header was finalised; it must therefore stay inert.
 const BOOT_DATA_MARKER = '<!--FLAXIA_BOOT_DATA-->';
 
+function freshCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let nonce = '';
+  for (const byte of bytes) nonce += byte.toString(16).padStart(2, '0');
+  return nonce;
+}
+
+/**
+ * Cloudflare's edge-injected JavaScript Detections script (window.__CF$cv$params)
+ * has a dynamic body hash, so it cannot be allowlisted by hash. Cloudflare copies
+ * a nonce from our CSP response header onto the scripts it injects; our own
+ * scripts stay hash-allowed. The HTML is no-store, so each response gets a fresh
+ * nonce.
+ */
+export function withCspNonce(response: Response): Response {
+  if (response.status === 101) return response;
+  const csp = response.headers.get('content-security-policy');
+  if (!csp) return response;
+  const nonce = freshCspNonce();
+  const next = csp.replace(
+    /(^|;\s*)(script-src\s+)([^;]*)/i,
+    (_match, lead: string, directive: string, value: string) => {
+      if (/(?:^|\s)'nonce-/.test(value)) return `${lead}${directive}${value}`;
+      return `${lead}${directive}${value.trimEnd()} 'nonce-${nonce}'`;
+    },
+  );
+  if (next === csp) return response;
+  const headers = new Headers(response.headers);
+  headers.set('content-security-policy', next);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 // The only /api/me fields safe to embed in public HTML. Email, role, tokens,
 // nsfw filters and SRP metadata must never reach the browser this way.
 const SESSION_FIELDS = ['id', 'username', 'display_name', 'avatar_key', 'badge_type', 'name_color'] as const;
@@ -329,6 +362,9 @@ export const handle: Handle = async ({ event, resolve }) => {
       typeof event.cookies.serialize === 'function'
         ? event.cookies.serialize('flaxia_locale', localeName, LOCALE_COOKIE_OPTIONS)
         : `flaxia_locale=${encodeURIComponent(localeName)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`;
+  }
+  if (isHtmlPage && pageResponse.status !== 101 && pageResponse.headers.has('content-security-policy')) {
+    pageResponse = withCspNonce(pageResponse);
   }
   return withSecurityHeaders(pageResponse, setCookie);
 };

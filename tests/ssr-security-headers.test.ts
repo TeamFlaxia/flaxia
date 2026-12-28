@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { onRequest as onOgpPlayerRequest } from '../functions/api/ogp-player/[id].ts';
-import { legacyRedirect, withSecurityHeaders } from '../src/hooks.server.ts';
+import { legacyRedirect, withCspNonce, withSecurityHeaders } from '../src/hooks.server.ts';
 import { PDF_VIEWER_HTML } from '../src/lib/pdf-viewer-page.ts';
 
 test('the SvelteKit handle hook adds hardening headers to dynamic responses', async () => {
@@ -19,6 +19,36 @@ test('the handle hook preserves an existing security header', async () => {
   const response = withSecurityHeaders(new Response('ok', { headers: { 'X-Frame-Options': 'SAMEORIGIN' } }));
   assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('SSR HTML gets a fresh script-src nonce Cloudflare can copy to injected scripts', async () => {
+  const base = "default-src 'self'; script-src 'self' 'sha256-abc'; script-src-attr 'none'";
+  const make = () =>
+    new Response('html', {
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': base },
+    });
+  const first = withCspNonce(make());
+  const second = withCspNonce(make());
+  const cspFirst = first.headers.get('content-security-policy') ?? '';
+  const cspSecond = second.headers.get('content-security-policy') ?? '';
+  const firstNonce = cspFirst.match(/'nonce-([0-9a-f]+)'/)?.[1];
+  const secondNonce = cspSecond.match(/'nonce-([0-9a-f]+)'/)?.[1];
+  assert.ok(firstNonce && firstNonce.length >= 32);
+  assert.ok(secondNonce && secondNonce.length >= 32);
+  assert.notEqual(firstNonce, secondNonce, 'nonces must be fresh per response');
+  assert.match(cspFirst, /script-src [^;]*'sha256-abc'/, 'existing hashes stay allowed');
+  assert.match(cspFirst, /script-src-attr 'none'/);
+  assert.equal(await first.text(), 'html');
+
+  const already = new Response('html', {
+    headers: {
+      'Content-Type': 'text/html',
+      'Content-Security-Policy':
+        "default-src 'self'; script-src 'self' 'sha256-abc' 'nonce-existing'; script-src-attr 'none'",
+    },
+  });
+  const unchanged = withCspNonce(already).headers.get('content-security-policy') ?? '';
+  assert.equal(unchanged.match(/'nonce-/g)?.length, 1, 'existing nonces are not duplicated');
 });
 
 test('parameterised ActivityPub redirects moved from _redirects into the hook', () => {
