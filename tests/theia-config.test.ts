@@ -23,6 +23,7 @@ import {
   theiaWispServers,
 } from '../src/lib/theia/config.ts';
 import { isDataDiskResetError } from '../src/lib/theia/disk-errors.ts';
+import { theiaDiskResetOptions } from '../src/lib/theia/os-settings.ts';
 
 describe('Theia config constants', () => {
   it('pins the image route, disk format and runtime sizing', () => {
@@ -87,6 +88,16 @@ describe('image and Wisp overrides', () => {
       'wss://b.example/',
     ]);
     assert.deepEqual(theiaWispServers(','), ['wss://wisp.flaxia.app/']);
+  });
+});
+
+describe('theiaDiskResetOptions', () => {
+  it('targets the account data disk with the pinned version and idb backend', () => {
+    assert.deepEqual(theiaDiskResetOptions('alice'), {
+      name: theiaDiskName('alice'),
+      version: THEIA_DISK_VERSION,
+      backend: 'idb',
+    });
   });
 });
 

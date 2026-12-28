@@ -1,210 +1,265 @@
 <script lang="ts">
-// Theia workspace shell: boot Alpine, terminal, display, plugins, logs.
-import { onMount, tick } from 'svelte';
-import type { DisplayMode } from 'unkernel/web';
+// Theia workspace page: Fuse-inspired, chat-centered shell. The Alpine workspace
+// boots automatically (unless disabled in Settings > Theia); the top pill tab
+// bar switches between Chat, Activity, Goals and Apps while keeping every tab
+// panel mounted so the chat session and live events survive switches.
+import { onMount } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
-import { THEIA_BUILTIN_PLUGINS } from '../../theia/plugins.ts';
+import { type IconName, iconMarkup } from '../../icons.ts';
+import { navigate } from '../../navigation.ts';
+import type { TheiaSessionEvent } from '../../theia/events.ts';
+import { getTheiaAutoLoadEnabled, THEIA_AUTO_LOAD_EVENT } from '../../theia/prefs.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
-import type { TheiaStatus } from '../../theia/runtime-types.ts';
-import TheiaDevConsole from './TheiaDevConsole.svelte';
-import TheiaDisplay from './TheiaDisplay.svelte';
-import TheiaPluginsPanel from './TheiaPluginsPanel.svelte';
+import type { TheiaPhase, TheiaStatus } from '../../theia/runtime-types.ts';
+import type { TheiaProviderCredential } from '../../theia/types.ts';
+import TheiaActivityPanel from './TheiaActivityPanel.svelte';
+import TheiaAgentPanel from './TheiaAgentPanel.svelte';
+import TheiaAppsPanel from './TheiaAppsPanel.svelte';
+import TheiaGoalsPanel from './TheiaGoalsPanel.svelte';
 
 let { currentUser }: { currentUser: { id: string; username: string } } = $props();
 
-const MAX_LOG_LINES = 300;
-let status = $state<TheiaStatus>({ phase: 'idle', message: '' });
-let logs = $state<string[]>([]);
-let notice = $state<string | null>(null);
-let displayMode = $state<DisplayMode | null>(null);
-let runtime = $state.raw<TheiaRuntime | null>(null);
-let terminalHost = $state<HTMLDivElement | undefined>();
-let ready = $state(false);
-let confirmReset = $state(false);
+type TheiaTab = 'chat' | 'activity' | 'goals' | 'apps';
 
-const busy = $derived(
-  status.phase === 'checking' ||
-    status.phase === 'booting' ||
-    status.phase === 'starting' ||
-    status.phase === 'stopping',
-);
-const running = $derived(status.phase === 'running');
-const canBoot = $derived(ready && !busy && !running && status.phase !== 'unsupported');
-const canStop = $derived(ready && !busy && running);
-const canReset = $derived(ready && !busy && (running || status.phase === 'stopped' || status.phase === 'error'));
-
-function pushLog(line: string): void {
-  logs = [...logs.slice(-(MAX_LOG_LINES - 1)), line];
+interface TheiaTabSpec {
+  id: TheiaTab;
+  labelKey: string;
+  icon: IconName;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+interface HeaderStatus {
+  key: string;
+  tone: 'ready' | 'starting' | 'danger' | 'warn' | 'idle';
+  needsSettings: boolean;
+}
+
+const TABS: readonly TheiaTabSpec[] = [
+  { id: 'chat', labelKey: 'theia.tab_chat', icon: 'reply' },
+  { id: 'activity', labelKey: 'theia.tab_activity', icon: 'poll' },
+  { id: 'goals', labelKey: 'theia.tab_goals', icon: 'flag' },
+  { id: 'apps', labelKey: 'theia.tab_apps', icon: 'wrench' },
+];
+
+function headerStatusFor(phase: TheiaPhase, autoLoadEnabled: boolean): HeaderStatus {
+  if (phase === 'running') return { key: 'theia.header_ready', tone: 'ready', needsSettings: false };
+  if (phase === 'unsupported') return { key: 'theia.header_unsupported', tone: 'danger', needsSettings: true };
+  if (phase === 'error') return { key: 'theia.header_error', tone: 'danger', needsSettings: true };
+  if (phase === 'checking' || phase === 'booting' || phase === 'starting') {
+    return { key: 'theia.header_starting', tone: 'starting', needsSettings: false };
+  }
+  if (phase === 'stopping' || phase === 'stopped') {
+    return { key: 'theia.header_stopped', tone: 'idle', needsSettings: false };
+  }
+  if (!autoLoadEnabled) return { key: 'theia.header_auto_load_off', tone: 'warn', needsSettings: true };
+  return { key: 'theia.header_starting', tone: 'starting', needsSettings: false };
+}
+
+let status = $state<TheiaStatus>({ phase: 'idle', message: '' });
+let notice = $state<string | null>(null);
+let runtime = $state.raw<TheiaRuntime | null>(null);
+let autoLoadEnabled = $state(getTheiaAutoLoadEnabled());
+let activeTab = $state<TheiaTab>('chat');
+let events = $state.raw<TheiaSessionEvent[]>([]);
+let credential = $state.raw<TheiaProviderCredential | null>(null);
+let pendingPrompt = $state<{ id: number; text: string } | null>(null);
+let promptSeq = 0;
+
+const running = $derived(status.phase === 'running');
+const headerStatus = $derived(headerStatusFor(status.phase, autoLoadEnabled));
+const statusMessage = $derived(
+  status.message ||
+    (status.phase === 'idle' && autoLoadEnabled
+      ? $translate('theia.workspace_starting')
+      : $translate('theia.status_idle')),
+);
+
+function openSettings(): void {
+  void navigate('/settings?category=theia');
+}
+
+function selectTab(tab: TheiaTab): void {
+  activeTab = tab;
+}
+
+function onTabKeydown(event: KeyboardEvent, index: number): void {
+  if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') {
+    return;
+  }
+  event.preventDefault();
+  let next = index;
+  if (event.key === 'ArrowRight') next = (index + 1) % TABS.length;
+  else if (event.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = TABS.length - 1;
+  const target = TABS[next];
+  if (!target) return;
+  activeTab = target.id;
+  const tablist = (event.currentTarget as HTMLElement).closest('[role="tablist"]');
+  tablist?.querySelector<HTMLButtonElement>(`#theia-tab-${target.id}`)?.focus();
+}
+
+function handleEvents(next: TheiaSessionEvent[]): void {
+  events = next;
+}
+
+function handleCredential(next: TheiaProviderCredential | null): void {
+  credential = next;
+}
+
+function askTheiaToPlan(prompt: string): void {
+  promptSeq += 1;
+  pendingPrompt = { id: promptSeq, text: prompt };
+  activeTab = 'chat';
 }
 
 onMount(() => {
   let disposed = false;
+  const onAutoLoad = (event: Event) => {
+    const detail = (event as CustomEvent<boolean>).detail;
+    autoLoadEnabled = typeof detail === 'boolean' ? detail : getTheiaAutoLoadEnabled();
+  };
+  window.addEventListener(THEIA_AUTO_LOAD_EVENT, onAutoLoad);
   void (async () => {
     const [{ TheiaRuntime: Runtime }, { theiaImageUrl, theiaWispServers }] = await Promise.all([
       import('../../theia/runtime.ts'),
       import('../../theia/config.ts'),
     ]);
     if (disposed) return;
-    runtime = new Runtime({
+    const instance = new Runtime({
       accountId: currentUser.id,
       imageUrl: theiaImageUrl(),
       wispServers: theiaWispServers(),
       onStatus: (next) => {
         status = next;
       },
-      onLog: pushLog,
       onNotice: (message) => {
         notice = message;
       },
-      onDisplayChange: (mode) => {
-        displayMode = mode;
-      },
     });
-    ready = true;
+    runtime = instance;
+    const autoLoad = getTheiaAutoLoadEnabled();
+    autoLoadEnabled = autoLoad;
+    if (autoLoad) void instance.boot();
   })();
   return () => {
     disposed = true;
+    window.removeEventListener(THEIA_AUTO_LOAD_EVENT, onAutoLoad);
     const active = runtime;
     runtime = null;
     void active?.dispose();
   };
 });
-
-async function boot(): Promise<void> {
-  const active = runtime;
-  if (!active || busy || running) return;
-  notice = null;
-  await active.boot();
-  if (active.status.phase !== 'running' || !active.kernel) return;
-  await tick();
-  if (!terminalHost) return;
-  try {
-    await active.openTerminal(terminalHost);
-  } catch (error) {
-    pushLog(errorMessage(error));
-  }
-}
-
-async function shutdown(): Promise<void> {
-  const active = runtime;
-  if (!active) return;
-  try {
-    await active.shutdown();
-  } catch (error) {
-    pushLog(errorMessage(error));
-  }
-}
-
-function requestReset(): void {
-  if (canReset) confirmReset = true;
-}
-
-function cancelReset(): void {
-  confirmReset = false;
-}
-
-async function confirmResetDisk(): Promise<void> {
-  confirmReset = false;
-  const active = runtime;
-  if (!active) return;
-  try {
-    await active.reset();
-  } catch (error) {
-    pushLog(errorMessage(error));
-  }
-}
 </script>
 
 <section class="theia-page" aria-label={$translate('theia.title')}>
   <header class="theia-header">
-    <div class="theia-heading">
-      <h1>{$translate('theia.title')}</h1>
-      <p class="theia-subtitle">{$translate('theia.subtitle')}</p>
-    </div>
-    <div class="theia-actions">
-      <button class="theia-button theia-button-primary" type="button" onclick={boot} disabled={!canBoot}>
-        {busy ? $translate('theia.booting') : $translate('theia.boot')}
-      </button>
-      <button class="theia-button" type="button" onclick={shutdown} disabled={!canStop}>
-        {$translate('theia.shutdown')}
-      </button>
-      <button
-        class="theia-button theia-button-danger"
-        type="button"
-        onclick={requestReset}
-        disabled={!canReset || confirmReset}
-      >
-        {$translate('theia.reset')}
-      </button>
+    <div class="theia-agent-head">
+      <div class="theia-avatar" aria-hidden="true">T</div>
+      <div class="theia-agent-meta">
+        <div class="theia-live-row">
+          <h1 class="theia-agent-name">Theia</h1>
+          <span class="theia-live-dot" data-tone={headerStatus.tone} aria-hidden="true"></span>
+          <span class="theia-live-text">{$translate(headerStatus.key)}</span>
+          {#if headerStatus.needsSettings}
+            <button class="theia-header-link" type="button" onclick={openSettings}>
+              {$translate('theia.open_settings')}
+            </button>
+          {/if}
+        </div>
+        <p class="theia-subtitle">{$translate('theia.subtitle')}</p>
+      </div>
     </div>
   </header>
 
-  <div class="theia-status" role="status" aria-live="polite">
-    <span class="theia-phase" data-phase={status.phase}>{status.phase}</span>
-    <span class="theia-status-message">{status.message || $translate('theia.status_idle')}</span>
-    {#if typeof status.progress === 'number'}
-      <span class="theia-progress">{Math.round(status.progress * 100)}%</span>
-    {/if}
+  {#if !running}
+    <div class="theia-status" role="status" aria-live="polite">
+      <span class="theia-phase" data-phase={status.phase}>{status.phase}</span>
+      <span class="theia-status-message">{statusMessage}</span>
+      {#if typeof status.progress === 'number'}
+        <span class="theia-progress" aria-hidden="true">{Math.round(status.progress * 100)}%</span>
+      {/if}
+    </div>
+  {/if}
+
+  <div class="theia-tabs" role="tablist" aria-label={$translate('theia.title')}>
+    {#each TABS as tab, index (tab.id)}
+      <button
+        type="button"
+        class="theia-tab"
+        class:is-active={activeTab === tab.id}
+        id={`theia-tab-${tab.id}`}
+        role="tab"
+        aria-selected={activeTab === tab.id}
+        aria-controls={`theia-tabpanel-${tab.id}`}
+        tabindex={activeTab === tab.id ? 0 : -1}
+        onclick={() => selectTab(tab.id)}
+        onkeydown={(event) => onTabKeydown(event, index)}
+      >
+        <span class="theia-tab-icon" aria-hidden="true">{@html iconMarkup(tab.icon, { width: '16', height: '16' })}</span>
+        <span class="theia-tab-label">{$translate(tab.labelKey)}</span>
+      </button>
+    {/each}
   </div>
+
   {#if notice}
     <p class="theia-notice" role="note">{notice}</p>
   {/if}
-  {#if confirmReset}
-    <div class="theia-reset-confirm" role="alertdialog" aria-labelledby="theia-reset-confirm-title">
-      <p id="theia-reset-confirm-title">{$translate('theia.reset_confirm')}</p>
-      <div class="theia-actions">
-        <button class="theia-button theia-button-danger" type="button" onclick={confirmResetDisk}>
-          {$translate('theia.reset_confirm_button')}
-        </button>
-        <button class="theia-button" type="button" onclick={cancelReset}>
-          {$translate('theia.cancel')}
-        </button>
-      </div>
+
+  {#if !autoLoadEnabled}
+    <div class="theia-hint-row" role="note">
+      <p class="theia-hint">{$translate('theia.auto_load_disabled_hint')}</p>
+      <button class="theia-link-button" type="button" onclick={openSettings}>
+        {$translate('theia.open_settings')}
+      </button>
     </div>
   {/if}
 
-  <div class="theia-grid">
-    <div class="theia-main">
-      <section class="theia-panel" aria-label={$translate('theia.terminal')}>
-        <h2>{$translate('theia.terminal')}</h2>
-        {#if running}
-          <div class="theia-terminal-host" bind:this={terminalHost}></div>
-        {:else}
-          <p class="theia-hint">
-            {status.phase === 'unsupported' ? $translate('theia.unsupported') : $translate('theia.not_running')}
-          </p>
-        {/if}
-      </section>
-
-      {#if runtime && displayMode}
-        <section class="theia-panel" aria-label={$translate('theia.display')}>
-          <h2>{$translate('theia.display')}</h2>
-          <TheiaDisplay {runtime} />
-        </section>
-      {/if}
-
-      <section class="theia-panel" aria-label={$translate('theia.log')}>
-        <h2>{$translate('theia.log')}</h2>
-        <div class="theia-logs" role="log" aria-live="off">
-          {#if logs.length === 0}
-            <p class="theia-hint">{$translate('theia.log_empty')}</p>
-          {:else}
-            {#each logs as line, index (index)}
-              <div class="theia-log-line">{line}</div>
-            {/each}
-          {/if}
-        </div>
-      </section>
+  <div class="theia-tab-panels">
+    <div
+      id="theia-tabpanel-chat"
+      class="theia-tab-panel"
+      role="tabpanel"
+      aria-labelledby="theia-tab-chat"
+      hidden={activeTab !== 'chat'}
+    >
+      <TheiaAgentPanel
+        {runtime}
+        phase={status.phase}
+        onEvents={handleEvents}
+        {pendingPrompt}
+        onCredentialChange={handleCredential}
+      />
     </div>
 
-    <aside class="theia-side">
-      <TheiaPluginsPanel plugins={THEIA_BUILTIN_PLUGINS} />
-      <TheiaDevConsole {runtime} phase={status.phase} />
-    </aside>
+    <div
+      id="theia-tabpanel-activity"
+      class="theia-tab-panel"
+      role="tabpanel"
+      aria-labelledby="theia-tab-activity"
+      hidden={activeTab !== 'activity'}
+    >
+      <TheiaActivityPanel {events} onGoChat={() => selectTab('chat')} />
+    </div>
+
+    <div
+      id="theia-tabpanel-goals"
+      class="theia-tab-panel"
+      role="tabpanel"
+      aria-labelledby="theia-tab-goals"
+      hidden={activeTab !== 'goals'}
+    >
+      <TheiaGoalsPanel {currentUser} onAskPlan={askTheiaToPlan} />
+    </div>
+
+    <div
+      id="theia-tabpanel-apps"
+      class="theia-tab-panel"
+      role="tabpanel"
+      aria-labelledby="theia-tab-apps"
+      hidden={activeTab !== 'apps'}
+    >
+      <TheiaAppsPanel phase={status.phase} {credential} {autoLoadEnabled} />
+    </div>
   </div>
 </section>
 
@@ -212,162 +267,231 @@ async function confirmResetDisk(): Promise<void> {
   .theia-page {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
+    width: 100%;
+    max-width: 900px;
+    margin: 0 auto;
     padding: 16px;
+    box-sizing: border-box;
     color: var(--text-primary);
     font-family: var(--font-sans);
   }
   .theia-header {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
   }
-  .theia-heading h1 {
-    margin: 0;
+  .theia-agent-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .theia-avatar {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border: 1px solid var(--border);
+    border-radius: 16px 16px 16px 6px;
+    background: var(--accent-soft);
+    color: var(--accent-text);
     font-family: var(--font-display);
-    font-size: 1.5rem;
+    font-size: 1.3rem;
+    font-weight: 700;
+    box-shadow: var(--shadow-xs);
   }
-  .theia-subtitle {
-    margin: 4px 0 0;
-    color: var(--text-secondary);
+  .theia-agent-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
-  .theia-actions {
+  .theia-live-row {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
   }
-  .theia-button {
+  .theia-agent-name {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .theia-live-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--text-muted);
+  }
+  .theia-live-dot[data-tone='ready'] {
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .theia-live-dot[data-tone='starting'] {
+    background: var(--accent);
+    animation: theia-pulse 1.4s ease-in-out infinite;
+  }
+  .theia-live-dot[data-tone='warn'] {
+    background: var(--warning);
+  }
+  .theia-live-dot[data-tone='danger'] {
+    background: var(--danger);
+  }
+  .theia-live-text {
+    color: var(--text-secondary);
+    font-size: 0.88rem;
+  }
+  .theia-header-link {
     border: 1px solid var(--border);
-    border-radius: var(--radius-button);
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated);
-    color: var(--text-primary);
-    padding: 8px 14px;
+    color: var(--accent-text);
+    padding: 3px 11px;
     font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
     cursor: pointer;
   }
-  .theia-button:hover:not(:disabled) {
+  .theia-header-link:hover {
     background: var(--bg-hover);
   }
-  .theia-button:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
+  .theia-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.82rem;
   }
-  .theia-button-primary {
-    border-color: var(--primary);
-    background: var(--primary);
-    color: var(--primary-fg);
+  @keyframes theia-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.4;
+    }
   }
-  .theia-button-primary:hover:not(:disabled) {
-    background: var(--primary-hover);
-  }
-  .theia-button-danger {
-    border-color: var(--danger);
-    color: var(--danger-text);
+  @media (prefers-reduced-motion: reduce) {
+    .theia-live-dot[data-tone='starting'] {
+      animation: none;
+    }
   }
   .theia-status {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    align-self: flex-start;
+    max-width: 100%;
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-pill);
     background: var(--bg-secondary);
-    padding: 10px 12px;
+    padding: 5px 12px;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
   }
   .theia-phase {
     border-radius: var(--radius-pill);
     background: var(--accent-soft);
     color: var(--accent-text);
-    padding: 2px 10px;
-    font-size: 0.8rem;
-    font-weight: 600;
+    padding: 1px 9px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
   }
-  .theia-status-message {
-    color: var(--text-secondary);
+  .theia-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    align-self: center;
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--bg-elevated);
+    padding: 4px;
+    box-shadow: var(--shadow-sm);
   }
-  .theia-progress {
-    margin-left: auto;
-    font-variant-numeric: tabular-nums;
+  .theia-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--text-secondary);
+    padding: 8px 16px;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+  .theia-tab:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .theia-tab.is-active {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .theia-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .theia-tab-icon {
+    display: inline-flex;
+    line-height: 0;
   }
   .theia-notice {
     margin: 0;
     border: 1px solid var(--warning);
-    border-radius: var(--radius-md);
-    background: var(--bg-tertiary);
+    border-radius: var(--radius-xl);
+    background: var(--bg-secondary);
     padding: 10px 12px;
     color: var(--text-secondary);
+    font-size: 0.86rem;
   }
-  .theia-reset-confirm {
+  .theia-hint-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: 10px;
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
     background: var(--bg-secondary);
     padding: 10px 12px;
-    color: var(--text-primary);
-  }
-  .theia-reset-confirm p {
-    margin: 0;
-  }
-  .theia-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
-    gap: 16px;
-    align-items: start;
-  }
-  @media (max-width: 900px) {
-    .theia-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  .theia-main,
-  .theia-side {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-width: 0;
-  }
-  .theia-panel {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--bg-elevated);
-    padding: 14px;
-  }
-  .theia-panel h2 {
-    margin: 0 0 10px;
-    font-size: 1rem;
-    font-family: var(--font-display);
-  }
-  .theia-terminal-host {
-    min-height: 260px;
-    border-radius: var(--radius-sm);
-    background: var(--stage-canvas);
-    overflow: hidden;
-  }
-  .theia-logs {
-    max-height: 220px;
-    overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-primary);
-    padding: 8px 10px;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-  }
-  .theia-log-line {
-    white-space: pre-wrap;
-    word-break: break-word;
-    color: var(--text-secondary);
   }
   .theia-hint {
     margin: 0;
     color: var(--text-muted);
-    font-size: 0.9rem;
+    font-size: 0.85rem;
+  }
+  .theia-link-button {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    padding: 5px 12px;
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .theia-link-button:hover {
+    background: var(--bg-hover);
+  }
+  .theia-tab-panel {
+    min-width: 0;
+  }
+  .theia-tab-panel[hidden] {
+    display: none;
   }
 </style>

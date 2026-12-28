@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation A implemented (2026-12-27): `/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core (events, approvals, tools, skills, plugins, models, Dev `run_command`) and the Dev run-command console. Next: live model/BYOK agent loop, Vault credential UI, embedded Mail/Search, Video, routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -82,12 +82,48 @@
 - Route: `src/routes/theia/+page.svelte`, auth-gated like other private pages,
   listed in `PRIVATE_ROUTE_IDS`, added to `src/lib/router.ts` (`RouteView`),
   `src/lib/page-title.ts`, command palette, and locales.
+- Current UI is a **Fuse-inspired, chat-centered shell**: a compact agent header
+  (rounded avatar, `Theia`, live status such as `Starting Alpine…` /
+  `Alpine is ready` / workspace auto-load off, with an Open Settings link on
+  error or unsupported browsers), a compact workspace status line while not
+  running, and a **top pill tab bar** switching `Chat / Activity / Goals / Apps`
+  (Flaxia's global bottom nav remains on mobile; tabs are never at the bottom).
+  Chat is the default tab and every tab panel stays mounted while hidden so the
+  session, approvals and live events survive tab switches. Terminal, display,
+  log, plugins and dev-console panels remain removed from the page; shell tools
+  stay available to the agent through `run_command`.
+- **Chat** keeps Vault credential selection and model gating; the transcript and
+  composer are restyled (soft accent user bubbles, clean assistant text, inline
+  tool/approval cards, pill composer with Send/Stop), preserving abort,
+  approvals, streaming and model-error handling. A "plan this goal" request from
+  Goals switches to Chat with a prefilled prompt (not auto-sent).
+- **Activity** renders a compact timeline from the session event log (turn
+  start/end incl. aborted/max-steps/error, user/assistant turns, paired tool
+  call/result cards with ok/error pills, approval asked/decided decisions and
+  receipts) with running/error/approval count pills and an empty-state CTA to
+  Chat.
+- **Goals** stores account-scoped longer-term goals locally in `localStorage`
+  (`flaxia_theia_goals:<userId>`) for now — no backend yet; active/completed
+  groups, complete/reopen/delete, and "Ask Theia to plan".
+- **Apps** shows honest connections/capabilities: Alpine computer phase with the
+  auto-load setting and Settings deep link, the active model connection
+  (provider + default model, never the key), the built-in plugin manifests
+  (`Dev` active, Mail/Search/Video planned) and a Memory placeholder ("not
+  implemented yet").
+- Model tokens/model connections and OS (Alpine workspace) settings live in
+  **Settings > Theia** (signed-in, preferences group; deep link
+  `/settings?category=theia`): Personal Vault unlock, encrypted BYOK
+  connections and active-connection selection, the auto-load toggle, and
+  workspace disk info/reset.
+- The Alpine workspace **auto-loads on opening `/theia` by default**; the
+  toggle in Settings > Theia turns it off.
 - Hidden behind the experimental-features flag at first
   (`src/lib/nav-items.ts`, `src/lib/settings.ts`).
-- Layout: agent/session rail on the left, Alpine work surface in the centre
-  (terminal, file editor, preview/browser), tools/artifacts/mail/search panels on
-  the right. Use `flaxia-render` + `src/lib/layout/` boxes and the Flaxia design
-  language (`@flaxia/design-language`). Add `src/lib/svelte/theia` to
+- Future full workspace layout (not the current chat-centered shell):
+  agent/session rail on the left, Alpine work surface in the centre (terminal,
+  file editor, preview/browser), tools/artifacts/mail/search panels on the
+  right. Use `flaxia-render` + `src/lib/layout/` boxes and the Flaxia design
+  language (`@flaxia/design-language`). `src/lib/svelte/theia` is already in
   `design.config.json` scan lists so `npm run check:design` covers it. Do not
   revive the XP skin.
 - The workspace must be embeddable in the 3-column shell without breaking the
@@ -225,9 +261,10 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - Users provide their own API keys. Keys are stored **encrypted in the Personal
   Vault** on the client; no Flaxia server stores or logs keys.
 - Credential storage: one Vault item per provider, kind
-  `theia_provider_credential` (added to Flaxia's vault allowlist and, under
-  `AUTH_AUTHORITY_MODE=flaxia-auth`, to Flaxia Auth's equivalent), encrypted
-  payload `{ provider, apiKey, baseUrl?, defaultModel? }`. Vault unlock is
+  `theia_provider_credential` (added to Flaxia's vault allowlist; Flaxia Auth's own
+  Vault allowlist must also include it before `AUTH_AUTHORITY_MODE=flaxia-auth`
+  rollout, see section 10), encrypted payload
+  `{ provider, apiKey, baseUrl?, defaultModel? }`. Vault unlock is
   required before the model plugin can use or edit keys; Flaxia Auth/Worker
   never see plaintext.
 - Model calls go through the **wisp-worker LLM forwarder** (experimental;
@@ -326,6 +363,25 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      Dev run-command console with explicit approval cards. Model/BYOK agent
      loop, Vault credential UI, embedded Mail/Search panels, Video and
      routines remain next.
+   - **Foundation B (implemented)**: Vault-backed BYOK credentials (kind
+     `theia_provider_credential`, injectable credential store with validation
+     and invalid-entry handling), ticket-cached wisp-worker model client for
+     OpenCode Go/CommandCode/OpenRouter/BYOM (`/llm/<provider>`, SSE streaming,
+     tool-call deltas, usage, safe errors and abort), event-sourced in-browser
+     agent loop (tool events/approvals, invalid-args handling, max steps) and
+     the Theia Agent/model-connection UI (Vault unlock, encrypted connections,
+     chat transcript, approval cards, stop). Mail/Search/OpenUI/Video/routines
+     remain next. UX refactor: `/theia` is chat-only and auto-loads the Alpine
+     workspace on open (default on); model tokens/connections and OS settings
+     (auto-load toggle, disk info/reset, active connection) moved to Settings >
+     Theia with the `?category=theia` deep link; unused page panels were
+     removed while the underlying library modules remain. Follow-up
+     Fuse-inspired shell: top pill tabs Chat/Activity/Goals/Apps (chat default,
+     panels kept mounted), agent header with live status, restyled
+     chat/composer/approval cards, Activity timeline from session events, local
+     Goals persistence (`src/lib/theia/goals.ts` with unit tests), Apps
+     connections/capabilities panel, and en/ja locale copy. Settings > Theia and
+     automatic workspace loading are unchanged.
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
    (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
@@ -351,3 +407,7 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - Whether to expose Wisp proxy policy controls in Settings (per-account allowlist
   preview) once usage patterns are known.
 - Session sync semantics across devices (after MVP).
+- Flaxia Auth's own Vault item-kind allowlist must also include
+  `theia_provider_credential` before the `AUTH_AUTHORITY_MODE=flaxia-auth`
+  rollout; this repo only covers the non-auth-authoritative/passthrough Vault
+  route and does not modify the sibling Auth repo.

@@ -38,6 +38,8 @@ export interface TheiaToolCall {
   tool: string;
   args: unknown;
   operationId?: string;
+  /** Set when streamed tool arguments were not valid JSON; the agent must not execute the call. */
+  argsError?: string;
 }
 
 export interface TheiaToolPresentation {

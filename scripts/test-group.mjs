@@ -111,6 +111,7 @@ const groups = {
     'wisp-ticket',
     // Pure unit tests for the Theia Workspace foundation (no dev server required).
     'theia-config',
+    'theia-prefs',
     'theia-range',
     'theia-events',
     'theia-approvals',
@@ -119,6 +120,10 @@ const groups = {
     'theia-plugins',
     'theia-models',
     'theia-dev-tools',
+    'theia-credentials',
+    'theia-model-client',
+    'theia-agent',
+    'theia-goals',
     // Federated prior reflection (pure unit test, no dev server required).
     'federated',
   ],

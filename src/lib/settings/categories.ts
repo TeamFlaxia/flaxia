@@ -12,6 +12,7 @@ export type SettingsCategoryId =
   | 'crowd'
   | 'maps'
   | 'experimental'
+  | 'theia'
   | 'bug-report';
 
 export type SettingsSectionId =
@@ -27,6 +28,8 @@ export type SettingsSectionId =
   | 'crowd'
   | 'maps'
   | 'experimental'
+  | 'theia-credentials'
+  | 'theia-os'
   | 'bug-report';
 
 /**
@@ -131,6 +134,15 @@ export const SETTINGS_CATEGORY_SPECS = [
     iconName: 'experimental',
     sections: ['experimental'],
     visibility: 'always',
+  },
+  {
+    id: 'theia',
+    groupKey: 'settings.group_preferences',
+    titleKey: 'settings.theia',
+    descriptionKey: 'settings.theia_description',
+    iconName: 'terminal',
+    sections: ['theia-credentials', 'theia-os'],
+    visibility: 'signed-in',
   },
   {
     id: 'bug-report',
