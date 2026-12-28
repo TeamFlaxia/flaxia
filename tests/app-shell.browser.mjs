@@ -1504,23 +1504,34 @@ test('selecting text in the post composer modal does not close it', {
 test('the post modal keeps the composer open while a confirm dialog is on top', {
   timeout: 90_000,
 }, async () => {
+  console.error('[t14] start');
   await withServer(async ({ browser, origin }) => {
+    console.error('[t14] server ready');
     const { page, pageErrors } = await openApp(browser, `${origin}/`, SIGNED_IN_STUBS);
+    console.error('[t14] opened app');
     await page.waitForSelector('.post-card', { timeout: 30_000 });
+    console.error('[t14] post card');
 
     await page.click('.post-card .action-button--reload');
+    console.error('[t14] clicked reload');
     await page.waitForSelector('.post-action-dropdown-item');
     // reload / quote / share (labels are localized)
     await page.locator('.post-action-dropdown-item').nth(1).click();
+    console.error('[t14] clicked quote');
     await page.waitForSelector('.post-modal-overlay', { timeout: 10_000 });
+    console.error('[t14] modal');
     assert.ok(await page.$('.post-modal-dialog .post-composer'), 'composer must mount inside the modal');
     assert.ok(await page.$('.post-modal-drafts'), 'the drafts panel must render');
+    console.error('[t14] asserts ok');
 
     // save draft / delete all
     await page.locator('.post-modal-drafts button').nth(1).click();
+    console.error('[t14] clicked delete-all');
     await page.waitForSelector('.fx-confirm-overlay', { timeout: 10_000 });
+    console.error('[t14] confirm overlay');
 
     await page.keyboard.press('Escape');
+    console.error('[t14] escape 1');
     await page.waitForTimeout(300);
     assert.equal(await page.$('.fx-confirm-overlay'), null, 'Escape must close the confirm dialog');
     assert.ok(await page.$('.post-modal-overlay'), 'Escape must not close the composer behind the confirm');
