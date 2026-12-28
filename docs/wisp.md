@@ -228,8 +228,9 @@ The policy lives in a testable module separate from the WebSocket plumbing.
 
 ## 9. Operations
 
-- Deploy: `wisp-worker/` with its own wrangler config; add `deploy:wisp` to
-  `docs/deployment.md` and package scripts.
+- Deploy: `wisp-worker/` with its own wrangler config (`npm run deploy:wisp`),
+  deployed automatically by the `deploy-wisp` job in
+  `.github/workflows/deploy.yml` on main and `workflow_dispatch`.
 - Secrets/vars: ticket verification secret (or D1/service binding), origin
   allowlist, policy overrides, rate-limit constants.
 - Observability: Workers logs/metrics; alert on connect failure rate and limits.
