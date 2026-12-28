@@ -3,6 +3,7 @@
 // Alpine guest `run_command` tool, approvals and the Wisp model forwarder.
 import { onDestroy, onMount } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
+import { iconMarkup } from '../../icons.ts';
 import { TheiaAgent } from '../../theia/agent.ts';
 import { theiaGuestTools, theiaTicketProvider } from '../../theia/agent-wiring.ts';
 import { ApprovalGate, isAlwaysAskKind } from '../../theia/approvals.ts';
