@@ -7,7 +7,7 @@ import { onMount } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
 import { navigate } from '../../navigation.ts';
-import { createTheiaMemoryStore, type TheiaMemory } from '../../theia/memory.ts';
+import { createTheiaMemoryStore as buildTheiaMemoryStore, type TheiaMemory } from '../../theia/memory.ts';
 import { getTheiaProvider } from '../../theia/models.ts';
 import { THEIA_BUILTIN_PLUGINS } from '../../theia/plugins.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
@@ -61,7 +61,7 @@ function openSettings(): void {
   void navigate('/settings?category=theia');
 }
 
-const memoryStore = createTheiaMemoryStore();
+const memoryStore = buildTheiaMemoryStore();
 let memories = $state<TheiaMemory[]>([]);
 let memoryLocked = $state(false);
 let memoryError = $state<string | null>(null);

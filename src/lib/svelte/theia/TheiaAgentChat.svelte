@@ -9,8 +9,8 @@ import { theiaGuestTools, theiaTicketProvider } from '../../theia/agent-wiring.t
 import { ApprovalGate, isAlwaysAskKind } from '../../theia/approvals.ts';
 import { buildTheiaTranscript } from '../../theia/chat-transcript.ts';
 import {
+  createConversationQueue as buildConversationQueue,
   type ConversationQueueState,
-  createConversationQueue,
   enqueueMessage,
   pauseQueue,
   removeQueuedMessage,
@@ -35,11 +35,11 @@ import {
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
 import {
-  createBrowserTheiaSessionStore,
-  createDebouncedSessionWriter,
+  createDebouncedSessionWriter as buildDebouncedSessionWriter,
   DEFAULT_THREAD_TITLE,
   type DebouncedSessionWriter,
   getStoredActiveThreadId,
+  createBrowserTheiaSessionStore as openBrowserTheiaSessionStore,
   setStoredActiveThreadId,
   type TheiaSessionStore,
   type TheiaThreadMeta,
@@ -52,7 +52,7 @@ import {
   threadExportFilename,
 } from '../../theia/thread-export.ts';
 import {
-  createLocalStorageSyncMetaStore,
+  createLocalStorageSyncMetaStore as buildLocalStorageSyncMetaStore,
   deleteRemoteTheiaThread,
   pushTheiaThreadWithVault,
   syncTheiaThreadsWithVault,
@@ -114,7 +114,7 @@ let abortController: AbortController | null = null;
 let stopRequested = false;
 let lastPromptId = -1;
 let lastCredentialId: string | null | undefined;
-let queue = $state<ConversationQueueState>(createConversationQueue());
+let queue = $state<ConversationQueueState>(buildConversationQueue());
 let threads = $state.raw<TheiaThreadMeta[]>([]);
 let activeThreadId = $state<string | null>(null);
 let threadsOpen = $state(false);
@@ -140,8 +140,8 @@ const approvalGate = new ApprovalGate(
 );
 const ticketProvider = theiaTicketProvider();
 let sessionLog = new SessionLog();
-let toolRuntime = createToolRuntime(sessionLog);
-let agent = createAgent(sessionLog, toolRuntime);
+let toolRuntime = buildToolRuntime(sessionLog);
+let agent = buildAgent(sessionLog, toolRuntime);
 
 const transcript = $derived(buildTheiaTranscript(events));
 const activeThread = $derived(threads.find((thread) => thread.id === activeThreadId) ?? null);
@@ -181,7 +181,7 @@ function refreshPresets(): void {
   }
 }
 
-function createToolRuntime(log: SessionLog): TheiaToolRuntime {
+function buildToolRuntime(log: SessionLog): TheiaToolRuntime {
   return new TheiaToolRuntime({
     approvals: approvalGate,
     events: log,
@@ -190,7 +190,7 @@ function createToolRuntime(log: SessionLog): TheiaToolRuntime {
   });
 }
 
-function createAgent(log: SessionLog, tools: TheiaToolRuntime): TheiaAgent {
+function buildAgent(log: SessionLog, tools: TheiaToolRuntime): TheiaAgent {
   return new TheiaAgent({
     tools,
     sessionLog: log,
@@ -201,8 +201,8 @@ function createAgent(log: SessionLog, tools: TheiaToolRuntime): TheiaAgent {
 
 function wireSession(log: SessionLog): void {
   sessionLog = log;
-  toolRuntime = createToolRuntime(log);
-  agent = createAgent(log, toolRuntime);
+  toolRuntime = buildToolRuntime(log);
+  agent = buildAgent(log, toolRuntime);
 }
 
 function defaultThreadTitle(): string {
@@ -230,7 +230,7 @@ async function refreshThreads(): Promise<void> {
 }
 
 function ensureSyncMetaStore(): TheiaSyncMetaStore {
-  if (!syncMetaStore) syncMetaStore = createLocalStorageSyncMetaStore(userId);
+  if (!syncMetaStore) syncMetaStore = buildLocalStorageSyncMetaStore(userId);
   return syncMetaStore;
 }
 
@@ -393,7 +393,7 @@ async function activateThread(threadId: string, options: { closeSheet?: boolean 
   if (options.closeSheet !== false) threadsOpen = false;
 }
 
-async function createThread(): Promise<TheiaThreadMeta | null> {
+async function openThread(): Promise<TheiaThreadMeta | null> {
   if (!sessionStore) return null;
   const created = await sessionStore.create({ title: defaultThreadTitle() });
   if (!alive) return created;
@@ -409,15 +409,15 @@ async function ensureActiveThread(excludeId?: string): Promise<void> {
     await activateThread(next.id, { closeSheet: false });
     return;
   }
-  const created = await createThread();
+  const created = await openThread();
   if (created) await activateThread(created.id, { closeSheet: false });
 }
 
 async function initSessions(): Promise<void> {
   try {
-    sessionStore = createBrowserTheiaSessionStore();
-    sessionWriter = createDebouncedSessionWriter(sessionStore, { delayMs: 350 });
-    syncMetaStore = createLocalStorageSyncMetaStore(userId);
+    sessionStore = openBrowserTheiaSessionStore();
+    sessionWriter = buildDebouncedSessionWriter(sessionStore, { delayMs: 350 });
+    syncMetaStore = buildLocalStorageSyncMetaStore(userId);
     await runSync();
     if (!alive) return;
     await refreshThreads();
@@ -427,7 +427,7 @@ async function initSessions(): Promise<void> {
       stored && threads.some((thread) => thread.id === stored && !thread.archived) ? stored : null;
     if (!targetId) targetId = threads.find((thread) => !thread.archived)?.id ?? null;
     if (!targetId) {
-      const created = await createThread();
+      const created = await openThread();
       if (!alive) return;
       targetId = created?.id ?? null;
     }
@@ -444,7 +444,7 @@ async function handleNewThread(): Promise<void> {
   if (!sessionStore || threadBusy) return;
   await flushSave();
   if (!alive) return;
-  const created = await createThread();
+  const created = await openThread();
   if (!created) return;
   await activateThread(created.id);
 }
@@ -543,7 +543,7 @@ async function handleExportThread(id: string, format: 'json' | 'markdown'): Prom
 onMount(() => {
   alive = true;
   refreshPresets();
-  syncMetaStore = createLocalStorageSyncMetaStore(userId);
+  syncMetaStore = buildLocalStorageSyncMetaStore(userId);
   unsubscribeVault = subscribeVault(() => {
     if (!alive) return;
     if (!getVaultKey()) {
