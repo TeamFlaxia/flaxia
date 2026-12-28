@@ -225,6 +225,7 @@ onMount(() => {
       <TheiaAgentPanel
         {runtime}
         phase={status.phase}
+        userId={currentUser.id}
         onEvents={handleEvents}
         {pendingPrompt}
         onCredentialChange={handleCredential}

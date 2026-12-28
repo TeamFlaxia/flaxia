@@ -59,7 +59,7 @@ describe('settings/category-specs', () => {
     assert.equal(theia.titleKey, 'settings.theia');
     assert.equal(theia.descriptionKey, 'settings.theia_description');
     assert.equal(theia.iconName, 'terminal');
-    assert.deepEqual(theia.sections, ['theia-credentials', 'theia-os']);
+    assert.deepEqual(theia.sections, ['theia-credentials', 'theia-presets', 'theia-os']);
     assert.equal(theia.visibility, 'signed-in');
 
     const bug = SETTINGS_CATEGORY_SPECS.find((spec) => spec.id === 'bug-report');

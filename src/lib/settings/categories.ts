@@ -29,6 +29,7 @@ export type SettingsSectionId =
   | 'maps'
   | 'experimental'
   | 'theia-credentials'
+  | 'theia-presets'
   | 'theia-os'
   | 'bug-report';
 
@@ -141,7 +142,7 @@ export const SETTINGS_CATEGORY_SPECS = [
     titleKey: 'settings.theia',
     descriptionKey: 'settings.theia_description',
     iconName: 'terminal',
-    sections: ['theia-credentials', 'theia-os'],
+    sections: ['theia-credentials', 'theia-presets', 'theia-os'],
     visibility: 'signed-in',
   },
   {
