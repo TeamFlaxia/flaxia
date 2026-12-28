@@ -1533,14 +1533,21 @@ test('the post modal keeps the composer open while a confirm dialog is on top', 
     await page.keyboard.press('Escape');
     console.error('[t14] escape 1');
     await page.waitForTimeout(300);
+    console.error('[t14] after wait 1');
     assert.equal(await page.$('.fx-confirm-overlay'), null, 'Escape must close the confirm dialog');
+    console.error('[t14] confirm gone');
     assert.ok(await page.$('.post-modal-overlay'), 'Escape must not close the composer behind the confirm');
+    console.error('[t14] composer still open');
 
     await page.keyboard.press('Escape');
+    console.error('[t14] escape 2');
     await page.waitForTimeout(300);
+    console.error('[t14] after wait 2');
     assert.equal(await page.$('.post-modal-overlay'), null, 'Escape closes the composer once it is the top layer');
+    console.error('[t14] modal gone');
     assert.deepEqual(pageErrors, []);
     await page.close();
+    console.error('[t14] page closed');
   });
 });
 
