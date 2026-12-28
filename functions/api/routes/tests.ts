@@ -115,6 +115,7 @@ app.post('/api/test/reset', requireTestEnvironment, async (c) => {
       'follows',
       'posts',
       'actor_keys',
+      'theia_sessions',
       'vault_items',
       'device_keys',
       'vault_keys',
