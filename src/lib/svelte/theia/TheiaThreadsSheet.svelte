@@ -61,6 +61,8 @@ function syncStatusKey(status: TheiaSyncStatus): string {
       return 'theia.sync_status_offline';
     case 'stale':
       return 'theia.sync_status_stale';
+    case 'too_large':
+      return 'theia.sync_status_too_large';
     case 'error':
       return 'theia.sync_status_error';
     default:
@@ -218,7 +220,7 @@ async function exportThread(id: string, format: 'json' | 'markdown'): Promise<vo
         <span
           class="theia-sync-dot"
           class:is-synced={syncStatus === 'synced'}
-          class:is-error={syncStatus === 'error' || syncStatus === 'stale'}
+          class:is-error={syncStatus === 'error' || syncStatus === 'stale' || syncStatus === 'too_large'}
           class:is-offline={syncStatus === 'offline'}
           aria-hidden="true"
         ></span>

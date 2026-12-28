@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  isValidTheiaSessionKeyEntry,
+  isValidTheiaSessionKeyInventory,
   isValidTheiaSyncRow,
   isValidTheiaThreadId,
   THEIA_SYNC_MAX_PAYLOAD_CHARS,
@@ -172,6 +174,54 @@ describe('Theia thread encryption', () => {
       isValidTheiaSyncRow({ ...good, payload: `AAAAAAAAAAAAAAAA.${'A'.repeat(THEIA_SYNC_MAX_PAYLOAD_CHARS)}` }),
       false,
     );
+    assert.equal(
+      isValidTheiaSyncRow({
+        ...good,
+        payload: `AAAAAAAAAAAAAAAA.${'A'.repeat(Math.floor((THEIA_SYNC_MAX_PAYLOAD_CHARS - 17) / 4) * 4)}`,
+      }),
+      true,
+      'a row at the D1-safe cap is valid',
+    );
+
+    const entry = {
+      id: THREAD_A,
+      item_key_wrapped: good.item_key_wrapped,
+      item_key_wrapped_before: good.item_key_wrapped,
+    };
+    assert.equal(isValidTheiaSessionKeyEntry(entry), true);
+    assert.equal(isValidTheiaSessionKeyEntry({ ...entry, id: 'bad' }), false);
+    assert.equal(isValidTheiaSessionKeyEntry({ ...entry, item_key_wrapped: 'nope' }), false);
+    assert.equal(isValidTheiaSessionKeyInventory([entry]), true);
+    assert.equal(isValidTheiaSessionKeyInventory([entry, entry]), false, 'duplicate ids are rejected');
+    assert.equal(isValidTheiaSessionKeyInventory([null]), false);
+    assert.equal(isValidTheiaSessionKeyInventory('not-an-array'), false);
+  });
+
+  it('handles a 413 too-large response without crashing or looping', async () => {
+    const vk = generateVaultKey();
+    const store = createMemoryTheiaSessionStore({ now: () => 1000 });
+    await store.create({ id: THREAD_A, title: 'Local', snapshot: makeLog('hello'), now: 1000 });
+    const fetchImpl = (async (input: string | URL | Request, init: RequestInit = {}) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(raw, 'http://localhost');
+      if ((init.method ?? 'GET').toUpperCase() === 'GET' && url.pathname === '/api/theia/sessions') {
+        return new Response(JSON.stringify({ sessions: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'payload_too_large' }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+    const sync = await syncTheiaThreads({ store, vk, vkVersion: 1, fetchImpl });
+    assert.equal(sync.status, 'too_large');
+    assert.equal(sync.uploaded, 0);
+    assert.equal((await store.get(THREAD_A))?.title, 'Local');
+    const push = await pushTheiaThread({ store, threadId: THREAD_A, vk, vkVersion: 1, fetchImpl });
+    assert.equal(push.status, 'too_large');
+    assert.equal((await store.get(THREAD_A))?.title, 'Local');
   });
 
   it('reports error and keeps local content when the server response is malformed', async () => {

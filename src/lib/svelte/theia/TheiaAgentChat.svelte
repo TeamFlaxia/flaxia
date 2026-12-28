@@ -306,7 +306,12 @@ async function pushThread(threadId: string): Promise<void> {
       syncStatus = 'synced';
       return;
     }
-    if (result.status === 'locked' || result.status === 'stale' || result.status === 'offline') {
+    if (
+      result.status === 'locked' ||
+      result.status === 'stale' ||
+      result.status === 'offline' ||
+      result.status === 'too_large'
+    ) {
       syncStatus = result.status;
       return;
     }

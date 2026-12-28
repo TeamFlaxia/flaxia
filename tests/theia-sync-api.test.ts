@@ -102,6 +102,17 @@ describe('Theia sessions API', () => {
     const singleData = (await single.json()) as { session: { id: string } };
     assert.equal(singleData.session.id, THREAD_ID);
 
+    const inventory = await fetch(`${BASE_URL}/api/theia/sessions?keys=1`, { headers: headers(cookie) });
+    assert.equal(inventory.status, 200);
+    const inventoryData = (await inventory.json()) as {
+      sessions: Array<{ id: string; item_key_wrapped: string; vk_version: number; payload?: string }>;
+    };
+    assert.equal(inventoryData.sessions.length, 1);
+    assert.equal(inventoryData.sessions[0]?.id, THREAD_ID);
+    assert.equal(inventoryData.sessions[0]?.item_key_wrapped, encrypted.item_key_wrapped);
+    assert.equal(inventoryData.sessions[0]?.vk_version, 1);
+    assert.equal(inventoryData.sessions[0]?.payload, undefined, 'inventory omits ciphertext payloads');
+
     const missing = await fetch(`${BASE_URL}/api/theia/sessions/th_00000000-0000-0000-0000-000000000000`, {
       headers: headers(cookie),
     });
@@ -254,6 +265,26 @@ describe('Theia sessions API', () => {
       }),
     });
     assert.equal(oversized.status, 413);
+
+    // Just under the D1-safe row cap must actually persist in D1 intact.
+    const ciphertextChars = Math.floor((THEIA_SYNC_MAX_PAYLOAD_CHARS - 17) / 4) * 4;
+    const underCap = `AAAAAAAAAAAAAAAA.${'A'.repeat(ciphertextChars)}`;
+    assert.ok(underCap.length <= THEIA_SYNC_MAX_PAYLOAD_CHARS);
+    const accepted = await fetch(`${BASE_URL}/api/theia/sessions/${THREAD_ID}`, {
+      method: 'PUT',
+      headers: headers(cookie),
+      body: JSON.stringify({
+        item_key_wrapped: encrypted.item_key_wrapped,
+        payload: underCap,
+        vk_version: 1,
+      }),
+    });
+    assert.equal(accepted.status, 200);
+    const storedRow = await fetch(`${BASE_URL}/api/theia/sessions/${THREAD_ID}`, { headers: headers(cookie) });
+    assert.equal(storedRow.status, 200);
+    const storedData = (await storedRow.json()) as { session: { payload: string } };
+    assert.equal(storedData.session.payload.length, underCap.length);
+    assert.equal(storedData.session.payload, underCap);
   });
 
   it('returns 404 before vault setup and 409 when the vk_version does not match', async () => {

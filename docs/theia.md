@@ -480,14 +480,25 @@ them (threat model in `docs/e2ee.md`).
   current `vk_version`. Decryption validates the envelope shape, id binding and
   `SessionLog.fromSnapshot()` format version.
 - **API**: `/api/theia/sessions` (owner-only, authenticated, no-store):
-  `GET` list, `GET /:id`, `PUT /:id`, `DELETE /:id?vk_version=…`. Thread ids are
-  validated (`[A-Za-z0-9_-]{8,80}`), wrapped key and payload shapes are checked
-  with the shared vault primitives, payload wire chars are capped at 4,000,000,
-  accounts are capped at 200 sessions / 24,000,000 chars total. `PUT` rejects a
-  stale `vk_version` with **409 `vault_key_changed`**; an optional
-  `base_updated_at` returns **409 `conflict`** when the server row is newer.
-  `DELETE` requires the current `vk_version`. Handlers never decrypt or log
-  payloads.
+  `GET` list, `GET ?keys=1` wrapped-key inventory only, `GET /:id`, `PUT /:id`,
+  `DELETE /:id?vk_version=…`. Thread ids are validated (`[A-Za-z0-9_-]{8,80}`),
+  wrapped key and payload shapes are checked with the shared vault primitives,
+  payload wire chars are capped at 1,000,000 (below D1's ~2 MB row limit;
+  over-cap returns **413 `payload_too_large`** before any write), accounts are
+  capped at 200 sessions / 12,000,000 chars total. `PUT` rejects a stale
+  `vk_version` with **409 `vault_key_changed`**; an optional `base_updated_at`
+  returns **409 `conflict`** when the server row is newer. `DELETE` requires
+  the current `vk_version`. Handlers never decrypt or log payloads.
+- **VK rotation**: `PUT /api/vault/keys` and
+  `POST /api/vault/keys/revoke-device` require the complete
+  `theia_session_keys` inventory (`id`, new `item_key_wrapped`,
+  `item_key_wrapped_before`) and rewrap every Theia session row and bump its
+  `vk_version` atomically with the envelope; missing/incomplete/stale
+  inventories fail without changing anything. Future rotations therefore cannot
+  leave stale `theia_sessions` rows behind. Legacy rows already at an old
+  version are documented as needing an explicit cleanup/replacement path.
+  The client surfaces an oversized thread as status `too_large` (translated
+  "Chat too large to sync") without retry loops; the next edit may retry.
 - **Vault posture**: sync uses the in-memory VK from the vault session. While
   the vault is locked, sync is skipped with status `locked` (no network call,
   no error spam); local persistence continues unaffected. If the VK version is

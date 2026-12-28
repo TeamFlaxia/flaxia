@@ -26,6 +26,7 @@ import {
   isValidTheiaThreadId,
   THEIA_SYNC_API_PATH,
   THEIA_SYNC_FORMAT_VERSION,
+  THEIA_SYNC_MAX_PAYLOAD_CHARS,
   type TheiaSyncServerRow,
 } from '../../../shared/theia-sync.ts';
 import { decryptVaultItem, encryptVaultItem, isValidWrappedKey } from '../../../shared/vault/primitives.ts';
@@ -50,7 +51,7 @@ export interface TheiaSyncEnvelope {
   vk_version: number;
 }
 
-export type TheiaSyncStatus = 'locked' | 'syncing' | 'synced' | 'offline' | 'stale' | 'error';
+export type TheiaSyncStatus = 'locked' | 'syncing' | 'synced' | 'offline' | 'stale' | 'too_large' | 'error';
 
 export interface TheiaSyncMeta {
   localUpdatedAt: number;
@@ -291,7 +292,7 @@ type PutOutcome =
   | { ok: true; updated_at: string }
   | {
       ok: false;
-      status: 'offline' | 'stale' | 'conflict' | 'error';
+      status: 'offline' | 'stale' | 'conflict' | 'too_large' | 'error';
       updated_at?: string;
     };
 
@@ -301,6 +302,11 @@ async function putRemoteSession(
   envelope: TheiaSyncEnvelope,
   baseUpdatedAt?: string,
 ): Promise<PutOutcome> {
+  // Mirror the server's D1-safe row cap locally so an oversized thread reports
+  // a clear state instead of sending a request that can never succeed.
+  if (envelope.payload.length > THEIA_SYNC_MAX_PAYLOAD_CHARS) {
+    return { ok: false, status: 'too_large' };
+  }
   if (!isValidBaseUpdatedAt(baseUpdatedAt)) baseUpdatedAt = undefined;
   const body: Record<string, unknown> = {
     item_key_wrapped: envelope.item_key_wrapped,
@@ -318,6 +324,7 @@ async function putRemoteSession(
   if (!response.ok) {
     const data = await readJson(response);
     const code = errorCode(data);
+    if (response.status === 413 || code === 'payload_too_large') return { ok: false, status: 'too_large' };
     if (response.status === 409 && code === 'vault_key_changed') return { ok: false, status: 'stale' };
     if (response.status === 409 && code === 'conflict') {
       const updatedAt =
@@ -422,6 +429,7 @@ export async function syncTheiaThreads(options: TheiaSyncThreadsOptions): Promis
   const remoteById = new Map(rows.map((row) => [row.id, row]));
   const result = emptyResult('synced');
   let hadError = false;
+  let tooLarge = false;
 
   const decryptRow = (row: TheiaSyncServerRow): Promise<TheiaSyncPlaintext> =>
     decryptTheiaThread(vk, row.id, { item_key_wrapped: row.item_key_wrapped, payload: row.payload });
@@ -461,6 +469,11 @@ export async function syncTheiaThreads(options: TheiaSyncThreadsOptions): Promis
       }
       if (outcome.status === 'stale') return { ...result, status: 'stale' };
       if (outcome.status === 'offline') return { ...result, status: 'offline' };
+      if (outcome.status === 'too_large') {
+        result.skipped++;
+        tooLarge = true;
+        continue;
+      }
       if (outcome.status === 'conflict') {
         result.conflicts++;
         result.skipped++;
@@ -547,6 +560,11 @@ export async function syncTheiaThreads(options: TheiaSyncThreadsOptions): Promis
     }
     if (outcome.status === 'stale') return { ...result, status: 'stale' };
     if (outcome.status === 'offline') return { ...result, status: 'offline' };
+    if (outcome.status === 'too_large') {
+      result.skipped++;
+      tooLarge = true;
+      continue;
+    }
     if (outcome.status === 'conflict') {
       result.conflicts++;
       result.skipped++;
@@ -582,7 +600,7 @@ export async function syncTheiaThreads(options: TheiaSyncThreadsOptions): Promis
     });
   }
 
-  result.status = hadError ? 'error' : 'synced';
+  result.status = tooLarge ? 'too_large' : hadError ? 'error' : 'synced';
   return result;
 }
 
@@ -597,7 +615,7 @@ export interface TheiaPushThreadOptions {
 }
 
 export interface TheiaPushThreadResult {
-  status: 'locked' | 'synced' | 'stale' | 'offline' | 'error';
+  status: 'locked' | 'synced' | 'stale' | 'offline' | 'too_large' | 'error';
   conflict?: boolean;
   updated_at?: string | null;
 }
@@ -631,6 +649,7 @@ export async function pushTheiaThread(options: TheiaPushThreadOptions): Promise<
   }
   if (outcome.status === 'stale') return { status: 'stale' };
   if (outcome.status === 'offline') return { status: 'offline' };
+  if (outcome.status === 'too_large') return { status: 'too_large' };
   if (outcome.status === 'conflict') {
     return { status: 'error', conflict: true, updated_at: outcome.updated_at ?? null };
   }
