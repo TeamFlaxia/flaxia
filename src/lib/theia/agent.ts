@@ -39,6 +39,10 @@ export interface TheiaAgentTurnRequest {
   model?: string;
   sessionId?: string;
   signal?: AbortSignal;
+  /** Per-turn preset overrides; callers take these from the active preset. */
+  systemPrompt?: string;
+  allowedTools?: readonly string[];
+  maxSteps?: number;
   onTextDelta?: (delta: string) => void;
   onEvent?: (event: TheiaSessionEvent) => void;
 }
@@ -178,14 +182,18 @@ export class TheiaAgent {
     this.sessionLog.append({ type: 'user/message', text: request.userText });
     flush();
 
+    const systemPrompt = request.systemPrompt?.trim() || this.#systemPrompt;
+    const allowedTools = request.allowedTools ? new Set(request.allowedTools) : null;
+    const maxSteps = Math.max(1, Math.floor(request.maxSteps ?? this.#maxSteps));
+    const availableTools = allowedTools
+      ? this.tools.listTools().filter((tool) => allowedTools.has(tool.name))
+      : this.tools.listTools();
+
     let lastText = '';
-    for (let step = 0; step < this.#maxSteps; step += 1) {
+    for (let step = 0; step < maxSteps; step += 1) {
       if (request.signal?.aborted) return finish('aborted', 'aborted', lastText);
 
-      const messages: TheiaChatMessage[] = [
-        { role: 'system', content: this.#systemPrompt },
-        ...this.#buildModelMessages(),
-      ];
+      const messages: TheiaChatMessage[] = [{ role: 'system', content: systemPrompt }, ...this.#buildModelMessages()];
       let stepText = '';
       let done: Extract<TheiaModelStreamEvent, { type: 'done' }> | null = null;
       try {
@@ -193,7 +201,7 @@ export class TheiaAgent {
           credential: request.credential,
           model: request.model,
           messages,
-          tools: this.tools.listTools(),
+          tools: availableTools,
           sessionId: request.sessionId ?? this.#sessionId,
           signal: request.signal,
         })) {
@@ -241,6 +249,27 @@ export class TheiaAgent {
         if (request.signal?.aborted) {
           pairToolResults(toolCalls, callIndex, 'Tool call aborted');
           return finish('aborted', 'aborted', finalContent);
+        }
+
+        if (allowedTools && !allowedTools.has(call.tool)) {
+          this.sessionLog.append({
+            type: 'tool/call',
+            callId: call.callId,
+            tool: call.tool,
+            args: call.argsError ? {} : call.args,
+            operationId: call.operationId ?? call.callId,
+          });
+          this.sessionLog.append({
+            type: 'tool/result',
+            callId: call.callId,
+            tool: call.tool,
+            output: {
+              error: { code: 'tool-unavailable', message: `Theia tool ${call.tool} is not available in this preset` },
+            },
+            isError: true,
+          });
+          flush();
+          continue;
         }
 
         if (call.argsError) {

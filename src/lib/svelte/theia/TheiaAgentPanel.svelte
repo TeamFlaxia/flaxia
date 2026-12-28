@@ -23,12 +23,14 @@ import TheiaAgentChat from './TheiaAgentChat.svelte';
 let {
   runtime,
   phase,
+  userId,
   onEvents,
   pendingPrompt = null,
   onCredentialChange,
 }: {
   runtime: TheiaRuntime | null;
   phase: TheiaPhase;
+  userId: string;
   onEvents?: (events: TheiaSessionEvent[]) => void;
   pendingPrompt?: { id: number; text: string } | null;
   onCredentialChange?: (credential: TheiaProviderCredential | null) => void;
@@ -145,7 +147,15 @@ onMount(() => {
       </button>
     </div>
   {:else}
-    <TheiaAgentChat {runtime} {phase} credential={selectedCredential} {onEvents} {pendingPrompt} />
+    <TheiaAgentChat
+      {runtime}
+      {phase}
+      credential={selectedCredential}
+      credentialId={selectedCredentialId}
+      {userId}
+      {onEvents}
+      {pendingPrompt}
+    />
   {/if}
   {#if credentialsError}
     <p class="theia-error" role="alert">{credentialsError}</p>

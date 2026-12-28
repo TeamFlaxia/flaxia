@@ -7,8 +7,9 @@
 # Underlying projects keep their own licenses.
 #
 # Requirements: Node.js >= 24 and Zig 0.16 (`ZIG=`), plus the native build
-# tools listed in unkernel's guest/README. The first run downloads unkernel's
-# base bundle and Alpine packages; it needs network.
+# tools listed in unkernel's guest/README (no local kernel build is needed:
+# the pinned tag ships its bundled kernel in dist/unkernel.wasm). The first
+# run downloads Alpine packages; it needs network.
 #
 #   npm run build:theia-image
 #   UNKERNEL_DIR=../unkernel ZIG=/path/to/zig \
@@ -55,7 +56,16 @@ echo "Flaxia Theia: building $distro.erofs (Alpine packages; needs Node >= 24 an
 	if command -v pnpm >/dev/null; then
 		pnpm install --ignore-scripts >/dev/null 2>&1 || true
 	fi
-	bash kernel/build.sh base
+	# The tagged unkernel checkout ships its bundled kernel (dist/unkernel.wasm).
+	# The Alpine distro build only needs that bundle (for vm-run and the image
+	# layout), not a locally compiled kernel, so stage it as the base bundle.
+	bundle="$unkernel/vendor/build/bundle/unkernel.wasm"
+	[ -f "$unkernel/dist/unkernel.wasm" ] || {
+		echo "build: $unkernel/dist/unkernel.wasm is missing (unexpected unkernel ref)" >&2
+		exit 1
+	}
+	mkdir -p "$(dirname "$bundle")"
+	cp "$unkernel/dist/unkernel.wasm" "$bundle"
 	KW_DISTRO_OUT="$build_out" bash guest/build.sh distro "$distro"
 )
 

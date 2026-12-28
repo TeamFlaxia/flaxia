@@ -3,13 +3,21 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import {
   getTheiaActiveCredentialId,
+  getTheiaActivePresetId,
   getTheiaAutoLoadEnabled,
+  getTheiaSelectedModel,
   setTheiaActiveCredentialId,
+  setTheiaActivePresetId,
   setTheiaAutoLoadEnabled,
+  setTheiaSelectedModel,
   THEIA_ACTIVE_CREDENTIAL_EVENT,
   THEIA_ACTIVE_CREDENTIAL_KEY,
+  THEIA_ACTIVE_PRESET_EVENT,
+  THEIA_ACTIVE_PRESET_KEY,
   THEIA_AUTO_LOAD_EVENT,
   THEIA_AUTO_LOAD_KEY,
+  THEIA_MODEL_SELECTION_EVENT,
+  THEIA_MODEL_SELECTION_KEY,
 } from '../src/lib/theia/prefs.ts';
 
 class MemoryStorage {
@@ -50,9 +58,11 @@ function clearGlobals(): void {
 describe('theia prefs', () => {
   afterEach(clearGlobals);
 
-  it('defaults to no active credential and auto-load enabled without storage', () => {
+  it('defaults to no active credential, no presets and model-selection unset, with auto-load enabled', () => {
     assert.equal(getTheiaActiveCredentialId(), null);
     assert.equal(getTheiaAutoLoadEnabled(), true);
+    assert.equal(getTheiaSelectedModel('cred-1'), null);
+    assert.equal(getTheiaActivePresetId(), null);
   });
 
   it('round-trips the active credential id and removes it on null', () => {
@@ -101,6 +111,64 @@ describe('theia prefs', () => {
     assert.equal(events[2].detail, false);
   });
 
+  it('round-trips the selected model per credential and clears emptied maps', () => {
+    const storage = installStorage();
+    setTheiaSelectedModel('cred-1', '  model-a  ');
+    setTheiaSelectedModel('cred-2', 'model-b');
+    assert.equal(getTheiaSelectedModel('cred-1'), 'model-a');
+    assert.equal(getTheiaSelectedModel('cred-2'), 'model-b');
+    assert.deepEqual(JSON.parse(storage.getItem(THEIA_MODEL_SELECTION_KEY) ?? '{}'), {
+      'cred-1': 'model-a',
+      'cred-2': 'model-b',
+    });
+
+    setTheiaSelectedModel('cred-1', null);
+    assert.equal(getTheiaSelectedModel('cred-1'), null);
+    assert.equal(getTheiaSelectedModel('cred-2'), 'model-b');
+    setTheiaSelectedModel('cred-2', '   ');
+    assert.equal(getTheiaSelectedModel('cred-2'), null);
+    assert.equal(storage.getItem(THEIA_MODEL_SELECTION_KEY), null);
+
+    storage.setItem(THEIA_MODEL_SELECTION_KEY, '{not json');
+    assert.equal(getTheiaSelectedModel('cred-1'), null);
+    storage.setItem(THEIA_MODEL_SELECTION_KEY, JSON.stringify({ a: 5, b: '  ', c: 'model-c', '': 'x' }));
+    assert.equal(getTheiaSelectedModel('c'), 'model-c');
+    assert.equal(getTheiaSelectedModel('a'), null);
+  });
+
+  it('round-trips the active preset id and clears it on null', () => {
+    const storage = installStorage();
+    setTheiaActivePresetId('custom-1');
+    assert.equal(getTheiaActivePresetId(), 'custom-1');
+    assert.equal(storage.getItem(THEIA_ACTIVE_PRESET_KEY), 'custom-1');
+    setTheiaActivePresetId(null);
+    assert.equal(getTheiaActivePresetId(), null);
+    assert.equal(storage.getItem(THEIA_ACTIVE_PRESET_KEY), null);
+    setTheiaActivePresetId('x'.repeat(80));
+    assert.equal(getTheiaActivePresetId(), null);
+  });
+
+  it('announces model selection and preset changes on window', () => {
+    installStorage();
+    const events: CustomEvent[] = [];
+    installWindow(events);
+
+    setTheiaSelectedModel('cred-1', 'model-a');
+    setTheiaSelectedModel('cred-1', null);
+    setTheiaActivePresetId('plan');
+    setTheiaActivePresetId(null);
+
+    assert.equal(events.length, 4);
+    assert.equal(events[0].type, THEIA_MODEL_SELECTION_EVENT);
+    assert.deepEqual(events[0].detail, { credentialId: 'cred-1', model: 'model-a' });
+    assert.equal(events[1].type, THEIA_MODEL_SELECTION_EVENT);
+    assert.deepEqual(events[1].detail, { credentialId: 'cred-1', model: null });
+    assert.equal(events[2].type, THEIA_ACTIVE_PRESET_EVENT);
+    assert.equal(events[2].detail, 'plan');
+    assert.equal(events[3].type, THEIA_ACTIVE_PRESET_EVENT);
+    assert.equal(events[3].detail, null);
+  });
+
   it('stays safe when storage throws', () => {
     const failing = {
       getItem: () => {
@@ -119,9 +187,14 @@ describe('theia prefs', () => {
 
     assert.equal(getTheiaActiveCredentialId(), null);
     assert.equal(getTheiaAutoLoadEnabled(), true);
+    assert.equal(getTheiaSelectedModel('cred-1'), null);
+    assert.equal(getTheiaActivePresetId(), null);
     assert.doesNotThrow(() => setTheiaActiveCredentialId('cred-3'));
     assert.doesNotThrow(() => setTheiaActiveCredentialId(null));
     assert.doesNotThrow(() => setTheiaAutoLoadEnabled(false));
-    assert.equal(events.length, 3);
+    assert.doesNotThrow(() => setTheiaSelectedModel('cred-3', 'model-a'));
+    assert.doesNotThrow(() => setTheiaActivePresetId('plan'));
+    assert.doesNotThrow(() => setTheiaActivePresetId(null));
+    assert.equal(events.length, 6);
   });
 });

@@ -16,6 +16,7 @@ import SettingsMapsSection from '../lib/svelte/SettingsMapsSection.svelte';
 import SettingsPasswordSection from '../lib/svelte/SettingsPasswordSection.svelte';
 import SettingsTheiaCredentialsSection from '../lib/svelte/SettingsTheiaCredentialsSection.svelte';
 import SettingsTheiaOsSection from '../lib/svelte/SettingsTheiaOsSection.svelte';
+import SettingsTheiaPresetsSection from '../lib/svelte/SettingsTheiaPresetsSection.svelte';
 import SettingsTitlesSection from '../lib/svelte/SettingsTitlesSection.svelte';
 import SettingsVaultSection from '../lib/svelte/SettingsVaultSection.svelte';
 
@@ -71,6 +72,8 @@ const SECTION_MOUNTS: Record<SettingsSectionId, (currentUser?: SettingsUser) => 
   maps: () => mountSettingsSection(SettingsMapsSection),
   experimental: () => mountSettingsSection(SettingsExperimentalSection),
   'theia-credentials': () => mountSettingsSection(SettingsTheiaCredentialsSection),
+  'theia-presets': (currentUser) =>
+    mountSettingsSection(SettingsTheiaPresetsSection, { currentUser: currentUser ?? null }),
   'theia-os': (currentUser) => mountSettingsSection(SettingsTheiaOsSection, { currentUser: currentUser ?? null }),
   'bug-report': () => mountSettingsSection(SettingsBugReportSection),
 };

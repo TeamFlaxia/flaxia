@@ -219,6 +219,79 @@ describe('TheiaAgent turns', () => {
     if (turnEnd.type === 'turn/end') assert.equal(turnEnd.reason, 'completed');
   });
 
+  it('applies per-turn preset persona, tool allowlist and step limit', async () => {
+    const executed: string[] = [];
+    const approvalRequests: string[] = [];
+    const readTool = makeTool('read_file', 'read', () => {
+      executed.push('read_file');
+      return { content: 'ok' };
+    });
+    const execTool = makeTool('exec_cmd', 'execute', () => {
+      executed.push('exec_cmd');
+      return { ok: true };
+    });
+    const { sessionLog, tools } = setup({
+      tools: [readTool, execTool],
+      handler: (request) => {
+        approvalRequests.push(request.tool);
+        return 'allow-once';
+      },
+    });
+    const { stream, requests } = makeStream([
+      {
+        events: [
+          {
+            type: 'done',
+            content: '',
+            toolCalls: [
+              { callId: 'c-read', tool: 'read_file', args: { input: 'a' } },
+              { callId: 'c-exec', tool: 'exec_cmd', args: { input: 'b' } },
+            ],
+          },
+        ],
+      },
+      { events: [{ type: 'done', content: 'Done', toolCalls: [] }] },
+    ]);
+    const agent = new TheiaAgent({ tools, stream, sessionLog, now: () => 1 });
+    const result = await agent.runTurn({
+      userText: 'read only',
+      credential,
+      systemPrompt: 'Custom persona',
+      allowedTools: ['read_file'],
+      maxSteps: 3,
+    });
+    assert.deepEqual(result, { turnId: result.turnId, status: 'completed', text: 'Done' });
+    assert.deepEqual(executed, ['read_file']);
+    assert.deepEqual(approvalRequests, []);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].messages[0].content, 'Custom persona');
+    assert.deepEqual(
+      requests[0].tools?.map((tool) => tool.name),
+      ['read_file'],
+    );
+    const toolMessages = requests[1].messages.filter((message) => message.role === 'tool');
+    assert.equal(toolMessages.length, 2);
+    assert.match(toolMessages[1].content ?? '', /not available in this preset/);
+    const resultEvent = sessionLog.events.find((event) => event.type === 'tool/result' && event.callId === 'c-exec');
+    assert.ok(resultEvent && resultEvent.type === 'tool/result');
+    if (resultEvent && resultEvent.type === 'tool/result') assert.equal(resultEvent.isError, true);
+  });
+
+  it('honors a per-turn maxSteps limit', async () => {
+    const readTool = makeTool('read_file', 'read', () => ({ ok: true }));
+    const { sessionLog, tools } = setup({ tools: [readTool] });
+    const { stream, requests } = makeStream([
+      {
+        events: [{ type: 'done', content: '', toolCalls: [{ callId: 'c-1', tool: 'read_file', args: {} }] }],
+      },
+      { events: [{ type: 'done', content: 'Should not be called', toolCalls: [] }] },
+    ]);
+    const agent = new TheiaAgent({ tools, stream, sessionLog, maxSteps: 5, now: () => 1 });
+    const result = await agent.runTurn({ userText: 'read', credential, maxSteps: 1 });
+    assert.equal(result.status, 'max-steps');
+    assert.equal(requests.length, 1);
+  });
+
   it('reports a denied tool as an error result and calls the model again', async () => {
     let execCalls = 0;
     const execTool = makeTool('exec_cmd', 'execute', () => {

@@ -245,7 +245,8 @@ BYOK model adapters: OpenCode Go, CommandCode, OpenRouter, and BYOM. This is the
 gated behind the experimental flag and is separate from the Wisp TCP proxy.
 
 - Endpoint shape: `https://wisp.flaxia.app/llm/<provider>/...` (provider path
-  segments map to the provider's API family), GET/POST passthrough with CORS
+  segments map to the provider's API family), GET/POST passthrough (including
+  the `/models` list fetches used by the Theia composer model picker) with CORS
   preflight (`OPTIONS`). Unknown provider paths return 404. CORS is limited to
   Flaxia origins (exact `Access-Control-Allow-Origin`, `Vary: Origin`,
   `Access-Control-Allow-Headers` including `Authorization`, `Content-Type`,
