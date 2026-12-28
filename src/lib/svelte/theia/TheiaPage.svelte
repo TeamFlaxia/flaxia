@@ -16,6 +16,7 @@ import type { TheiaProviderCredential } from '../../theia/types.ts';
 import TheiaActivityPanel from './TheiaActivityPanel.svelte';
 import TheiaAgentPanel from './TheiaAgentPanel.svelte';
 import TheiaAppsPanel from './TheiaAppsPanel.svelte';
+import TheiaFrostCloud from './TheiaFrostCloud.svelte';
 import TheiaGoalsPanel from './TheiaGoalsPanel.svelte';
 
 let { currentUser }: { currentUser: { id: string; username: string } } = $props();
@@ -164,7 +165,7 @@ onMount(() => {
     </button>
     <div class="theia-agent-head">
       <div class="theia-avatar" aria-hidden="true">
-        T
+        <TheiaFrostCloud size={32} />
         <span class="theia-live-dot" data-tone={headerStatus.tone}></span>
       </div>
       <h1 class="theia-agent-name">Theia</h1>
@@ -326,12 +327,11 @@ onMount(() => {
     place-items: center;
     width: 44px;
     height: 44px;
+    overflow: hidden;
     border-radius: 15px;
     background: var(--accent-soft);
     color: var(--accent-text);
-    font-family: var(--font-display);
-    font-size: 1.25rem;
-    font-weight: 700;
+    line-height: 0;
   }
   .theia-live-dot {
     position: absolute;
