@@ -1707,5 +1707,14 @@
   "theia.thread_delete_confirm": "このチャットを削除しますか？元に戻せません。",
   "theia.thread_export_json": "JSON でエクスポート",
   "theia.thread_export_markdown": "Markdown でエクスポート",
-  "theia.thread_default_title": "メインチャット"
+  "theia.thread_default_title": "メインチャット",
+  "theia.sync_status_label": "チャット同期の状態",
+  "theia.sync_now": "今すぐ同期",
+  "theia.sync_status_locked": "Vault はロックされています",
+  "theia.sync_status_syncing": "同期中…",
+  "theia.sync_status_synced": "同期済み",
+  "theia.sync_status_offline": "オフライン",
+  "theia.sync_status_stale": "Vault を再度ロック解除してください",
+  "theia.sync_status_error": "同期エラー",
+  "theia.sync_conflicts": "競合コピーを {count} 件アーカイブしました"
 }

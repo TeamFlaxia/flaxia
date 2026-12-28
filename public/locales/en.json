@@ -1707,5 +1707,14 @@
   "theia.thread_delete_confirm": "Delete this chat? This cannot be undone.",
   "theia.thread_export_json": "Export JSON",
   "theia.thread_export_markdown": "Export Markdown",
-  "theia.thread_default_title": "Main chat"
+  "theia.thread_default_title": "Main chat",
+  "theia.sync_status_label": "Chat sync status",
+  "theia.sync_now": "Sync now",
+  "theia.sync_status_locked": "Vault locked",
+  "theia.sync_status_syncing": "Syncing…",
+  "theia.sync_status_synced": "Synced",
+  "theia.sync_status_offline": "Offline",
+  "theia.sync_status_stale": "Unlock the vault again",
+  "theia.sync_status_error": "Sync error",
+  "theia.sync_conflicts": "{count} conflict copies archived"
 }
