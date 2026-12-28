@@ -93,9 +93,11 @@ test('built app CSS stays unlayered and keeps primitive geometry', { timeout: 60
   let browser;
   try {
     try {
-      browser = await engine.launch(browserName === 'chromium' ? { channel: 'chrome' } : {});
-    } catch {
+      // Prefer the Chromium installed with Playwright; system Chrome can
+      // change underneath the suite.
       browser = await engine.launch();
+    } catch {
+      browser = await engine.launch(browserName === 'chromium' ? { channel: 'chrome' } : {});
     }
 
     const page = await browser.newPage({ viewport: { width: 900, height: 700 } });

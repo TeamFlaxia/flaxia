@@ -381,10 +381,12 @@ function listen(server) {
 }
 
 async function launchBrowser() {
+  // Prefer the Chromium installed with Playwright: the runner's system Chrome
+  // can change underneath the suite and hang a long-lived browser session.
   try {
-    return await engine.launch(browserName === 'chromium' ? { channel: 'chrome' } : {});
-  } catch {
     return await engine.launch();
+  } catch {
+    return await engine.launch(browserName === 'chromium' ? { channel: 'chrome' } : {});
   }
 }
 
