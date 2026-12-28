@@ -92,6 +92,22 @@ export interface TheiaProviderCredential {
   defaultModel?: string;
 }
 
+/**
+ * Per-session agent preset: persona, tools, optional default model and step
+ * limit (docs/theia.md §4). Built-in presets are always available; custom
+ * presets are stored per account in localStorage.
+ */
+export interface TheiaAgentPreset {
+  id: string;
+  name: string;
+  description: string;
+  systemPrompt?: string;
+  tools: readonly string[];
+  maxSteps: number;
+  model?: string;
+  builtin?: boolean;
+}
+
 export interface TheiaSkill {
   name: string;
   description: string;

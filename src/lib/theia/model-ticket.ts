@@ -14,6 +14,7 @@ export type TheiaModelErrorCode =
   | 'http_error'
   | 'network_error'
   | 'stream_error'
+  | 'catalog_error'
   | 'aborted';
 
 export class TheiaModelError extends Error {
