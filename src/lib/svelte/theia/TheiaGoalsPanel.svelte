@@ -1,6 +1,6 @@
 <script lang="ts">
 // Theia Goals tab: account-scoped local goals (localStorage for now) with a
-// calm, Fuse-style list. "Ask Theia to plan" hands a prefilled prompt to Chat.
+// calm, Muse-like list. "Ask Theia to plan" hands a prefilled prompt to Chat.
 import { onMount } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
@@ -136,18 +136,19 @@ function askPlan(goal: TheiaGoal): void {
   }
   .theia-view-subtitle {
     margin: 0;
-    color: var(--text-secondary);
-    font-size: 0.92rem;
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    text-align: center;
   }
   .theia-goal-form {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
+    border-radius: 26px;
     background: var(--bg-elevated);
     padding: 5px 5px 5px 16px;
-    box-shadow: var(--shadow-xs);
+    box-shadow: var(--shadow-sm);
   }
   .theia-goal-input {
     flex: 1;
@@ -162,18 +163,21 @@ function askPlan(goal: TheiaGoal): void {
   .theia-goal-input:focus {
     outline: none;
   }
+  .theia-goal-input::placeholder {
+    color: var(--text-muted);
+  }
   .theia-goal-form:focus-within {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
   .theia-pill-btn {
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-pill);
-    background: var(--bg-elevated);
+    background: var(--bg-tertiary);
     color: var(--text-primary);
     padding: 8px 16px;
     font: inherit;
-    font-size: 0.88rem;
+    font-size: 0.86rem;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -186,7 +190,6 @@ function askPlan(goal: TheiaGoal): void {
     cursor: not-allowed;
   }
   .theia-pill-btn--primary {
-    border-color: var(--primary);
     background: var(--primary);
     color: var(--primary-fg);
   }
@@ -197,27 +200,34 @@ function askPlan(goal: TheiaGoal): void {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--bg-secondary);
-    padding: 28px 18px;
+    gap: 8px;
+    border-radius: 24px;
+    background: var(--bg-tertiary);
+    padding: 32px 18px;
     text-align: center;
   }
   .theia-empty-glyph {
-    display: inline-flex;
-    color: var(--accent-text);
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
     line-height: 0;
   }
   .theia-empty-card h2 {
     margin: 0;
     color: var(--text-primary);
-    font-size: 1rem;
+    font-size: 0.95rem;
+    font-weight: 600;
   }
   .theia-empty-card p {
     margin: 0;
+    max-width: 300px;
     color: var(--text-muted);
-    font-size: 0.9rem;
+    font-size: 0.86rem;
+    line-height: 1.45;
   }
   .theia-goal-group {
     display: flex;
@@ -228,14 +238,13 @@ function askPlan(goal: TheiaGoal): void {
     display: flex;
     align-items: center;
     gap: 8px;
+    padding: 0 4px;
   }
   .theia-group-head h2 {
     margin: 0;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-weight: 600;
   }
   .theia-count-pill {
     display: inline-flex;
@@ -253,11 +262,9 @@ function askPlan(goal: TheiaGoal): void {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--bg-elevated);
-    padding: 12px 14px;
-    box-shadow: var(--shadow-xs);
+    border-radius: 22px;
+    background: var(--bg-tertiary);
+    padding: 14px 16px;
   }
   .theia-goal-card[data-status='completed'] {
     background: var(--bg-secondary);
@@ -266,7 +273,7 @@ function askPlan(goal: TheiaGoal): void {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 4px;
+    gap: 5px;
     min-width: 0;
     flex: 1 1 200px;
   }
@@ -277,12 +284,10 @@ function askPlan(goal: TheiaGoal): void {
     color: var(--accent-text);
     padding: 2px 9px;
     font-size: 0.68rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-weight: 600;
   }
   .theia-goal-status[data-status='completed'] {
-    background: var(--bg-tertiary);
+    background: var(--bg-elevated);
     color: var(--text-muted);
   }
   .theia-goal-title {
@@ -302,13 +307,15 @@ function askPlan(goal: TheiaGoal): void {
     gap: 6px;
   }
   .theia-goal-action {
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     color: var(--text-secondary);
     padding: 5px 11px;
     font: inherit;
     font-size: 0.78rem;
+    font-weight: 500;
+    box-shadow: var(--shadow-xs);
     cursor: pointer;
   }
   .theia-goal-action:hover {
@@ -316,13 +323,14 @@ function askPlan(goal: TheiaGoal): void {
     color: var(--text-primary);
   }
   .theia-goal-action--accent {
-    border-color: var(--accent-soft);
     background: var(--accent-soft);
     color: var(--accent-text);
+    box-shadow: none;
   }
   .theia-goal-action--danger {
-    border-color: var(--danger);
+    background: var(--danger-soft);
     color: var(--danger-text);
+    box-shadow: none;
   }
   .theia-goal-action--danger:hover {
     background: var(--danger-soft);

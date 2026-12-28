@@ -15,6 +15,9 @@ let {
   credential,
   model,
   ticketProvider,
+  autoLoad = true,
+  placement = 'top',
+  fullWidth = false,
   disabled = false,
   onSelect,
 }: {
@@ -22,6 +25,9 @@ let {
   credential: TheiaProviderCredential;
   model: string;
   ticketProvider: TheiaTicketProvider;
+  autoLoad?: boolean;
+  placement?: 'top' | 'bottom';
+  fullWidth?: boolean;
   disabled?: boolean;
   onSelect: (model: string) => void;
 } = $props();
@@ -125,7 +131,7 @@ $effect(() => {
   errorText = null;
   highlighted = 0;
   catalogLoaded = false;
-  void loadCatalog();
+  if (autoLoad) void loadCatalog();
 });
 
 async function openMenu(): Promise<void> {
@@ -161,6 +167,13 @@ function onTriggerKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     if (!open) void openMenu();
+    else moveHighlight(event.key === 'ArrowDown' ? 1 : -1);
+  } else if (event.key === 'Enter' && open) {
+    const option = filtered[highlighted];
+    if (option && !event.isComposing) {
+      event.preventDefault();
+      choose(option);
+    }
   }
 }
 
@@ -202,11 +215,12 @@ onDestroy(() => {
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeyDown} />
 
-<div class="theia-picker" bind:this={rootEl}>
+<div class="theia-picker" class:is-block={fullWidth} bind:this={rootEl}>
   <button
     bind:this={triggerEl}
     class="theia-picker-trigger"
     class:is-open={open}
+    class:is-block={fullWidth}
     type="button"
     aria-haspopup="listbox"
     aria-expanded={open}
@@ -223,7 +237,12 @@ onDestroy(() => {
   </button>
 
   {#if open}
-    <div class="theia-picker-menu" role="dialog" aria-label={$translate('theia.model_picker')}>
+    <div
+      class="theia-picker-menu"
+      class:is-below={placement === 'bottom'}
+      role="dialog"
+      aria-label={$translate('theia.model_picker')}
+    >
       {#if showSearch}
         <div class="theia-picker-search">
           <span class="theia-picker-search-icon" aria-hidden="true"
@@ -314,19 +333,24 @@ onDestroy(() => {
     display: inline-flex;
     max-width: 100%;
   }
+  .theia-picker.is-block {
+    display: flex;
+    width: 100%;
+  }
   .theia-picker-trigger {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    max-width: min(260px, 60vw);
-    border: 1px solid var(--border);
+    max-width: min(240px, 58vw);
+    border: 0;
     border-radius: var(--radius-pill);
-    background: var(--bg-secondary);
+    background: var(--bg-elevated);
     color: var(--text-secondary);
-    padding: 5px 10px;
+    padding: 6px 11px;
     font: inherit;
     font-size: 0.78rem;
     font-weight: 600;
+    box-shadow: var(--shadow-xs);
     cursor: pointer;
     transition: background var(--duration-fast) var(--ease-standard);
   }
@@ -342,6 +366,24 @@ onDestroy(() => {
   .theia-picker-trigger:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .theia-picker-trigger.is-block {
+    width: 100%;
+    max-width: none;
+    justify-content: space-between;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-button);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    padding: 7px 9px;
+    font-size: 0.88rem;
+    font-weight: 500;
+    box-shadow: none;
+  }
+  .theia-picker-trigger.is-block:hover:not(:disabled),
+  .theia-picker-trigger.is-block.is-open {
+    background: var(--bg-input);
+    border-color: var(--accent);
   }
   .theia-picker-label {
     min-width: 0;
@@ -371,10 +413,17 @@ onDestroy(() => {
     max-height: 360px;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
+    border-radius: 22px;
     background: var(--bg-elevated);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
     padding: 8px;
+  }
+  .theia-picker-menu.is-below {
+    top: calc(100% + 6px);
+    bottom: auto;
+    min-width: 100%;
+    width: max-content;
+    max-width: min(420px, calc(100vw - 48px));
   }
   .theia-picker-search {
     display: flex;
@@ -418,10 +467,8 @@ onDestroy(() => {
   }
   .theia-picker-group-label {
     color: var(--text-muted);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: 0.72rem;
+    font-weight: 600;
   }
   .theia-picker-icon-btn,
   .theia-picker-retry {
@@ -477,7 +524,7 @@ onDestroy(() => {
     gap: 8px;
     width: 100%;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: 14px;
     background: none;
     color: var(--text-primary);
     padding: 7px 8px;

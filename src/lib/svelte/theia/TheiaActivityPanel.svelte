@@ -80,43 +80,51 @@ const summary = $derived(activity.summary);
   }
   .theia-view-subtitle {
     margin: 0;
-    color: var(--text-secondary);
-    font-size: 0.92rem;
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    text-align: center;
   }
   .theia-empty-card {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--bg-secondary);
-    padding: 28px 18px;
+    border-radius: 24px;
+    background: var(--bg-tertiary);
+    padding: 32px 18px;
     text-align: center;
   }
   .theia-empty-glyph {
-    display: inline-flex;
-    color: var(--accent-text);
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
     line-height: 0;
   }
   .theia-empty-card h2 {
     margin: 0;
     color: var(--text-primary);
-    font-size: 1rem;
+    font-size: 0.95rem;
+    font-weight: 600;
   }
   .theia-empty-card p {
     margin: 0;
+    max-width: 300px;
     color: var(--text-muted);
-    font-size: 0.9rem;
+    font-size: 0.86rem;
+    line-height: 1.45;
   }
   .theia-pill-btn {
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-pill);
-    background: var(--bg-elevated);
+    background: var(--bg-tertiary);
     color: var(--text-primary);
     padding: 8px 16px;
     font: inherit;
-    font-size: 0.88rem;
+    font-size: 0.86rem;
     font-weight: 600;
     cursor: pointer;
   }
@@ -124,7 +132,6 @@ const summary = $derived(activity.summary);
     background: var(--bg-hover);
   }
   .theia-pill-btn--primary {
-    border-color: var(--primary);
     background: var(--primary);
     color: var(--primary-fg);
   }
@@ -134,16 +141,17 @@ const summary = $derived(activity.summary);
   .theia-activity-pills {
     display: flex;
     flex-wrap: wrap;
+    justify-content: center;
     gap: 6px;
   }
   .theia-summary-pill {
     display: inline-flex;
     align-items: center;
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-pill);
-    background: var(--bg-secondary);
+    background: var(--bg-tertiary);
     color: var(--text-secondary);
-    padding: 2px 10px;
+    padding: 3px 10px;
     font-size: 0.74rem;
     font-variant-numeric: tabular-nums;
   }
@@ -155,7 +163,7 @@ const summary = $derived(activity.summary);
     font-size: 0.72rem;
     font-weight: 600;
     white-space: nowrap;
-    background: var(--bg-tertiary);
+    background: var(--bg-elevated);
     color: var(--text-secondary);
   }
   .theia-pill[data-tone='accent'],
@@ -170,7 +178,6 @@ const summary = $derived(activity.summary);
   .theia-pill[data-tone='warning'] {
     background: var(--bg-elevated);
     color: var(--text-secondary);
-    box-shadow: inset 0 0 0 1px var(--warning);
   }
   .theia-timeline {
     display: flex;
@@ -181,49 +188,27 @@ const summary = $derived(activity.summary);
     list-style: none;
   }
   .theia-timeline-item {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    display: block;
   }
   .theia-timeline-dot {
-    flex-shrink: 0;
-    width: 8px;
-    height: 8px;
-    margin-top: 15px;
-    border-radius: var(--radius-pill);
-    background: var(--border-strong);
-  }
-  .theia-timeline-dot[data-tone='accent'],
-  .theia-timeline-dot[data-tone='success'] {
-    background: var(--accent);
-  }
-  .theia-timeline-dot[data-tone='warning'] {
-    background: var(--warning);
-  }
-  .theia-timeline-dot[data-tone='danger'] {
-    background: var(--danger);
+    display: none;
   }
   .theia-timeline-card {
-    flex: 1;
-    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 4px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg-elevated);
-    padding: 9px 12px;
-    box-shadow: var(--shadow-xs);
+    border-radius: 22px;
+    background: var(--bg-tertiary);
+    padding: 12px 14px;
   }
   .theia-timeline-item[data-kind='user'] .theia-timeline-card {
-    border-color: var(--accent-soft);
-    background: var(--accent-soft);
+    background: var(--bg-input);
   }
   .theia-timeline-item[data-kind='assistant'] .theia-timeline-card {
-    background: var(--bg-secondary);
+    background: var(--bg-tertiary);
   }
   .theia-timeline-item.is-error .theia-timeline-card {
-    border-color: var(--danger);
+    background: var(--danger-soft);
   }
   .theia-timeline-head {
     display: flex;
@@ -233,10 +218,8 @@ const summary = $derived(activity.summary);
   }
   .theia-timeline-label {
     color: var(--text-muted);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: 0.74rem;
+    font-weight: 600;
   }
   .theia-cached {
     color: var(--text-muted);
@@ -251,12 +234,11 @@ const summary = $derived(activity.summary);
     overflow-wrap: anywhere;
   }
   .theia-timeline-detail {
-    margin: 0;
+    margin: 4px 0 0;
     max-height: 130px;
     overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg-primary);
+    border-radius: 14px;
+    background: var(--bg-elevated);
     padding: 7px 9px;
     color: var(--text-secondary);
     font-family: var(--font-mono);

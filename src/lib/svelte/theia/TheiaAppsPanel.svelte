@@ -152,35 +152,40 @@ function openSettings(): void {
   }
   .theia-view-subtitle {
     margin: 0;
-    color: var(--text-secondary);
-    font-size: 0.92rem;
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    text-align: center;
   }
   .theia-apps-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .theia-app-card {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--bg-elevated);
-    padding: 14px;
-    box-shadow: var(--shadow-xs);
+    gap: 10px;
+    border-radius: 24px;
+    background: var(--bg-tertiary);
+    padding: 16px;
   }
   .theia-app-card--wide {
-    grid-column: 1 / -1;
+    gap: 12px;
   }
   .theia-card-head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
   }
   .theia-card-glyph {
-    display: inline-flex;
-    color: var(--accent-text);
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
     line-height: 0;
   }
   .theia-card-head h2 {
@@ -192,6 +197,7 @@ function openSettings(): void {
     font-weight: 600;
   }
   .theia-pill {
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     border-radius: var(--radius-pill);
@@ -199,7 +205,7 @@ function openSettings(): void {
     font-size: 0.7rem;
     font-weight: 600;
     white-space: nowrap;
-    background: var(--bg-tertiary);
+    background: var(--bg-elevated);
     color: var(--text-secondary);
   }
   .theia-pill[data-tone='accent'],
@@ -214,7 +220,7 @@ function openSettings(): void {
   .theia-app-desc {
     margin: 0;
     color: var(--text-muted);
-    font-size: 0.85rem;
+    font-size: 0.84rem;
     line-height: 1.45;
   }
   .theia-app-meta {
@@ -225,18 +231,16 @@ function openSettings(): void {
   }
   .theia-meta-label {
     color: var(--text-muted);
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-size: 0.76rem;
   }
   .theia-meta-pill {
     display: inline-flex;
     align-items: center;
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-pill);
-    background: var(--bg-secondary);
+    background: var(--bg-elevated);
     color: var(--text-primary);
-    padding: 2px 9px;
+    padding: 3px 10px;
     font-size: 0.78rem;
   }
   .theia-meta-pill--mono {
@@ -246,7 +250,7 @@ function openSettings(): void {
   .theia-app-note {
     margin: 0;
     color: var(--text-secondary);
-    font-size: 0.85rem;
+    font-size: 0.84rem;
   }
   .theia-app-actions {
     display: flex;
@@ -254,13 +258,15 @@ function openSettings(): void {
     margin-top: auto;
   }
   .theia-app-btn {
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     color: var(--text-primary);
-    padding: 6px 14px;
+    padding: 7px 14px;
     font: inherit;
     font-size: 0.82rem;
+    font-weight: 600;
+    box-shadow: var(--shadow-xs);
     cursor: pointer;
   }
   .theia-app-btn:hover {
@@ -270,7 +276,7 @@ function openSettings(): void {
     display: inline-flex;
     align-items: center;
     border-radius: var(--radius-pill);
-    background: var(--bg-tertiary);
+    background: var(--bg-elevated);
     color: var(--text-muted);
     padding: 1px 8px;
     font-size: 0.72rem;
@@ -279,7 +285,7 @@ function openSettings(): void {
   .theia-plugin-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -289,10 +295,9 @@ function openSettings(): void {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg-secondary);
-    padding: 9px 12px;
+    border-radius: 16px;
+    background: var(--bg-elevated);
+    padding: 10px 12px;
   }
   .theia-plugin-text {
     display: flex;
@@ -302,7 +307,7 @@ function openSettings(): void {
   }
   .theia-plugin-title {
     color: var(--text-primary);
-    font-size: 0.87rem;
+    font-size: 0.86rem;
     font-weight: 600;
   }
   .theia-plugin-desc {
