@@ -53,6 +53,27 @@ const CONTENT_TYPES = {
   '.wasm': 'application/wasm',
 };
 
+// App-shell tests cover UI rendering, not the Crowd browser node. Its bundle
+// runs a blocking multi-gigabyte WASM memory probe on idle, which can stall
+// the test page (and CI runners); serve a tiny inert module instead.
+const CROWD_NODE_STUB = `
+const state = 'denied';
+export function getFlaxiaNodeConsentState() { return state; }
+export async function initFlaxiaNodeConsent() { return state; }
+export function setFlaxiaNodeHostManagedConsent() {}
+export function initFlaxiaNode() {
+  return {
+    start() {},
+    stop() {},
+    isRunning() { return false; },
+    getConsentState() { return state; },
+    grant() {},
+    deny() {},
+    clearConsent() {},
+  };
+}
+`;
+
 const TIMELINE_POST = {
   id: 'p1',
   user_id: 'u2',
@@ -381,18 +402,22 @@ function listen(server) {
 }
 
 async function launchBrowser() {
+  if (browserName !== 'chromium') return engine.launch();
+  // Prefer Playwright's bundled Chromium (installed by CI/local tests); the
+  // system Chrome channel is only a fallback when no bundled browser exists.
   try {
-    return await engine.launch(browserName === 'chromium' ? { channel: 'chrome' } : {});
-  } catch {
     return await engine.launch();
+  } catch {
+    return await engine.launch({ channel: 'chrome' });
   }
 }
 
 /**
  * Boots one page against the built app.
  *
- * Third-party requests (fonts, AdSense, the crowd node bundle) are aborted: the
- * app must render without them.
+ * Third-party requests (fonts, AdSense, the crowd node bundle) are aborted or
+ * stubbed: the app must render without them and the heavy Crowd WASM memory
+ * probe must never run inside these UI tests.
  */
 async function openApp(browser, url, stubs, viewport = { width: 1400, height: 1000 }, options = {}) {
   const page = await browser.newPage({ viewport });
@@ -403,6 +428,14 @@ async function openApp(browser, url, stubs, viewport = { width: 1400, height: 10
       if (message.type() === 'error') pageErrors.push(message.text());
     });
   }
+
+  await page.addInitScript(() => {
+    try {
+      Object.defineProperty(Navigator.prototype, 'deviceMemory', { configurable: true, get: () => 1 });
+    } catch {
+      // Older engines lack deviceMemory; nothing to override.
+    }
+  });
 
   if (options.measurePerformance) {
     await page.addInitScript(PERFORMANCE_INIT_SCRIPT);
@@ -423,6 +456,16 @@ async function openApp(browser, url, stubs, viewport = { width: 1400, height: 10
     if (requestUrl.hostname !== '127.0.0.1') return route.abort();
     // WebSocket upgrades are handled by page.routeWebSocket, not the JSON stub.
     if (requestUrl.pathname.startsWith('/api/ws/')) return route.continue();
+    if (requestUrl.pathname.startsWith('/crowd/')) {
+      if (requestUrl.pathname.endsWith('/index.js')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/javascript; charset=utf-8',
+          body: CROWD_NODE_STUB,
+        });
+      }
+      return route.abort();
+    }
 
     if (requestUrl.pathname.startsWith('/api/')) {
       // Media goes through /api/images/*; answer with a real PNG (optionally
