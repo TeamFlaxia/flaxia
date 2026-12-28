@@ -50,9 +50,25 @@
   COOP/COEP/CORP **only to `/theia` and `/theia/*`** (same route-scoped approach
   the former `/computers` used in `_headers`, `src/hooks.server.ts`, and
   `vite.config.ts`), so third-party media/iframes elsewhere are unaffected.
+- CSP: SvelteKit emits hash-mode CSP for its own scripts; the SSR hook adds a
+  fresh per-response `'nonce-…'` to `script-src` on HTML pages (HTML is
+  `no-store`), which Cloudflare copies onto its edge-injected JavaScript
+  Detections script (`__CF$cv$params`, dynamic body hash). This removes the
+  console CSP error without adding `'unsafe-inline'`.
 - Kernel start: `createKernel({ distro, net, mounts, worker: true, cpus, ... })`.
   The browser must self-host the distro image; GitHub release assets are not
   CORS-fetchable.
+- The chat-centered workspace boots **headless**: no guest framebuffer,
+  virtio-gpu, WebGL or Vulkan devices are attached, so the page creates no
+  WebGL context (no `WebGL context was lost` probe/drop) and does not contend
+  with the browser's GPU processes. Guest memory is 1024 MiB (`THEIA_MEMORY_MIB`)
+  and the kernel runs in a worker with `shm` + Wisp networking; shell commands
+  still use vsock/kwshm.
+- The global Crowd browser node (multi-gigabyte WASM memory probe + workers)
+  is skipped when `/theia` is loaded directly and paused while `/theia` is
+  mounted via SPA navigation (restarted on leave if it was running), so it
+  cannot compete with the Alpine kernel or spam worker errors on the isolated
+  page.
 - Distro image: build `alpine.erofs` with unkernel's Alpine distro build
   (`guest/build.sh distro alpine`, wrapped by `packages/flaxia-theia/image/build.sh`
   and kept in step with the pinned unkernel ref). Publish it to R2 bucket

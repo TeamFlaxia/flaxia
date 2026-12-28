@@ -42,6 +42,11 @@ function deferCrowdNodeInit(start: () => void): void {
   }
 }
 
+/** /theia runs an isolated unkernel workspace; don't start the heavy Crowd node there. */
+function isIsolatedTheiaPath(pathname: string): boolean {
+  return pathname === '/theia' || pathname.startsWith('/theia/');
+}
+
 /** Start the node after boot, preserving the host-managed consent prompts. */
 function startCrowdNode(): void {
   void initCrowdNode((controls) => {
@@ -91,6 +96,9 @@ export function initShellBootstrap(): void {
   // (so a fresh visit still shows the consent prompt) but start it off the boot
   // path: its WASM memory probe is synchronous and blocks every click.
   if (canRunFlaxiaNode()) {
-    deferCrowdNodeInit(startCrowdNode);
+    deferCrowdNodeInit(() => {
+      if (typeof location !== 'undefined' && isIsolatedTheiaPath(location.pathname)) return;
+      startCrowdNode();
+    });
   }
 }
