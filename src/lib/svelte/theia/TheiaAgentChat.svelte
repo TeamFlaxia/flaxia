@@ -8,6 +8,16 @@ import { TheiaAgent } from '../../theia/agent.ts';
 import { theiaGuestTools, theiaTicketProvider } from '../../theia/agent-wiring.ts';
 import { ApprovalGate, isAlwaysAskKind } from '../../theia/approvals.ts';
 import { buildTheiaTranscript } from '../../theia/chat-transcript.ts';
+import {
+  type ConversationQueueState,
+  createConversationQueue,
+  enqueueMessage,
+  pauseQueue,
+  removeQueuedMessage,
+  resumeQueue,
+  shouldDrainQueue,
+  takeNextQueuedMessage,
+} from '../../theia/conversation-queue.ts';
 import { SessionLog, type TheiaSessionEvent } from '../../theia/events.ts';
 import { streamTheiaChatCompletion, TheiaModelError } from '../../theia/model-client.ts';
 import {
@@ -68,8 +78,10 @@ let pendingApproval = $state.raw<{
   resolve: (decision: TheiaApprovalDecision) => void;
 } | null>(null);
 let abortController: AbortController | null = null;
+let stopRequested = false;
 let lastPromptId = -1;
 let lastCredentialId: string | null | undefined;
+let queue = $state<ConversationQueueState>(createConversationQueue());
 
 const approvalGate = new ApprovalGate(
   (request) =>
@@ -158,23 +170,24 @@ function decideApproval(decision: TheiaApprovalDecision): void {
   pending.resolve(decision);
 }
 
-async function send(): Promise<void> {
+async function startTurn(text: string): Promise<void> {
   const activeCredential = credential;
-  const text = input.trim();
   const model = effectiveModel;
   const preset = activePreset;
-  if (!activeCredential || !text || running) return;
+  if (!activeCredential) return;
   if (!model) {
     errorText = $translate('theia.model_required_hint');
+    queue = pauseQueue(queue);
     return;
   }
   running = true;
+  stopRequested = false;
   errorText = null;
   liveText = '';
   optionsOpen = false;
-  input = '';
   const controller = new AbortController();
   abortController = controller;
+  let failed = false;
   try {
     await agent.runTurn({
       userText: text,
@@ -194,6 +207,7 @@ async function send(): Promise<void> {
       },
     });
   } catch (error) {
+    failed = true;
     if (error instanceof TheiaModelError) {
       errorText = `${error.code}: ${error.message}`;
     } else if (error instanceof TheiaToolError) {
@@ -206,10 +220,60 @@ async function send(): Promise<void> {
     liveText = '';
     abortController = null;
     refreshEvents();
+    const wasStopped = stopRequested;
+    stopRequested = false;
+    if (failed || wasStopped) queue = pauseQueue(queue);
+    pumpQueue();
   }
 }
 
+function pumpQueue(): void {
+  if (!shouldDrainQueue(queue, running)) return;
+  if (!credential) return;
+  if (!effectiveModel) {
+    errorText = $translate('theia.model_required_hint');
+    queue = pauseQueue(queue);
+    return;
+  }
+  const next = takeNextQueuedMessage(queue);
+  queue = next.state;
+  if (next.item) void startTurn(next.item.text);
+}
+
+function submit(): void {
+  const text = input.trim();
+  if (!text) return;
+  if (running || queue.paused) {
+    queue = enqueueMessage(queue, text);
+    input = '';
+    return;
+  }
+  if (queue.items.length > 0) {
+    queue = enqueueMessage(queue, text);
+    input = '';
+    pumpQueue();
+    return;
+  }
+  if (!credential) return;
+  if (!effectiveModel) {
+    errorText = $translate('theia.model_required_hint');
+    return;
+  }
+  input = '';
+  void startTurn(text);
+}
+
+function removeFromQueue(id: number): void {
+  queue = removeQueuedMessage(queue, id);
+}
+
+function resumeQueued(): void {
+  queue = resumeQueue(queue);
+  pumpQueue();
+}
+
 function stop(): void {
+  stopRequested = true;
   const pending = pendingApproval;
   if (pending) {
     pendingApproval = null;
@@ -266,11 +330,45 @@ onDestroy(() => {
     </div>
   {/if}
 
+  {#if queue.items.length > 0}
+    <div
+      class="theia-queue"
+      class:theia-queue--paused={queue.paused}
+      role="region"
+      aria-label={$translate('theia.queued_messages')}
+    >
+      <div class="theia-queue-header">
+        <span class="theia-queue-heading">{$translate('theia.queued_messages')}</span>
+        {#if queue.paused}
+          <button class="theia-queue-resume" type="button" onclick={resumeQueued}>
+            {$translate('theia.send_queued_messages')}
+          </button>
+        {/if}
+      </div>
+      <ul class="theia-queue-list">
+        {#each queue.items as item (item.id)}
+          <li class="theia-queue-item">
+            <span class="theia-queue-text">{item.text}</span>
+            <button
+              class="theia-queue-remove"
+              type="button"
+              onclick={() => removeFromQueue(item.id)}
+              aria-label={$translate('theia.queue_remove', { text: item.text })}
+              title={$translate('theia.queue_remove', { text: item.text })}
+            >
+              <span aria-hidden="true">{@html iconMarkup('close', { width: '14', height: '14' })}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+
   <form
     class="theia-composer"
     onsubmit={(event) => {
       event.preventDefault();
-      void send();
+      submit();
     }}
   >
     <button
@@ -291,7 +389,12 @@ onDestroy(() => {
       bind:value={input}
       placeholder={$translate('theia.message_placeholder')}
       rows="1"
-      disabled={running}
+      onkeydown={(event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          submit();
+        }
+      }}
     ></textarea>
     {#if running}
       <button
@@ -360,6 +463,104 @@ onDestroy(() => {
     text-align: center;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+  .theia-queue {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 180px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    padding: 8px 10px;
+    font-size: 0.85rem;
+  }
+  .theia-queue--paused {
+    border-style: dashed;
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+  }
+  .theia-queue-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .theia-queue-heading {
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+  .theia-queue--paused .theia-queue-heading {
+    color: var(--text-muted);
+  }
+  .theia-queue-resume {
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--primary);
+    color: var(--primary-fg);
+    padding: 4px 10px;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-standard);
+  }
+  .theia-queue-resume:hover {
+    background: var(--primary-hover);
+  }
+  .theia-queue-resume:focus-visible,
+  .theia-queue-remove:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .theia-queue-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .theia-queue-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    border-radius: 12px;
+    background: var(--bg-tertiary);
+    padding: 6px 8px;
+  }
+  .theia-queue--paused .theia-queue-item {
+    background: var(--bg-elevated);
+  }
+  .theia-queue-text {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .theia-queue-remove {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+  .theia-queue-remove:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
   .theia-composer-options {
     display: flex;
