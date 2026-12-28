@@ -1526,6 +1526,10 @@ test('the post modal keeps the composer open while a confirm dialog is on top', 
     await page.locator('.post-modal-drafts button').nth(1).click();
     await page.waitForSelector('.fx-confirm-overlay', { timeout: 10_000 });
 
+    // A stacked dialog must own Escape even if focus drifted outside it.
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
     await page.keyboard.press('Escape');
     await page.waitForSelector('.fx-confirm-overlay', { state: 'detached', timeout: 10_000 });
     assert.ok(
