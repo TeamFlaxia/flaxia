@@ -4,7 +4,19 @@
 // event-sourced: every model-visible message comes from SessionLog events and
 // every tool execution goes through the host tool runtime (approvals, receipts,
 // bounded output). Tool outputs are untrusted data.
-import { SessionLog, type TheiaSessionEvent } from './events.ts';
+import {
+  buildCompactionPrompt,
+  COMPACTION_SYSTEM_PROMPT,
+  DEFAULT_COMPACTION_BUDGET_CHARS,
+  shouldCompact,
+} from './compaction.ts';
+import { SessionLog, type TheiaDerivedMessage, type TheiaSessionEvent } from './events.ts';
+import {
+  DEFAULT_MEMORY_PROMPT_BUDGET_CHARS,
+  formatMemorySection,
+  loadUnlockedTheiaMemories,
+  type TheiaMemory,
+} from './memory.ts';
 import {
   type TheiaChatMessage,
   TheiaModelError,
@@ -30,6 +42,12 @@ export interface TheiaAgentOptions {
   sessionId?: string;
   systemPrompt?: string;
   maxSteps?: number;
+  /** Character budget for derived history before compaction (default 24k). */
+  compactionBudgetChars?: number;
+  /** Character budget for injected long-term memories (default 4k). */
+  memoryBudgetChars?: number;
+  /** Optional memory loader; defaults to vault memories when unlocked. */
+  loadMemories?: (query: string) => Promise<readonly TheiaMemory[]>;
   now?: () => number;
 }
 
@@ -43,6 +61,8 @@ export interface TheiaAgentTurnRequest {
   systemPrompt?: string;
   allowedTools?: readonly string[];
   maxSteps?: number;
+  /** Per-turn compaction budget override. */
+  compactionBudgetChars?: number;
   onTextDelta?: (delta: string) => void;
   onEvent?: (event: TheiaSessionEvent) => void;
 }
@@ -82,6 +102,9 @@ export class TheiaAgent {
   readonly #sessionId: string;
   readonly #systemPrompt: string;
   readonly #maxSteps: number;
+  readonly #compactionBudgetChars: number;
+  readonly #memoryBudgetChars: number;
+  readonly #loadMemories: (query: string) => Promise<readonly TheiaMemory[]>;
   readonly #now: () => number;
   #turnCounter = 0;
 
@@ -92,12 +115,22 @@ export class TheiaAgent {
     this.#sessionId = options.sessionId ?? 'theia-agent';
     this.#systemPrompt = options.systemPrompt ?? DEFAULT_THEIA_SYSTEM_PROMPT;
     this.#maxSteps = Math.max(1, Math.floor(options.maxSteps ?? DEFAULT_THEIA_MAX_STEPS));
+    this.#compactionBudgetChars = Math.max(
+      1,
+      Math.floor(options.compactionBudgetChars ?? DEFAULT_COMPACTION_BUDGET_CHARS),
+    );
+    this.#memoryBudgetChars = Math.max(1, Math.floor(options.memoryBudgetChars ?? DEFAULT_MEMORY_PROMPT_BUDGET_CHARS));
+    this.#loadMemories = options.loadMemories ?? (() => loadUnlockedTheiaMemories());
     this.#now = options.now ?? Date.now;
   }
 
   #buildModelMessages(): TheiaChatMessage[] {
     const messages: TheiaChatMessage[] = [];
     for (const message of this.sessionLog.deriveMessages()) {
+      if (message.role === 'system') {
+        messages.push({ role: 'system', content: message.content });
+        continue;
+      }
       if (message.role === 'user') {
         messages.push({ role: 'user', content: message.content });
         continue;
@@ -123,9 +156,30 @@ export class TheiaAgent {
     return messages;
   }
 
+  async #summarizeHistory(messages: readonly TheiaDerivedMessage[], request: TheiaAgentTurnRequest): Promise<string> {
+    let summary = '';
+    for await (const event of this.#stream({
+      credential: request.credential,
+      model: request.model,
+      messages: [
+        { role: 'system', content: COMPACTION_SYSTEM_PROMPT },
+        { role: 'user', content: buildCompactionPrompt(messages) },
+      ],
+      tools: [],
+      sessionId: request.sessionId ?? this.#sessionId,
+      signal: request.signal,
+    })) {
+      if (event.type === 'text-delta') summary += event.text;
+      else if (event.type === 'done' && event.content.trim()) summary = event.content;
+    }
+    return summary.trim();
+  }
+
   async runTurn(request: TheiaAgentTurnRequest): Promise<TheiaAgentTurnResult> {
     this.#turnCounter += 1;
     const turnId = `turn-${this.#now()}-${this.#turnCounter}`;
+    const turnStartSeq = this.sessionLog.seq;
+    const priorMessages = this.sessionLog.deriveMessages();
     let notifiedSeq = this.sessionLog.seq;
     const flush = (): void => {
       if (!request.onEvent) {
@@ -182,16 +236,51 @@ export class TheiaAgent {
     this.sessionLog.append({ type: 'user/message', text: request.userText });
     flush();
 
-    const systemPrompt = request.systemPrompt?.trim() || this.#systemPrompt;
+    let systemPrompt = request.systemPrompt?.trim() || this.#systemPrompt;
+    try {
+      const memories = await this.#loadMemories(request.userText);
+      const memorySection = formatMemorySection(memories, this.#memoryBudgetChars, request.userText);
+      if (memorySection) systemPrompt = `${systemPrompt}\n\n${memorySection}`;
+    } catch {
+      // Memory is optional context: a locked or unavailable vault fails soft.
+    }
     const allowedTools = request.allowedTools ? new Set(request.allowedTools) : null;
     const maxSteps = Math.max(1, Math.floor(request.maxSteps ?? this.#maxSteps));
     const availableTools = allowedTools
       ? this.tools.listTools().filter((tool) => allowedTools.has(tool.name))
       : this.tools.listTools();
 
+    const compactionBudget = request.compactionBudgetChars ?? this.#compactionBudgetChars;
+    let compactionAttempted = false;
     let lastText = '';
     for (let step = 0; step < maxSteps; step += 1) {
       if (request.signal?.aborted) return finish('aborted', 'aborted', lastText);
+
+      if (
+        !compactionAttempted &&
+        priorMessages.length > 0 &&
+        shouldCompact(this.sessionLog.deriveMessages(), compactionBudget)
+      ) {
+        compactionAttempted = true;
+        try {
+          const summary = await this.#summarizeHistory(priorMessages, request);
+          if (request.signal?.aborted) return finish('aborted', 'aborted', lastText);
+          if (summary) {
+            const sourceEvents = this.sessionLog.events.filter((event) => event.seq <= turnStartSeq).length;
+            this.sessionLog.append({
+              type: 'compaction/summary',
+              summary,
+              throughSeq: turnStartSeq,
+              fromSeq: 1,
+              sourceEvents,
+            });
+            flush();
+          }
+        } catch {
+          // Summarization is best-effort: continue with the existing history.
+          if (request.signal?.aborted) return finish('aborted', 'aborted', lastText);
+        }
+      }
 
       const messages: TheiaChatMessage[] = [{ role: 'system', content: systemPrompt }, ...this.#buildModelMessages()];
       let stepText = '';

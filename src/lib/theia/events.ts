@@ -3,6 +3,7 @@
 // Append-only typed events: "model-visible ⟺ logged". History is re-derived
 // with deriveMessages(); snapshots carry a format version so stored sessions
 // can migrate later.
+import { applyCompaction } from './compaction.ts';
 import type { TheiaActionKind, TheiaApprovalDecision, TheiaToolCall, TheiaUsage } from './types.ts';
 
 export const THEIA_SESSION_FORMAT_VERSION = 1;
@@ -78,6 +79,17 @@ export interface TheiaTurnEndEvent extends TheiaSessionEventBase {
   reason?: string;
 }
 
+export interface TheiaCompactionSummaryEvent extends TheiaSessionEventBase {
+  type: 'compaction/summary';
+  summary: string;
+  /** Events with seq <= throughSeq are represented by this summary, not replayed. */
+  throughSeq: number;
+  /** First event seq covered by the summary (source range, informational). */
+  fromSeq?: number;
+  /** Number of events covered by the summary (informational). */
+  sourceEvents?: number;
+}
+
 export type TheiaSessionEvent =
   | TheiaTurnStartEvent
   | TheiaUserMessageEvent
@@ -87,7 +99,8 @@ export type TheiaSessionEvent =
   | TheiaApprovalAskedEvent
   | TheiaApprovalDecidedEvent
   | TheiaReceiptEvent
-  | TheiaTurnEndEvent;
+  | TheiaTurnEndEvent
+  | TheiaCompactionSummaryEvent;
 
 type WithoutSeq<T> = T extends unknown ? Omit<T, 'seq' | 'at'> & { at?: number } : never;
 
@@ -115,7 +128,13 @@ export interface TheiaDerivedToolMessage {
   isError?: boolean;
 }
 
+export interface TheiaDerivedSystemMessage {
+  role: 'system';
+  content: string;
+}
+
 export type TheiaDerivedMessage =
+  | TheiaDerivedSystemMessage
   | { role: 'user'; content: string }
   | TheiaDerivedAssistantMessage
   | TheiaDerivedToolMessage;
@@ -160,11 +179,19 @@ export class SessionLog {
 
   /** Derive model-visible messages from the event log. */
   deriveMessages(): TheiaDerivedMessage[] {
-    const messages: TheiaDerivedMessage[] = [];
+    let latestCompaction: TheiaCompactionSummaryEvent | null = null;
+    for (const event of this.#events) {
+      if (event.type === 'compaction/summary') latestCompaction = event;
+    }
+    const compactedThrough = latestCompaction ? latestCompaction.throughSeq : null;
+    const messages: TheiaDerivedMessage[] = latestCompaction ? applyCompaction(latestCompaction.summary) : [];
     const calls = new Map<string, { tool: string; args: unknown }>();
     const loggedCallIds = new Set<string>();
     for (const event of this.#events) {
+      if (compactedThrough !== null && event.seq <= compactedThrough) continue;
       switch (event.type) {
+        case 'compaction/summary':
+          break;
         case 'user/message':
           messages.push({ role: 'user', content: event.text });
           break;
@@ -242,6 +269,35 @@ export class SessionLog {
         throw new Error(`Invalid Theia session event sequence: ${String(event.seq)}`);
       }
       if (typeof event.at !== 'number') throw new Error('Invalid Theia session event in snapshot: missing timestamp');
+      if (event.type === 'compaction/summary') {
+        const compaction = event as TheiaCompactionSummaryEvent;
+        if (typeof compaction.summary !== 'string') {
+          throw new Error('Invalid Theia compaction event in snapshot: summary must be a string');
+        }
+        if (
+          !Number.isInteger(compaction.throughSeq) ||
+          compaction.throughSeq < 0 ||
+          compaction.throughSeq >= event.seq
+        ) {
+          throw new Error(`Invalid Theia compaction event in snapshot: throughSeq ${String(compaction.throughSeq)}`);
+        }
+        if (
+          compaction.fromSeq !== undefined &&
+          (!Number.isInteger(compaction.fromSeq) ||
+            compaction.fromSeq < 0 ||
+            compaction.fromSeq > compaction.throughSeq)
+        ) {
+          throw new Error(`Invalid Theia compaction event in snapshot: fromSeq ${String(compaction.fromSeq)}`);
+        }
+        if (
+          compaction.sourceEvents !== undefined &&
+          (!Number.isInteger(compaction.sourceEvents) || compaction.sourceEvents < 0)
+        ) {
+          throw new Error(
+            `Invalid Theia compaction event in snapshot: sourceEvents ${String(compaction.sourceEvents)}`,
+          );
+        }
+      }
       log.#events.push({ ...event });
       log.#seq = event.seq;
       lastSeq = event.seq;

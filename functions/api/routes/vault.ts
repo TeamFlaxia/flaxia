@@ -116,6 +116,7 @@ const VAULT_ITEM_KINDS = new Set([
   'mail_identity',
   'oauth_connection',
   'theia_provider_credential',
+  'theia_memory',
 ]);
 /** A QR left on screen should stop working quickly; clients may ask for less. */
 const DEFAULT_PAIRING_TTL_SECONDS = 600;

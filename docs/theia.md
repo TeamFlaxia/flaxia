@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, attached tool/approval cards, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Next: Mail/Search/OpenUI/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, attached tool/approval cards, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -126,8 +126,9 @@
 - **Apps** shows honest connections/capabilities: Alpine computer phase with the
   auto-load setting and Settings deep link, the active model connection
   (provider + default model, never the key), the built-in plugin manifests
-  (`Dev` active, Mail/Search/Video planned) and a Memory placeholder ("not
-  implemented yet").
+  (`Dev` active, Mail/Search/Video planned) and an encrypted Memory manager
+  (vault item kind `theia_memory`: list/add/edit/pin/forget with a locked-vault
+  hint and Settings deep link).
 - Model tokens/model connections, agent presets and OS (Alpine workspace)
   settings live in **Settings > Theia** (signed-in, preferences group; deep
   link `/settings?category=theia`): Personal Vault unlock, encrypted BYOK
@@ -217,10 +218,10 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
   use content-hash review + atomic claim; interrupted receipts are
   outcome-unknown and never auto-retried.
 - **Event-sourced sessions**: append-only session events (`turn/start`,
-  `step/*`, `assistant/message` with usage, `tool/call`, `tool/result` with
-  replay meta, `turn/end`); "model-visible ⟺ logged"; `deriveMessages()`;
-  session format version; session-store plugin (IndexedDB MVP, D1/DO sync
-  later).
+  `step/*`, `assistant/message` with usage, `compaction/summary`, `tool/call`,
+  `tool/result` with replay meta, `turn/end`); "model-visible ⟺ logged";
+  `deriveMessages()`; session format version; session-store plugin (IndexedDB
+  MVP, D1/DO sync later).
 - **Skills**: `SKILL.md` + frontmatter (`name`, `description`, `whenToUse`,
   `disable-model-invocation`, `user-invocable`); instructions and tool
   references are separate from grants; catalog/body split; per-run skill
@@ -241,6 +242,39 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - **Flaxia Mail**: section 5.
 - **Search**: section 6.
 - **Video**: empty slot + manifest only; UI disabled until implemented.
+
+### Memory and conversation compaction
+
+- **Long-term memory (E2EE, client-side)**: memories are Personal Vault items of
+  kind `theia_memory` (added to the server allowlist in
+  `functions/api/routes/vault.ts` and `src/lib/vault/items.ts`); payloads are
+  encrypted in the browser and the server only sees ciphertext plus metadata.
+  `src/lib/theia/memory.ts` defines the typed record `{ id, text, tags, pinned,
+  source?, createdAt, forgottenAt? }`, an injectable vault port and store
+  (`list`/`create`/`update`/`forget`). `forget` deletes the vault item (true
+  erasure); records with `forgottenAt` are excluded from prompt selection for
+  imported/tombstoned data. `selectMemoriesForPrompt(memories, budgetChars,
+  query?)` ranks pinned then lexical query matches then recency under a
+  character budget, and `formatMemorySection` wraps the result as clearly
+  delimited untrusted user-provided context. The agent injects that section
+  into the system prompt at turn start only when the vault unlocks, failing
+  soft (locked/unavailable vault skips it silently; keys/secrets are never
+  logged). Apps tab Memory card provides list/add/edit/pin/forget UI with a
+  locked-vault hint.
+- **Conversation compaction**: an append-only `compaction/summary` event
+  carries `{ summary, throughSeq, fromSeq?, sourceEvents? }` (session format
+  v1; no version bump needed because the event is additive).
+  `SessionLog.deriveMessages()` replaces events with `seq <= throughSeq` by a
+  system context summary entry (latest compaction wins) and keeps events after
+  it; snapshots round-trip compaction events and reject malformed fields.
+  `src/lib/theia/compaction.ts` provides pure helpers `estimateChars`,
+  `shouldCompact(messages, budget)`, `buildCompactionPrompt(messages)` and
+  `applyCompaction(summary, messagesAfter)`. Before the first model step of a
+  turn, when derived history exceeds `compactionBudgetChars` (default
+  `DEFAULT_COMPACTION_BUDGET_CHARS`), the agent asks the existing model stream
+  to summarize prior turns, logs the compaction event and proceeds; failures
+  fail soft and keep the existing history. `maxSteps` is unaffected and the
+  transcript UI ignores compaction events.
 
 ## 5. Flaxia Mail inside Theia
 
@@ -410,6 +444,11 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      (`src/lib/theia/goals.ts` with unit tests), en/ja locale copy, and a
      provider-fetched model picker in Settings > Theia connection setup (no
      manual model-id text input).
+   - **Memory and compaction (implemented)**: vault-backed long-term memory
+     (`theia_memory`, injectable store, bounded prompt selection, fail-soft
+     unlocked-only injection, Apps-tab Memory manager) and event-sourced
+     conversation compaction (`compaction/summary`, pure budget/prompt helpers,
+     budget-triggered summarization in the agent loop, transcript ignores it).
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
    (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,

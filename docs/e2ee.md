@@ -96,7 +96,10 @@ the item kind and timestamps, but never the text or the preference vector.
 The recommendation profile is the singleton item `reco-profile-v1` with kind
 `recommendation_profile`; the browser rebuilds it from
 `GET /api/recommendations/profile-sources` and ranks public candidate
-embeddings locally. Legacy composer drafts are moved from localStorage into the vault after
+embeddings locally. Theia stores provider credentials (`theia_provider_credential`)
+and long-term memories (`theia_memory`) as vault items of those kinds; both are
+in the server kind allowlist, and the server sees only ciphertext plus metadata.
+Legacy composer drafts are moved from localStorage into the vault after
 the vault is unlocked, then their plaintext localStorage copies are removed.
 Vault item requests are bounded to 200 rows and 5 MB of ciphertext per account;
 each payload is limited to 128 KB.

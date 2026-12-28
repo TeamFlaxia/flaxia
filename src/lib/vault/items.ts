@@ -18,7 +18,8 @@ export type VaultItemKind =
   | 'recommendation_profile'
   | 'mail_identity'
   | 'oauth_connection'
-  | 'theia_provider_credential';
+  | 'theia_provider_credential'
+  | 'theia_memory';
 
 interface StoredVaultItem {
   id: string;
