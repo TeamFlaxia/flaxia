@@ -1,5 +1,6 @@
 // Theia runtime config: constants, account disk keys, env overrides, devices.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   THEIA_CPUS,
@@ -33,10 +34,16 @@ describe('Theia config constants', () => {
     assert.equal(THEIA_DISK_BYTES, 4 * 1024 ** 3);
     assert.equal(THEIA_DISPLAY_WIDTH, 1280);
     assert.equal(THEIA_DISPLAY_HEIGHT, 800);
-    assert.equal(THEIA_MEMORY_MIB, 2048);
+    assert.equal(THEIA_MEMORY_MIB, 1024);
     assert.equal(THEIA_CPUS, 4);
     assert.equal(THEIA_FIREFOX_CPUS, 2);
     assert.deepEqual(THEIA_WISP_SERVERS, ['wss://wisp.flaxia.app/']);
+  });
+
+  it('keeps a chat-only workspace boot headless', () => {
+    const runtime = readFileSync(new URL('../src/lib/theia/runtime.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(runtime, /theiaDevices\s*\(/, 'runtime must not probe/attach GL/Vulkan devices');
+    assert.doesNotMatch(runtime, /\b(gl|gpu|vk|display):\s*(devices\.|display\b)/);
   });
 
   it('has no plain-HTTP route overrides (Alpine uses HTTPS through Wisp)', () => {

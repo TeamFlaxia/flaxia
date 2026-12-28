@@ -12,7 +12,7 @@ export const THEIA_DISK_VERSION = 'v1';
 export const THEIA_DISK_BYTES = 4 * 1024 * 1024 * 1024;
 export const THEIA_DISPLAY_WIDTH = 1280;
 export const THEIA_DISPLAY_HEIGHT = 800;
-export const THEIA_MEMORY_MIB = 2048;
+export const THEIA_MEMORY_MIB = 1024;
 export const THEIA_CPUS = 4;
 /** Firefox handles fewer worker CPUs better (the unkernel README suggests 2 there). */
 export const THEIA_FIREFOX_CPUS = 2;

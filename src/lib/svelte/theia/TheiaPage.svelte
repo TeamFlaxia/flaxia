@@ -5,6 +5,7 @@
 // mounted so the live session and events survive tab switches. The tab bar
 // stays at the top because Flaxia's own bottom navigation lives below.
 import { onMount } from 'svelte';
+import { isCrowdNodeRunning, startCrowdNode, stopCrowdNode } from '../../crowd-node.ts';
 import { translate } from '../../i18n-svelte.ts';
 import { type IconName, iconMarkup } from '../../icons.ts';
 import { navigate } from '../../navigation.ts';
@@ -120,6 +121,11 @@ function askTheiaToPlan(prompt: string): void {
 
 onMount(() => {
   let disposed = false;
+  // The Crowd browser node runs a multi-gigabyte WASM memory probe and its own
+  // workers; on the isolated /theia page it competes with the Alpine kernel.
+  // Pause it while Theia is mounted and restore it if it was running before.
+  const crowdWasRunning = isCrowdNodeRunning();
+  if (crowdWasRunning) stopCrowdNode();
   const onAutoLoad = (event: Event) => {
     const detail = (event as CustomEvent<boolean>).detail;
     autoLoadEnabled = typeof detail === 'boolean' ? detail : getTheiaAutoLoadEnabled();
@@ -153,6 +159,7 @@ onMount(() => {
     const active = runtime;
     runtime = null;
     void active?.dispose();
+    if (crowdWasRunning) startCrowdNode();
   };
 });
 </script>

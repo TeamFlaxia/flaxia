@@ -85,6 +85,12 @@ test('shell bootstrap defers Crowd init and cancels the losing scheduler', async
   assert.match(start, /Failed to initialize Crowd node/);
 });
 
+test('shell bootstrap skips the Crowd node on the isolated /theia route', async () => {
+  const source = await read('src/lib/svelte/bootstrap.ts');
+  assert.match(source, /isIsolatedTheiaPath/);
+  assert.match(source, /deferCrowdNodeInit\([\s\S]*isIsolatedTheiaPath\(location\.pathname\)/);
+});
+
 test('crowd-node still exposes a callable init trigger with its full init sequence', async () => {
   assert.equal(typeof initCrowdNode, 'function');
   const source = await read('src/lib/crowd-node.ts');
