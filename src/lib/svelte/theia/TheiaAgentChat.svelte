@@ -34,6 +34,23 @@ import {
 } from '../../theia/presets.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
+import {
+  createBrowserTheiaSessionStore,
+  createDebouncedSessionWriter,
+  DEFAULT_THREAD_TITLE,
+  type DebouncedSessionWriter,
+  getStoredActiveThreadId,
+  setStoredActiveThreadId,
+  type TheiaSessionStore,
+  type TheiaThreadMeta,
+} from '../../theia/session-store.ts';
+import {
+  buildThreadJsonExport,
+  buildThreadMarkdownExport,
+  deriveThreadTitle,
+  suggestForkTitle,
+  threadExportFilename,
+} from '../../theia/thread-export.ts';
 import { TheiaToolError, TheiaToolRuntime } from '../../theia/tools.ts';
 import type {
   TheiaAgentPreset,
@@ -42,9 +59,11 @@ import type {
   TheiaProviderCredential,
 } from '../../theia/types.ts';
 import TheiaApprovalCard from './TheiaApprovalCard.svelte';
+import TheiaBackgroundUpdates from './TheiaBackgroundUpdates.svelte';
 import TheiaChatTranscript from './TheiaChatTranscript.svelte';
 import TheiaModelPicker from './TheiaModelPicker.svelte';
 import TheiaPresetPicker from './TheiaPresetPicker.svelte';
+import TheiaThreadsSheet from './TheiaThreadsSheet.svelte';
 
 let {
   runtime,
@@ -54,6 +73,7 @@ let {
   userId,
   onEvents,
   pendingPrompt = null,
+  onViewActivity,
 }: {
   runtime: TheiaRuntime | null;
   phase: TheiaPhase;
@@ -62,6 +82,7 @@ let {
   userId: string;
   onEvents?: (events: TheiaSessionEvent[]) => void;
   pendingPrompt?: { id: number; text: string } | null;
+  onViewActivity?: () => void;
 } = $props();
 
 let input = $state('');
@@ -77,36 +98,43 @@ let pendingApproval = $state.raw<{
   request: TheiaApprovalRequest;
   resolve: (decision: TheiaApprovalDecision) => void;
 } | null>(null);
+let updatesDismissed = $state(false);
+let turnOutcome = $state<'completed' | 'error' | null>(null);
+let turnStartedAt = 0;
 let abortController: AbortController | null = null;
 let stopRequested = false;
 let lastPromptId = -1;
 let lastCredentialId: string | null | undefined;
 let queue = $state<ConversationQueueState>(createConversationQueue());
+let threads = $state.raw<TheiaThreadMeta[]>([]);
+let activeThreadId = $state<string | null>(null);
+let threadsOpen = $state(false);
+let alive = false;
+let sessionStore: TheiaSessionStore | null = null;
+let sessionWriter: DebouncedSessionWriter | null = null;
+
+const SESSION_ID = 'theia-agent';
+const LONG_TURN_NOTICE_MS = 4000;
 
 const approvalGate = new ApprovalGate(
   (request) =>
     new Promise<TheiaApprovalDecision>((resolve) => {
       pendingApproval = { request, resolve };
+      updatesDismissed = false;
     }),
 );
-const sessionLog = new SessionLog();
-const toolRuntime = new TheiaToolRuntime({
-  approvals: approvalGate,
-  events: sessionLog,
-  sessionId: 'theia-agent',
-  tools: theiaGuestTools(() => runtime?.kernel ?? null),
-});
 const ticketProvider = theiaTicketProvider();
-const agent = new TheiaAgent({
-  tools: toolRuntime,
-  sessionLog,
-  sessionId: 'theia-agent',
-  stream: (request) => streamTheiaChatCompletion({ ...request, ticketProvider }),
-});
+let sessionLog = new SessionLog();
+let toolRuntime = createToolRuntime(sessionLog);
+let agent = createAgent(sessionLog, toolRuntime);
 
 const transcript = $derived(buildTheiaTranscript(events));
+const activeThread = $derived(threads.find((thread) => thread.id === activeThreadId) ?? null);
+const activeThreadTitle = $derived(activeThread?.title?.trim() || $translate('theia.thread_default_title'));
+const threadBusy = $derived(running || queue.items.length > 0);
 const guestRunning = $derived(phase === 'running' && runtime !== null);
 const alwaysAsk = $derived(pendingApproval ? isAlwaysAskKind(pendingApproval.request.actionKind) : false);
+const showUpdates = $derived(!updatesDismissed && (pendingApproval !== null || turnOutcome !== null));
 const activePreset = $derived(resolveTheiaAgentPreset(activePresetId, customPresets));
 const effectiveModel = $derived(
   (selectedModel?.trim() || activePreset.model?.trim() || credential?.defaultModel?.trim() || '').trim(),
@@ -138,10 +166,262 @@ function refreshPresets(): void {
   }
 }
 
+function createToolRuntime(log: SessionLog): TheiaToolRuntime {
+  return new TheiaToolRuntime({
+    approvals: approvalGate,
+    events: log,
+    sessionId: SESSION_ID,
+    tools: theiaGuestTools(() => runtime?.kernel ?? null),
+  });
+}
+
+function createAgent(log: SessionLog, tools: TheiaToolRuntime): TheiaAgent {
+  return new TheiaAgent({
+    tools,
+    sessionLog: log,
+    sessionId: SESSION_ID,
+    stream: (request) => streamTheiaChatCompletion({ ...request, ticketProvider }),
+  });
+}
+
+function wireSession(log: SessionLog): void {
+  sessionLog = log;
+  toolRuntime = createToolRuntime(log);
+  agent = createAgent(log, toolRuntime);
+}
+
+function defaultThreadTitle(): string {
+  const translated = $translate('theia.thread_default_title');
+  return translated && translated !== 'theia.thread_default_title' ? translated : DEFAULT_THREAD_TITLE;
+}
+
+function isDefaultThreadTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return true;
+  return trimmed === DEFAULT_THREAD_TITLE || trimmed === defaultThreadTitle();
+}
+
+function persistSnapshot(): void {
+  if (!alive || !sessionWriter || !activeThreadId) return;
+  sessionWriter.queue(activeThreadId, sessionLog.toSnapshot());
+}
+
+async function refreshThreads(): Promise<void> {
+  if (!sessionStore) return;
+  const next = await sessionStore.list({ includeArchived: true });
+  if (!alive) return;
+  threads = next;
+}
+
+const titleInFlight = new Set<string>();
+
+async function maybeAutoTitle(threadId: string, threadEvents: readonly TheiaSessionEvent[]): Promise<void> {
+  if (!sessionStore || titleInFlight.has(threadId)) return;
+  const meta = threads.find((thread) => thread.id === threadId);
+  if (!meta || !isDefaultThreadTitle(meta.title)) return;
+  const derived = deriveThreadTitle(threadEvents, '');
+  if (!derived) return;
+  titleInFlight.add(threadId);
+  try {
+    const renamed = await sessionStore.rename(threadId, derived);
+    if (renamed && alive) await refreshThreads();
+  } finally {
+    titleInFlight.delete(threadId);
+  }
+}
+
+async function flushSave(threadId?: string): Promise<void> {
+  if (!sessionWriter) return;
+  await sessionWriter.flush(threadId);
+  if (alive) await refreshThreads();
+}
+
+async function activateThread(threadId: string, options: { closeSheet?: boolean } = {}): Promise<void> {
+  if (!sessionStore) return;
+  if (activeThreadId === threadId) {
+    if (options.closeSheet !== false) threadsOpen = false;
+    return;
+  }
+  if (running || queue.items.length > 0) return;
+  const store = sessionStore;
+  await flushSave();
+  if (!alive) return;
+  const snapshot = await store.load(threadId);
+  if (!alive) return;
+  let restored: SessionLog;
+  try {
+    restored = snapshot ? SessionLog.fromSnapshot(snapshot) : new SessionLog();
+  } catch {
+    restored = new SessionLog();
+  }
+  pendingApproval = null;
+  errorText = null;
+  turnOutcome = null;
+  liveText = '';
+  wireSession(restored);
+  activeThreadId = threadId;
+  setStoredActiveThreadId(threadId);
+  refreshEvents(false);
+  if (options.closeSheet !== false) threadsOpen = false;
+}
+
+async function createThread(): Promise<TheiaThreadMeta | null> {
+  if (!sessionStore) return null;
+  const created = await sessionStore.create({ title: defaultThreadTitle() });
+  if (!alive) return created;
+  await refreshThreads();
+  return created;
+}
+
+async function ensureActiveThread(excludeId?: string): Promise<void> {
+  if (!sessionStore) return;
+  const next = threads.find((thread) => !thread.archived && thread.id !== excludeId) ?? null;
+  if (next) {
+    await activateThread(next.id, { closeSheet: false });
+    return;
+  }
+  const created = await createThread();
+  if (created) await activateThread(created.id, { closeSheet: false });
+}
+
+async function initSessions(): Promise<void> {
+  try {
+    sessionStore = createBrowserTheiaSessionStore();
+    sessionWriter = createDebouncedSessionWriter(sessionStore, { delayMs: 350 });
+    await refreshThreads();
+    if (!alive) return;
+    const stored = getStoredActiveThreadId();
+    let targetId: string | null =
+      stored && threads.some((thread) => thread.id === stored && !thread.archived) ? stored : null;
+    if (!targetId) targetId = threads.find((thread) => !thread.archived)?.id ?? null;
+    if (!targetId) {
+      const created = await createThread();
+      if (!alive) return;
+      targetId = created?.id ?? null;
+    }
+    if (!targetId) return;
+    await activateThread(targetId, { closeSheet: false });
+  } catch {
+    // Keep the current in-memory chat working when storage cannot initialize.
+    sessionStore = null;
+    sessionWriter = null;
+  }
+}
+
+async function handleNewThread(): Promise<void> {
+  if (!sessionStore || threadBusy) return;
+  await flushSave();
+  if (!alive) return;
+  const created = await createThread();
+  if (!created) return;
+  await activateThread(created.id);
+}
+
+async function handleSelectThread(id: string): Promise<void> {
+  await activateThread(id);
+}
+
+async function handleRenameThread(id: string, title: string): Promise<void> {
+  if (!sessionStore) return;
+  const trimmed = title.trim();
+  if (!trimmed) return;
+  const renamed = await sessionStore.rename(id, trimmed);
+  if (renamed && alive) await refreshThreads();
+}
+
+async function handleArchiveThread(id: string, archived: boolean): Promise<void> {
+  if (!sessionStore || threadBusy) return;
+  await flushSave();
+  if (!alive) return;
+  const updated = await sessionStore.archive(id, archived);
+  if (!updated || !alive) return;
+  await refreshThreads();
+  if (!alive) return;
+  if (archived && activeThreadId === id) await ensureActiveThread(id);
+}
+
+async function handleDeleteThread(id: string): Promise<void> {
+  if (!sessionStore || threadBusy) return;
+  sessionWriter?.cancel(id);
+  const deletingActive = activeThreadId === id;
+  const deleted = await sessionStore.delete(id);
+  if (!deleted) return;
+  if (!alive) return;
+  await refreshThreads();
+  if (!alive) return;
+  if (deletingActive) {
+    activeThreadId = null;
+    setStoredActiveThreadId(null);
+    wireSession(new SessionLog());
+    refreshEvents(false);
+    await ensureActiveThread(id);
+  }
+}
+
+async function handleForkThread(id: string): Promise<void> {
+  if (!sessionStore || threadBusy) return;
+  if (id === activeThreadId) await flushSave();
+  if (!alive) return;
+  const source = threads.find((thread) => thread.id === id);
+  const base = source?.title?.trim() || defaultThreadTitle();
+  const translatedSuffix = $translate('theia.thread_fork_suffix');
+  const suffix = translatedSuffix && translatedSuffix !== 'theia.thread_fork_suffix' ? translatedSuffix : ' (copy)';
+  const forked = await sessionStore.fork(id, { title: suggestForkTitle(base, suffix) });
+  if (!forked || !alive) return;
+  await refreshThreads();
+  if (!alive) return;
+  await activateThread(forked.id);
+}
+
+function downloadTextFile(filename: string, content: string, mimeType: string): void {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
+    return;
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function handleExportThread(id: string, format: 'json' | 'markdown'): Promise<void> {
+  if (!sessionStore) return;
+  if (id === activeThreadId) await flushSave();
+  if (!sessionStore) return;
+  const data = await sessionStore.export(id);
+  if (!data) return;
+  if (format === 'json') {
+    downloadTextFile(threadExportFilename(data.meta, 'json'), buildThreadJsonExport(data), 'application/json');
+    return;
+  }
+  downloadTextFile(threadExportFilename(data.meta, 'md'), buildThreadMarkdownExport(data), 'text/markdown');
+}
+
 onMount(() => {
+  alive = true;
   refreshPresets();
   window.addEventListener(THEIA_PRESETS_EVENT, refreshPresets);
-  return () => window.removeEventListener(THEIA_PRESETS_EVENT, refreshPresets);
+  const flushOnExit = () => {
+    void flushSave();
+  };
+  window.addEventListener('pagehide', flushOnExit);
+  window.addEventListener('beforeunload', flushOnExit);
+  void initSessions();
+  return () => {
+    alive = false;
+    window.removeEventListener(THEIA_PRESETS_EVENT, refreshPresets);
+    window.removeEventListener('pagehide', flushOnExit);
+    window.removeEventListener('beforeunload', flushOnExit);
+    const writer = sessionWriter;
+    sessionWriter = null;
+    sessionStore = null;
+    void writer?.flush();
+  };
 });
 
 function selectPreset(preset: TheiaAgentPreset): void {
@@ -157,10 +437,13 @@ function selectModel(nextModel: string): void {
   if (credentialId) setTheiaSelectedModel(credentialId, trimmed);
 }
 
-function refreshEvents(): void {
+function refreshEvents(save = true): void {
   const next = sessionLog.events;
   events = next;
   onEvents?.(next);
+  if (!save) return;
+  persistSnapshot();
+  if (alive && activeThreadId) void maybeAutoTitle(activeThreadId, next);
 }
 
 function decideApproval(decision: TheiaApprovalDecision): void {
@@ -185,6 +468,9 @@ async function startTurn(text: string): Promise<void> {
   errorText = null;
   liveText = '';
   optionsOpen = false;
+  turnOutcome = null;
+  updatesDismissed = false;
+  turnStartedAt = Date.now();
   const controller = new AbortController();
   abortController = controller;
   let failed = false;
@@ -222,7 +508,16 @@ async function startTurn(text: string): Promise<void> {
     refreshEvents();
     const wasStopped = stopRequested;
     stopRequested = false;
-    if (failed || wasStopped) queue = pauseQueue(queue);
+    if (failed) {
+      turnOutcome = 'error';
+      updatesDismissed = false;
+      queue = pauseQueue(queue);
+    } else if (wasStopped) {
+      queue = pauseQueue(queue);
+    } else if (Date.now() - turnStartedAt >= LONG_TURN_NOTICE_MS) {
+      turnOutcome = 'completed';
+      updatesDismissed = false;
+    }
     pumpQueue();
   }
 }
@@ -292,6 +587,29 @@ onDestroy(() => {
 </script>
 
 <div class="theia-agent">
+  <div class="theia-thread-bar">
+    <span class="theia-thread-current" title={activeThreadTitle}>{activeThreadTitle}</span>
+    <button
+      class="theia-threads-btn"
+      type="button"
+      onclick={() => (threadsOpen = true)}
+      aria-label={$translate('theia.threads_button')}
+      title={$translate('theia.threads_button')}
+      aria-haspopup="dialog"
+      aria-expanded={threadsOpen}
+    >
+      <span class="theia-threads-glyph" aria-hidden="true"></span>
+      <span>{$translate('theia.threads_button')}</span>
+    </button>
+  </div>
+  {#if showUpdates}
+    <TheiaBackgroundUpdates
+      approvalWaiting={pendingApproval !== null}
+      {turnOutcome}
+      onView={onViewActivity}
+      onDismiss={() => (updatesDismissed = true)}
+    />
+  {/if}
   <TheiaChatTranscript entries={transcript} {liveText} {running} />
 
   {#if !guestRunning}
@@ -418,6 +736,21 @@ onDestroy(() => {
       </button>
     {/if}
   </form>
+
+  <TheiaThreadsSheet
+    open={threadsOpen}
+    {threads}
+    {activeThreadId}
+    busy={threadBusy}
+    onClose={() => (threadsOpen = false)}
+    onNew={handleNewThread}
+    onSelect={handleSelectThread}
+    onRename={handleRenameThread}
+    onArchive={handleArchiveThread}
+    onDelete={handleDeleteThread}
+    onFork={handleForkThread}
+    onExport={handleExportThread}
+  />
 </div>
 
 <style>
@@ -427,6 +760,69 @@ onDestroy(() => {
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+  .theia-thread-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 2px;
+  }
+  .theia-thread-current {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .theia-threads-btn {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+  .theia-threads-btn:hover {
+    background: var(--bg-hover);
+  }
+  .theia-threads-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .theia-threads-glyph {
+    position: relative;
+    display: block;
+    width: 14px;
+    height: 12px;
+  }
+  .theia-threads-glyph::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 14px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    box-shadow:
+      0 5px 0 currentColor,
+      0 10px 0 currentColor;
   }
   .theia-hint {
     margin: 0;
