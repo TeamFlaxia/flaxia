@@ -16,29 +16,28 @@ import {
   type TheiaSyncServerRow,
 } from '../../../shared/theia-sync.ts';
 import { isValidWrappedKey } from '../../../shared/vault/primitives.ts';
+import type { Db } from '../../lib/ports/index.ts';
 import { requireAuth } from '../helpers';
-import type { Bindings, Variables } from '../types';
+import { type Bindings, dbFromContext, type Variables } from '../types';
 
 const theiaSessions = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
 const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
-async function readVaultVersion(c: { env: { DB: D1Database } }, userId: string): Promise<number | null> {
-  const row = await c.env.DB.prepare('SELECT vk_version FROM vault_keys WHERE user_id = ?')
+async function readVaultVersion(db: Db, userId: string): Promise<number | null> {
+  const row = await db
+    .prepare('SELECT vk_version FROM vault_keys WHERE user_id = ?')
     .bind(userId)
     .first<{ vk_version: number }>();
   return row ? row.vk_version : null;
 }
 
-async function readSession(
-  c: { env: { DB: D1Database } },
-  userId: string,
-  id: string,
-): Promise<TheiaSyncServerRow | null> {
-  const row = await c.env.DB.prepare(
-    `SELECT id, item_key_wrapped, payload, vk_version, created_at, updated_at
+async function readSession(db: Db, userId: string, id: string): Promise<TheiaSyncServerRow | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, item_key_wrapped, payload, vk_version, created_at, updated_at
      FROM theia_sessions WHERE user_id = ? AND id = ?`,
-  )
+    )
     .bind(userId, id)
     .first<TheiaSyncServerRow>();
   return row ?? null;
@@ -50,20 +49,23 @@ async function readSession(
 theiaSessions.get('/sessions', requireAuth, async (c) => {
   c.header('Cache-Control', 'no-store');
   const user = c.get('user');
+  const db = dbFromContext(c);
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
   if (c.req.query('keys') === '1') {
-    const inventory = await c.env.DB.prepare(
-      `SELECT id, item_key_wrapped, vk_version
+    const inventory = await db
+      .prepare(
+        `SELECT id, item_key_wrapped, vk_version
        FROM theia_sessions WHERE user_id = ? ORDER BY id`,
-    )
+      )
       .bind(user.id)
       .all<{ id: string; item_key_wrapped: string; vk_version: number }>();
     return c.json({ sessions: inventory.results ?? [] });
   }
-  const result = await c.env.DB.prepare(
-    `SELECT id, item_key_wrapped, payload, vk_version, created_at, updated_at
+  const result = await db
+    .prepare(
+      `SELECT id, item_key_wrapped, payload, vk_version, created_at, updated_at
      FROM theia_sessions WHERE user_id = ? ORDER BY updated_at DESC, id DESC`,
-  )
+    )
     .bind(user.id)
     .all<TheiaSyncServerRow>();
   return c.json({ sessions: result.results ?? [] });
@@ -73,10 +75,11 @@ theiaSessions.get('/sessions', requireAuth, async (c) => {
 theiaSessions.get('/sessions/:id', requireAuth, async (c) => {
   c.header('Cache-Control', 'no-store');
   const user = c.get('user');
+  const db = dbFromContext(c);
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
   const id = c.req.param('id') ?? '';
   if (!isValidTheiaThreadId(id)) return c.json({ error: 'Invalid thread id' }, 400);
-  const row = await readSession(c, user.id, id);
+  const row = await readSession(db, user.id, id);
   if (!row) return c.json({ error: 'Theia session not found' }, 404);
   return c.json({ session: row });
 });
@@ -87,6 +90,7 @@ theiaSessions.get('/sessions/:id', requireAuth, async (c) => {
 // (409 conflict; the client resolves and retries). No payload is logged.
 theiaSessions.put('/sessions/:id', requireAuth, async (c) => {
   const user = c.get('user');
+  const db = dbFromContext(c);
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
   const id = c.req.param('id') ?? '';
   if (!isValidTheiaThreadId(id)) return c.json({ error: 'Invalid thread id' }, 400);
@@ -125,21 +129,22 @@ theiaSessions.put('/sessions/:id', requireAuth, async (c) => {
     baseUpdatedAt = body.base_updated_at;
   }
 
-  const currentVersion = await readVaultVersion(c, user.id);
+  const currentVersion = await readVaultVersion(db, user.id);
   if (currentVersion === null) return c.json({ error: 'Vault not enabled' }, 404);
   if (currentVersion !== vkVersion) return c.json({ error: 'vault_key_changed' }, 409);
 
-  const existing = await readSession(c, user.id, id);
+  const existing = await readSession(db, user.id, id);
   if (existing && baseUpdatedAt !== null && existing.updated_at > baseUpdatedAt) {
     return c.json({ error: 'conflict', updated_at: existing.updated_at }, 409);
   }
 
   const rowChars = body.payload.length + body.item_key_wrapped.length;
   if (!existing) {
-    const counts = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(length(item_key_wrapped) + length(payload)), 0) AS chars
+    const counts = await db
+      .prepare(
+        `SELECT COUNT(*) AS total, COALESCE(SUM(length(item_key_wrapped) + length(payload)), 0) AS chars
        FROM theia_sessions WHERE user_id = ?`,
-    )
+      )
       .bind(user.id)
       .first<{ total: number; chars: number }>();
     if ((counts?.total ?? 0) >= THEIA_SYNC_MAX_SESSIONS) {
@@ -149,10 +154,11 @@ theiaSessions.put('/sessions/:id', requireAuth, async (c) => {
       return c.json({ error: 'session_storage_limit_reached' }, 409);
     }
   } else {
-    const others = await c.env.DB.prepare(
-      `SELECT COALESCE(SUM(length(item_key_wrapped) + length(payload)), 0) AS chars
+    const others = await db
+      .prepare(
+        `SELECT COALESCE(SUM(length(item_key_wrapped) + length(payload)), 0) AS chars
        FROM theia_sessions WHERE user_id = ? AND id <> ?`,
-    )
+      )
       .bind(user.id, id)
       .first<{ chars: number }>();
     if ((others?.chars ?? 0) + rowChars > THEIA_SYNC_MAX_TOTAL_CHARS) {
@@ -160,8 +166,9 @@ theiaSessions.put('/sessions/:id', requireAuth, async (c) => {
     }
   }
 
-  const saved = await c.env.DB.prepare(
-    `INSERT INTO theia_sessions (user_id, id, item_key_wrapped, payload, vk_version)
+  const saved = await db
+    .prepare(
+      `INSERT INTO theia_sessions (user_id, id, item_key_wrapped, payload, vk_version)
      SELECT ?, ?, ?, ?, ?
      WHERE EXISTS (SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ?)
      ON CONFLICT(user_id, id) DO UPDATE SET
@@ -171,21 +178,21 @@ theiaSessions.put('/sessions/:id', requireAuth, async (c) => {
        updated_at = ${NOW_SQL}
      WHERE theia_sessions.vk_version = excluded.vk_version
        AND (? IS NULL OR theia_sessions.updated_at <= ?)`,
-  )
+    )
     .bind(user.id, id, body.item_key_wrapped, body.payload, vkVersion, user.id, vkVersion, baseUpdatedAt, baseUpdatedAt)
     .run();
   if (!saved.success) return c.json({ error: 'Failed to save Theia session' }, 500);
   if (saved.meta.changes === 0) {
-    const version = await readVaultVersion(c, user.id);
+    const version = await readVaultVersion(db, user.id);
     if (version === null) return c.json({ error: 'Vault not enabled' }, 404);
     if (version !== vkVersion) return c.json({ error: 'vault_key_changed' }, 409);
-    const latest = await readSession(c, user.id, id);
+    const latest = await readSession(db, user.id, id);
     if (latest && baseUpdatedAt !== null && latest.updated_at > baseUpdatedAt) {
       return c.json({ error: 'conflict', updated_at: latest.updated_at }, 409);
     }
     return c.json({ error: 'vault_key_changed' }, 409);
   }
-  const stored = await readSession(c, user.id, id);
+  const stored = await readSession(db, user.id, id);
   return c.json({ ok: true, id, vk_version: vkVersion, updated_at: stored?.updated_at ?? null });
 });
 
@@ -193,6 +200,7 @@ theiaSessions.put('/sessions/:id', requireAuth, async (c) => {
 // current vault key version like vault item deletion.
 theiaSessions.delete('/sessions/:id', requireAuth, async (c) => {
   const user = c.get('user');
+  const db = dbFromContext(c);
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
   const id = c.req.param('id') ?? '';
   if (!isValidTheiaThreadId(id)) return c.json({ error: 'Invalid thread id' }, 400);
@@ -200,15 +208,16 @@ theiaSessions.delete('/sessions/:id', requireAuth, async (c) => {
   if (!Number.isInteger(version) || version < 1) {
     return c.json({ error: 'Invalid vault key version' }, 400);
   }
-  const removed = await c.env.DB.prepare(
-    `DELETE FROM theia_sessions WHERE user_id = ? AND id = ? AND vk_version = ?
+  const removed = await db
+    .prepare(
+      `DELETE FROM theia_sessions WHERE user_id = ? AND id = ? AND vk_version = ?
      AND EXISTS (SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ?)`,
-  )
+    )
     .bind(user.id, id, version, user.id, version)
     .run();
   if (!removed.success) return c.json({ error: 'Failed to delete Theia session' }, 500);
   if (removed.meta.changes === 0) {
-    const currentVersion = await readVaultVersion(c, user.id);
+    const currentVersion = await readVaultVersion(db, user.id);
     if (currentVersion === null) return c.json({ error: 'Vault not enabled' }, 404);
     if (currentVersion !== version) return c.json({ error: 'vault_key_changed' }, 409);
     return c.json({ error: 'Theia session not found' }, 404);

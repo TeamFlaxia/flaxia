@@ -1,5 +1,6 @@
 import type { PostVisibility } from '../../shared/types/post.ts';
 import type { User } from '../lib/auth';
+import type { DbStatement } from '../lib/ports/index.ts';
 
 export type Bindings = {
   DB: D1Database;
@@ -75,6 +76,18 @@ export function dbFromContext(c: { env: Bindings }): D1Database {
  */
 export function bindingsFromContext(c: { env: Bindings }): Bindings {
   return c.env;
+}
+
+/**
+ * Batch platform-neutral prepared statements through the boundary. The
+ * statements originate from `dbFromContext` / `Db.prepare`, so the runtime
+ * shape is the binding's own prepared statement.
+ */
+export function batchFromContext(
+  c: { env: Bindings },
+  statements: readonly DbStatement[],
+): ReturnType<Bindings['DB']['batch']> {
+  return c.env.DB.batch(statements as unknown as D1PreparedStatement[]);
 }
 
 /**

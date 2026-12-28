@@ -6,6 +6,7 @@
 // so a stale or partial inventory cannot advance vk_version.
 import { isValidTheiaSessionKeyInventory, type TheiaSessionKeyInventoryEntry } from '../../shared/theia-sync.ts';
 import { isValidVaultItemId, isValidWrappedKey } from '../../shared/vault/primitives.ts';
+import type { Db, DbStatement } from './ports/index.ts';
 
 export interface VaultRotationItemKey {
   item_id: string;
@@ -26,7 +27,7 @@ export function parseTheiaSessionKeys(value: unknown): TheiaSessionKeyInventoryE
   return value;
 }
 
-export async function readTheiaSessionIds(db: D1Database, userId: string): Promise<string[]> {
+export async function readTheiaSessionIds(db: Db, userId: string): Promise<string[]> {
   const result = await db.prepare('SELECT id FROM theia_sessions WHERE user_id = ?').bind(userId).all<{ id: string }>();
   return (result.results ?? []).map((session) => session.id);
 }
@@ -70,12 +71,12 @@ function theiaInventorySnapshot(theiaKeys: TheiaSessionKeyInventoryEntry[]): str
 }
 
 function theiaRotationStatements(
-  db: D1Database,
+  db: Db,
   userId: string,
   version: number,
   theiaKeys: TheiaSessionKeyInventoryEntry[],
   wrappedVk: string,
-): D1PreparedStatement[] {
+): DbStatement[] {
   return theiaKeys.map((session) =>
     db
       .prepare(
@@ -101,13 +102,13 @@ function theiaRotationStatements(
 
 /** PUT /vault/keys — advance VK version and re-wrap Theia sessions atomically. */
 export function buildVaultKeyUpdateStatements(
-  db: D1Database,
+  db: Db,
   userId: string,
   version: number,
   envelope: VaultEnvelopeWrite,
   theiaKeys: TheiaSessionKeyInventoryEntry[],
-): D1PreparedStatement[] {
-  const statements: D1PreparedStatement[] = [
+): DbStatement[] {
+  const statements: DbStatement[] = [
     db
       .prepare(
         `UPDATE vault_keys
@@ -154,7 +155,7 @@ export function buildVaultKeyUpdateStatements(
 
 /** POST /vault/keys/revoke-device — rotate VK, re-wrap items/sessions, drop device. */
 export function buildRevokeDeviceStatements(
-  db: D1Database,
+  db: Db,
   input: {
     userId: string;
     version: number;
@@ -168,7 +169,7 @@ export function buildRevokeDeviceStatements(
     itemKeys: VaultRotationItemKey[];
     theiaKeys: TheiaSessionKeyInventoryEntry[];
   },
-): D1PreparedStatement[] {
+): DbStatement[] {
   const { userId, version, wrappedVk } = input;
   const itemInventorySnapshot = JSON.stringify(
     input.itemKeys.map((item) => ({
@@ -176,7 +177,7 @@ export function buildRevokeDeviceStatements(
       item_key_wrapped_before: item.item_key_wrapped_before,
     })),
   );
-  const statements: D1PreparedStatement[] = [
+  const statements: DbStatement[] = [
     db
       .prepare(
         `UPDATE vault_keys

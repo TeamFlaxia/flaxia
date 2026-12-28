@@ -25,7 +25,7 @@ import {
   sameIdInventory,
 } from '../../lib/vault-rotation';
 import { requireAuth } from '../helpers';
-import type { Bindings, SrpProofBody, Variables } from '../types';
+import { type Bindings, batchFromContext, type SrpProofBody, type Variables } from '../types';
 
 const vault = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -257,7 +257,7 @@ vault.post('/vault/keys', requireAuth, async (c) => {
     );
   }
 
-  const results = await c.env.DB.batch(statements);
+  const results = await batchFromContext(c, statements);
   if (results.some((r) => !r.success)) return c.json({ error: 'Failed to enable vault' }, 500);
 
   return c.json({ enabled: true, vk_version: 1, device_id: deviceId ?? null }, 201);
@@ -322,7 +322,7 @@ vault.put('/vault/keys', requireAuth, async (c) => {
     },
     theiaKeys,
   );
-  const results = await c.env.DB.batch(statements);
+  const results = await batchFromContext(c, statements);
   if (results.some((result) => !result.success)) return c.json({ error: 'Failed to update vault keys' }, 500);
   if (results[0].meta.changes === 0) {
     const latest = await readEnvelope(c, user.id);
@@ -574,7 +574,7 @@ vault.post('/vault/keys/revoke-device', requireAuth, async (c) => {
     theiaKeys,
   });
 
-  const results = await c.env.DB.batch(statements);
+  const results = await batchFromContext(c, statements);
   if (results.some((result) => !result.success)) return c.json({ error: 'Failed to revoke device' }, 500);
   if ((results[0].meta?.changes ?? 0) === 0) {
     const latest = await readEnvelope(c, user.id);
