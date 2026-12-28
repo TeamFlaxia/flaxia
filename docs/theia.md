@@ -74,8 +74,9 @@
     speed (reuse the kwsparse/disk approach from the retired Computers feature);
   - disk reset / versioning is user-visible;
   - session history and plugin state for the MVP live client-side (IndexedDB,
-    scoped to the user id) behind a session-store plugin; server-side sync is
-    later.
+    scoped to the user id) behind a session-store plugin. Chat threads sync
+    across devices as client-encrypted blobs in D1 `theia_sessions` (see
+    §10); plugin state sync is later.
 
 ## 3. UI
 
@@ -221,7 +222,8 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
   `step/*`, `assistant/message` with usage, `compaction/summary`, `tool/call`,
   `tool/result` with replay meta, `turn/end`); "model-visible ⟺ logged";
   `deriveMessages()`; session format version; session-store plugin (IndexedDB
-  MVP, D1/DO sync later).
+  local; chat threads sync across devices as E2EE D1 blobs via
+  `/api/theia/sessions`; DO/plugin-state sync later).
 - **Skills**: `SKILL.md` + frontmatter (`name`, `description`, `whenToUse`,
   `disable-model-invocation`, `user-invocable`); instructions and tool
   references are separate from grants; catalog/body split; per-run skill
@@ -455,10 +457,64 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
    token usage and route policy. Evaluate prompt budget and model compliance
    before enabling generative UI by default.
 5. **Later**: durable routines (DO alarm/Cron + D1 leases), video plugin (reuse
-   `src/lib/editor/*`), snapshots/rewind, cross-device sync, additional plugins,
-   external AG-UI-compatible harnesses.
+   `src/lib/editor/*`), snapshots/rewind, cross-device VM/plugin sync (chat
+   thread sync is implemented, see §10), additional plugins, external
+   AG-UI-compatible harnesses.
 
-## 10. Open items
+## 10. Cross-device chat thread sync (E2EE)
+
+Chat threads sync across devices without the server ever being able to decrypt
+them (threat model in `docs/e2ee.md`).
+
+- **Storage**: D1 table `theia_sessions` (migration `0161_theia_sessions.sql`),
+  primary key `(user_id, id)`, columns `item_key_wrapped`, `payload`,
+  `vk_version`, `created_at`, `updated_at` plus a `(user_id, updated_at DESC)`
+  index. A dedicated table keeps Theia sync explicitly scoped and avoids the
+  vault's shared 200-row / 5 MB item budget and 128 KB item payload cap. There
+  are no plaintext columns: titles, archive flags and events live only inside
+  the encrypted payload.
+- **Client encryption**: `src/lib/theia/thread-sync.ts` serializes the thread
+  snapshot plus title/timestamps/archive flag, encrypts it with
+  `encryptVaultItem()` (per-thread item key wrapped under VK, AES-256-GCM with
+  the thread id as AAD) and uploads only `item_key_wrapped`, `payload` and the
+  current `vk_version`. Decryption validates the envelope shape, id binding and
+  `SessionLog.fromSnapshot()` format version.
+- **API**: `/api/theia/sessions` (owner-only, authenticated, no-store):
+  `GET` list, `GET /:id`, `PUT /:id`, `DELETE /:id?vk_version=…`. Thread ids are
+  validated (`[A-Za-z0-9_-]{8,80}`), wrapped key and payload shapes are checked
+  with the shared vault primitives, payload wire chars are capped at 4,000,000,
+  accounts are capped at 200 sessions / 24,000,000 chars total. `PUT` rejects a
+  stale `vk_version` with **409 `vault_key_changed`**; an optional
+  `base_updated_at` returns **409 `conflict`** when the server row is newer.
+  `DELETE` requires the current `vk_version`. Handlers never decrypt or log
+  payloads.
+- **Vault posture**: sync uses the in-memory VK from the vault session. While
+  the vault is locked, sync is skipped with status `locked` (no network call,
+  no error spam); local persistence continues unaffected. If the VK version is
+  stale (remote rows or server replies disagree with the local version), sync
+  stops with status `stale` and the UI asks the user to unlock the vault again
+  instead of silently overwriting anything.
+- **Merge policy** (last-write-wins by encrypted client `updatedAt`, with
+  explicit conflict handling):
+  - local-only threads upload; remote-only threads download with their original
+    title/timestamps/archive flag;
+  - when both exist, a newer remote is adopted locally; otherwise the local copy
+    is uploaded (`base_updated_at` uses the last synced server `updated_at`);
+  - if both sides changed since the last sync, the losing copy is preserved as
+    an archived local duplicate titled `Conflict copy: …` and counted in the UI
+    (`conflict` indicator); a local fork is never silently dropped;
+  - unchanged threads (same `updatedAt`) are skipped.
+  - Local thread deletion sends a best-effort `DELETE`; there are no deletion
+    tombstones yet, so if that request fails offline the server row can be
+    downloaded again on a later device/sync.
+- **UI integration**: `TheiaAgentChat` pushes after debounced local saves
+  (fire-and-forget; a failed push never breaks local persistence), runs a sync
+  on mount and whenever the vault unlocks, and passes sync status + conflict
+  count + a manual "Sync now" control to `TheiaThreadsSheet`. Statuses shown:
+  `locked`, `syncing`, `synced`, `offline`, `stale`, `error` (translated in
+  `public/locales/{en,ja}.json`, tokens-only styling).
+
+## 11. Open items
 
 - Whether to adopt the AG-UI-compatible harness contract internally at MVP and
   defer external harness registration until later.
@@ -467,13 +523,14 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - OpenUI component/function subset, prompt budget, and model-compliance
   evaluation for the chosen providers before generative UI is on by default.
 - Session storage transition from local IndexedDB to D1/Durable Object, plus
-  retention and format migration.
+  retention and format migration (chat thread sync to E2EE D1 rows is now in
+  place; VM/plugin state remains local).
 - Grant scope in Flaxia (account/person + built-in plugins; no organization
   hierarchy).
 - Final visual layout/component breakdown for the workspace shell.
 - Whether to expose Wisp proxy policy controls in Settings (per-account allowlist
   preview) once usage patterns are known.
-- Session sync semantics across devices (after MVP).
+- Session sync semantics across devices beyond chat threads (later).
 - Flaxia Auth's own Vault item-kind allowlist must also include
   `theia_provider_credential` before the `AUTH_AUTHORITY_MODE=flaxia-auth`
   rollout; this repo only covers the non-auth-authoritative/passthrough Vault

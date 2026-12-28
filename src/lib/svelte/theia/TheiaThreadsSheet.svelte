@@ -5,12 +5,15 @@ import { tick } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
 import type { TheiaThreadMeta } from '../../theia/session-store.ts';
+import type { TheiaSyncStatus } from '../../theia/thread-sync.ts';
 
 let {
   open,
   threads,
   activeThreadId,
   busy = false,
+  syncStatus = 'locked',
+  syncConflicts = 0,
   onClose,
   onNew,
   onSelect,
@@ -19,11 +22,14 @@ let {
   onDelete,
   onFork,
   onExport,
+  onSyncNow = () => {},
 }: {
   open: boolean;
   threads: TheiaThreadMeta[];
   activeThreadId: string | null;
   busy?: boolean;
+  syncStatus?: TheiaSyncStatus;
+  syncConflicts?: number;
   onClose: () => void;
   onNew: () => void | Promise<void>;
   onSelect: (id: string) => void | Promise<void>;
@@ -32,6 +38,7 @@ let {
   onDelete: (id: string) => void | Promise<void>;
   onFork: (id: string) => void | Promise<void>;
   onExport: (id: string, format: 'json' | 'markdown') => void | Promise<void>;
+  onSyncNow?: () => void | Promise<void>;
 } = $props();
 
 let showArchived = $state(false);
@@ -43,6 +50,25 @@ let confirmDeleteId = $state<string | null>(null);
 
 const archivedCount = $derived(threads.filter((thread) => thread.archived).length);
 const visibleThreads = $derived(threads.filter((thread) => showArchived || !thread.archived));
+
+function syncStatusKey(status: TheiaSyncStatus): string {
+  switch (status) {
+    case 'syncing':
+      return 'theia.sync_status_syncing';
+    case 'synced':
+      return 'theia.sync_status_synced';
+    case 'offline':
+      return 'theia.sync_status_offline';
+    case 'stale':
+      return 'theia.sync_status_stale';
+    case 'error':
+      return 'theia.sync_status_error';
+    default:
+      return 'theia.sync_status_locked';
+  }
+}
+
+const syncStatusLabel = $derived($translate(syncStatusKey(syncStatus)));
 
 $effect(() => {
   if (open) return;
@@ -181,6 +207,39 @@ async function exportThread(id: string, format: 'json' | 'markdown'): Promise<vo
         </button>
       </div>
     </header>
+
+    <div class="theia-sync-row">
+      <span
+        class="theia-sync-status"
+        role="status"
+        aria-live="polite"
+        aria-label={$translate('theia.sync_status_label')}
+      >
+        <span
+          class="theia-sync-dot"
+          class:is-synced={syncStatus === 'synced'}
+          class:is-error={syncStatus === 'error' || syncStatus === 'stale'}
+          class:is-offline={syncStatus === 'offline'}
+          aria-hidden="true"
+        ></span>
+        <span>{syncStatusLabel}</span>
+        {#if syncConflicts > 0}
+          <span class="theia-sync-conflicts">
+            {$translate('theia.sync_conflicts', { count: String(syncConflicts) })}
+          </span>
+        {/if}
+      </span>
+      <button
+        class="theia-mini-btn"
+        type="button"
+        disabled={syncStatus === 'syncing'}
+        onclick={() => void onSyncNow()}
+        aria-label={$translate('theia.sync_now')}
+        title={$translate('theia.sync_now')}
+      >
+        {$translate('theia.sync_now')}
+      </button>
+    </div>
 
     {#if busy}
       <p class="theia-sheet-note" role="status">{$translate('theia.thread_busy')}</p>
@@ -415,6 +474,37 @@ async function exportThread(id: string, format: 'json' | 'markdown'): Promise<vo
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .theia-sync-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .theia-sync-status {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    line-height: 1.3;
+  }
+  .theia-sync-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .theia-sync-dot.is-synced {
+    background: var(--accent);
+  }
+  .theia-sync-dot.is-error {
+    background: var(--danger-text);
+  }
+  .theia-sync-conflicts {
+    color: var(--text-secondary);
   }
   .theia-new-btn,
   .theia-mini-btn {

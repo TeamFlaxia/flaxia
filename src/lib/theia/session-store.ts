@@ -53,12 +53,20 @@ export interface ForkTheiaThreadOptions {
   now?: number;
 }
 
+/** Optional metadata overrides used when adopting a remote synced thread. */
+export interface TheiaSaveMetaOptions {
+  title?: string;
+  createdAt?: number;
+  updatedAt?: number;
+  archived?: boolean;
+}
+
 export interface TheiaSessionStore {
   list(options?: { includeArchived?: boolean }): Promise<TheiaThreadMeta[]>;
   get(threadId: string): Promise<TheiaThreadMeta | null>;
   create(input?: CreateTheiaThreadInput): Promise<TheiaThreadMeta>;
   load(threadId: string): Promise<TheiaSessionSnapshot | null>;
-  save(threadId: string, snapshot: TheiaSessionSnapshot | SessionLog): Promise<void>;
+  save(threadId: string, snapshot: TheiaSessionSnapshot | SessionLog, options?: TheiaSaveMetaOptions): Promise<void>;
   rename(threadId: string, title: string): Promise<TheiaThreadMeta | null>;
   archive(threadId: string, archived?: boolean): Promise<TheiaThreadMeta | null>;
   delete(threadId: string): Promise<boolean>;
@@ -133,6 +141,7 @@ function buildMeta(
   threadId: string,
   events: readonly TheiaSessionEvent[],
   now: number,
+  options: TheiaSaveMetaOptions = {},
 ): TheiaThreadMeta {
   const preview = deriveThreadPreview(events);
   const base = existing ?? {
@@ -142,12 +151,13 @@ function buildMeta(
     updatedAt: now,
     archived: false,
   };
+  const title = options.title !== undefined ? normalizeCreateTitle(options.title) : base.title;
   return {
     id: base.id,
-    title: base.title,
-    createdAt: base.createdAt,
-    updatedAt: now,
-    archived: base.archived,
+    title,
+    createdAt: options.createdAt ?? base.createdAt,
+    updatedAt: options.updatedAt ?? now,
+    archived: options.archived ?? base.archived,
     ...(preview ? { preview } : {}),
   };
 }
@@ -229,13 +239,17 @@ export class InMemoryTheiaSessionStore implements TheiaSessionStore {
     return parsed;
   }
 
-  async save(threadId: string, snapshot: TheiaSessionSnapshot | SessionLog): Promise<void> {
+  async save(
+    threadId: string,
+    snapshot: TheiaSessionSnapshot | SessionLog,
+    options: TheiaSaveMetaOptions = {},
+  ): Promise<void> {
     const snapshotJson = serializeSnapshot(snapshot);
     const parsed = parseStoredSnapshot(snapshotJson);
     if (!parsed) throw new Error('Invalid Theia session snapshot');
     const now = this.#now();
     const existing = this.#sessions.get(threadId) ?? null;
-    const meta = buildMeta(existing, threadId, parsed.events, now);
+    const meta = buildMeta(existing, threadId, parsed.events, now, options);
     this.#sessions.set(threadId, meta);
     this.#snapshots.set(eventRecordId(threadId), snapshotJson);
   }
@@ -528,7 +542,11 @@ export class IndexedDbTheiaSessionStore implements TheiaSessionStore {
     }
   }
 
-  async save(threadId: string, snapshot: TheiaSessionSnapshot | SessionLog): Promise<void> {
+  async save(
+    threadId: string,
+    snapshot: TheiaSessionSnapshot | SessionLog,
+    options: TheiaSaveMetaOptions = {},
+  ): Promise<void> {
     try {
       const snapshotJson = serializeSnapshot(snapshot);
       const parsed = parseStoredSnapshot(snapshotJson);
@@ -537,7 +555,7 @@ export class IndexedDbTheiaSessionStore implements TheiaSessionStore {
       if (!db) return;
       const existing = await this.get(threadId);
       const now = this.#now();
-      const meta = buildMeta(existing, threadId, parsed.events, now);
+      const meta = buildMeta(existing, threadId, parsed.events, now, options);
       const tx = db.transaction([THEIA_SESSIONS_STORE, THEIA_EVENTS_STORE], 'readwrite');
       const done = idbTransactionDone(tx);
       done.catch(() => undefined);

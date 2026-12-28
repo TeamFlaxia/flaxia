@@ -51,6 +51,14 @@ import {
   suggestForkTitle,
   threadExportFilename,
 } from '../../theia/thread-export.ts';
+import {
+  createLocalStorageSyncMetaStore,
+  deleteRemoteTheiaThread,
+  pushTheiaThreadWithVault,
+  syncTheiaThreadsWithVault,
+  type TheiaSyncMetaStore,
+  type TheiaSyncStatus,
+} from '../../theia/thread-sync.ts';
 import { TheiaToolError, TheiaToolRuntime } from '../../theia/tools.ts';
 import type {
   TheiaAgentPreset,
@@ -58,6 +66,7 @@ import type {
   TheiaApprovalRequest,
   TheiaProviderCredential,
 } from '../../theia/types.ts';
+import { getVaultKey, getVaultKeyVersion, subscribeVault } from '../../vault/session.ts';
 import TheiaApprovalCard from './TheiaApprovalCard.svelte';
 import TheiaBackgroundUpdates from './TheiaBackgroundUpdates.svelte';
 import TheiaChatTranscript from './TheiaChatTranscript.svelte';
@@ -112,6 +121,12 @@ let threadsOpen = $state(false);
 let alive = false;
 let sessionStore: TheiaSessionStore | null = null;
 let sessionWriter: DebouncedSessionWriter | null = null;
+let syncStatus = $state<TheiaSyncStatus>('locked');
+let syncConflicts = $state(0);
+let syncMetaStore: TheiaSyncMetaStore | null = null;
+let syncInFlight: Promise<void> | null = null;
+let pushTimer: ReturnType<typeof setTimeout> | undefined;
+let unsubscribeVault: (() => void) | null = null;
 
 const SESSION_ID = 'theia-agent';
 const LONG_TURN_NOTICE_MS = 4000;
@@ -204,6 +219,7 @@ function isDefaultThreadTitle(title: string): boolean {
 function persistSnapshot(): void {
   if (!alive || !sessionWriter || !activeThreadId) return;
   sessionWriter.queue(activeThreadId, sessionLog.toSnapshot());
+  scheduleThreadPush(activeThreadId);
 }
 
 async function refreshThreads(): Promise<void> {
@@ -211,6 +227,113 @@ async function refreshThreads(): Promise<void> {
   const next = await sessionStore.list({ includeArchived: true });
   if (!alive) return;
   threads = next;
+}
+
+function ensureSyncMetaStore(): TheiaSyncMetaStore {
+  if (!syncMetaStore) syncMetaStore = createLocalStorageSyncMetaStore(userId);
+  return syncMetaStore;
+}
+
+function hasVaultKey(): boolean {
+  return Boolean(getVaultKey() && getVaultKeyVersion());
+}
+
+async function runSync(): Promise<void> {
+  if (!sessionStore) return;
+  if (syncInFlight) return syncInFlight;
+  if (!hasVaultKey()) {
+    if (alive) syncStatus = 'locked';
+    return;
+  }
+  if (alive) syncStatus = 'syncing';
+  const store = sessionStore;
+  const task = (async () => {
+    try {
+      const result = await syncTheiaThreadsWithVault(store, { metaStore: ensureSyncMetaStore() });
+      if (!alive) return;
+      syncStatus = result.status;
+      syncConflicts = result.conflicts;
+      await refreshThreads();
+      if (result.changedIds.length > 0 && activeThreadId && result.changedIds.includes(activeThreadId) && !threadBusy) {
+        const snapshot = await store.load(activeThreadId);
+        if (snapshot && alive) {
+          wireSession(SessionLog.fromSnapshot(snapshot));
+          refreshEvents(false);
+        }
+      }
+    } catch {
+      if (alive) syncStatus = 'error';
+    }
+  })();
+  syncInFlight = task;
+  try {
+    await task;
+  } finally {
+    if (syncInFlight === task) syncInFlight = null;
+  }
+}
+
+async function handleSyncNow(): Promise<void> {
+  await runSync();
+}
+
+function scheduleThreadPush(threadId: string): void {
+  if (!hasVaultKey()) {
+    if (alive) syncStatus = 'locked';
+    return;
+  }
+  if (pushTimer !== undefined) clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    pushTimer = undefined;
+    void pushThread(threadId);
+  }, 1200);
+}
+
+async function pushThread(threadId: string): Promise<void> {
+  if (!sessionStore) return;
+  if (!hasVaultKey()) {
+    if (alive) syncStatus = 'locked';
+    return;
+  }
+  if (syncInFlight) await syncInFlight;
+  if (!alive || !sessionStore) return;
+  if (alive) syncStatus = 'syncing';
+  const store = sessionStore;
+  try {
+    const result = await pushTheiaThreadWithVault(store, threadId, { metaStore: ensureSyncMetaStore() });
+    if (!alive) return;
+    if (result.status === 'synced') {
+      syncStatus = 'synced';
+      return;
+    }
+    if (result.status === 'locked' || result.status === 'stale' || result.status === 'offline') {
+      syncStatus = result.status;
+      return;
+    }
+    if (result.conflict) {
+      await runSync();
+      return;
+    }
+    syncStatus = 'error';
+  } catch {
+    if (alive) syncStatus = 'error';
+  }
+}
+
+async function deleteRemoteThread(threadId: string): Promise<void> {
+  const version = getVaultKeyVersion();
+  ensureSyncMetaStore().delete(threadId);
+  if (!getVaultKey() || !version) {
+    if (alive) syncStatus = 'locked';
+    return;
+  }
+  try {
+    const result = await deleteRemoteTheiaThread(threadId, version);
+    if (!alive || result.status === 'synced') return;
+    syncStatus = result.status;
+  } catch {
+    if (alive) syncStatus = 'error';
+  }
 }
 
 const titleInFlight = new Set<string>();
@@ -270,6 +393,7 @@ async function createThread(): Promise<TheiaThreadMeta | null> {
   const created = await sessionStore.create({ title: defaultThreadTitle() });
   if (!alive) return created;
   await refreshThreads();
+  scheduleThreadPush(created.id);
   return created;
 }
 
@@ -288,6 +412,9 @@ async function initSessions(): Promise<void> {
   try {
     sessionStore = createBrowserTheiaSessionStore();
     sessionWriter = createDebouncedSessionWriter(sessionStore, { delayMs: 350 });
+    syncMetaStore = createLocalStorageSyncMetaStore(userId);
+    await runSync();
+    if (!alive) return;
     await refreshThreads();
     if (!alive) return;
     const stored = getStoredActiveThreadId();
@@ -326,7 +453,10 @@ async function handleRenameThread(id: string, title: string): Promise<void> {
   const trimmed = title.trim();
   if (!trimmed) return;
   const renamed = await sessionStore.rename(id, trimmed);
-  if (renamed && alive) await refreshThreads();
+  if (renamed && alive) {
+    await refreshThreads();
+    scheduleThreadPush(id);
+  }
 }
 
 async function handleArchiveThread(id: string, archived: boolean): Promise<void> {
@@ -337,6 +467,7 @@ async function handleArchiveThread(id: string, archived: boolean): Promise<void>
   if (!updated || !alive) return;
   await refreshThreads();
   if (!alive) return;
+  scheduleThreadPush(id);
   if (archived && activeThreadId === id) await ensureActiveThread(id);
 }
 
@@ -346,6 +477,7 @@ async function handleDeleteThread(id: string): Promise<void> {
   const deletingActive = activeThreadId === id;
   const deleted = await sessionStore.delete(id);
   if (!deleted) return;
+  void deleteRemoteThread(id);
   if (!alive) return;
   await refreshThreads();
   if (!alive) return;
@@ -370,6 +502,7 @@ async function handleForkThread(id: string): Promise<void> {
   if (!forked || !alive) return;
   await refreshThreads();
   if (!alive) return;
+  scheduleThreadPush(forked.id);
   await activateThread(forked.id);
 }
 
@@ -405,6 +538,15 @@ async function handleExportThread(id: string, format: 'json' | 'markdown'): Prom
 onMount(() => {
   alive = true;
   refreshPresets();
+  syncMetaStore = createLocalStorageSyncMetaStore(userId);
+  unsubscribeVault = subscribeVault(() => {
+    if (!alive) return;
+    if (!getVaultKey()) {
+      syncStatus = 'locked';
+      return;
+    }
+    if (sessionStore) void runSync();
+  });
   window.addEventListener(THEIA_PRESETS_EVENT, refreshPresets);
   const flushOnExit = () => {
     void flushSave();
@@ -414,6 +556,12 @@ onMount(() => {
   void initSessions();
   return () => {
     alive = false;
+    unsubscribeVault?.();
+    unsubscribeVault = null;
+    if (pushTimer !== undefined) {
+      clearTimeout(pushTimer);
+      pushTimer = undefined;
+    }
     window.removeEventListener(THEIA_PRESETS_EVENT, refreshPresets);
     window.removeEventListener('pagehide', flushOnExit);
     window.removeEventListener('beforeunload', flushOnExit);
@@ -742,6 +890,8 @@ onDestroy(() => {
     {threads}
     {activeThreadId}
     busy={threadBusy}
+    {syncStatus}
+    {syncConflicts}
     onClose={() => (threadsOpen = false)}
     onNew={handleNewThread}
     onSelect={handleSelectThread}
@@ -750,6 +900,7 @@ onDestroy(() => {
     onDelete={handleDeleteThread}
     onFork={handleForkThread}
     onExport={handleExportThread}
+    onSyncNow={handleSyncNow}
   />
 </div>
 
