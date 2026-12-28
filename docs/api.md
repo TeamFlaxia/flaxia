@@ -93,9 +93,13 @@ Wrapped key material only — the server cannot decrypt anything here
 
 ### Rotate envelope
 `PUT /api/vault/keys`
-- Body: same as enable plus `vk_version` (the value currently stored);
-  missing, fractional, or non-numeric `vk_version` → 400
-- 409 on a stale `vk_version`; bumps the stored version on success
+- Body: same as enable plus `vk_version` (the value currently stored) and
+  `theia_session_keys` (complete inventory of `{ id, item_key_wrapped,
+  item_key_wrapped_before }` for every `theia_sessions` row; empty only when
+  the account has none); missing, fractional, or non-numeric `vk_version` → 400
+- 409 on a stale `vk_version` or a missing/incomplete/stale Theia session
+  inventory; bumps the stored version and rewraps/advances every Theia session
+  row atomically on success
 - The SRP proof is checked before the version conflict and is single-use:
   replaying an already-consumed proof → 401
 

@@ -222,6 +222,7 @@ describe('POST /api/vault/devices — joiner starts pairing', () => {
         peer_pub: encodeB64(joiner.publicKey),
         approved_pub: encodeB64(approver.publicKey),
         wrapped_vk: wellFormedDummy,
+        vk_version: 1,
       });
       assert.equal(approved.status, 200, `approval ${i} must count towards the cap`);
     }
@@ -259,6 +260,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(joiner.publicKey),
       approved_pub: encodeB64(approver.publicKey),
       wrapped_vk: wrapped,
+      vk_version: 1,
     });
     assert.equal(approved.status, 200);
 
@@ -282,6 +284,39 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
     assert.ok(reparsed && reparsed.pairingId === id);
   });
 
+  it('rejects a stale vk_version without activating the pairing → 409', async () => {
+    const { cookie } = await seedUserAndLogin('1');
+    const { vk } = await enableVault(cookie);
+    const joiner = generateEphemeralKeyPair();
+    const { id } = (await (
+      await createPairing(cookie, { label: 'Stale approver', peer_pub: encodeB64(joiner.publicKey) })
+    ).json()) as { id: string };
+    const approver = generateEphemeralKeyPair();
+    const wrapped_vk = await wrapVaultKeyForPairing(vk, approver.secretKey, joiner.publicKey, id);
+    const base = {
+      peer_pub: encodeB64(joiner.publicKey),
+      approved_pub: encodeB64(approver.publicKey),
+      wrapped_vk,
+    };
+
+    // Missing or non-positive versions are shape errors, not stale conflicts.
+    for (const vk_version of [undefined, 0, -1, 1.5, '1']) {
+      const res = await approve(cookie, id, { ...base, ...(vk_version === undefined ? {} : { vk_version }) });
+      assert.equal(res.status, 400, `vk_version=${String(vk_version)}`);
+    }
+
+    // The session holds VK v1, but the server already expects another version.
+    const stale = await approve(cookie, id, { ...base, vk_version: 2 });
+    assert.equal(stale.status, 409);
+    assert.equal(((await stale.json()) as { error?: string }).error, 'pairing_stale_key');
+    const pending = (await (await getPairing(cookie, id)).json()) as { state: string };
+    assert.equal(pending.state, 'pending', 'refusing a stale key must not activate the pairing');
+
+    // The correct version still succeeds afterwards.
+    const fresh = await approve(cookie, id, { ...base, vk_version: 1 });
+    assert.equal(fresh.status, 200);
+  });
+
   it('cannot be replayed → 409', async () => {
     const { cookie } = await seedUserAndLogin('1');
     const { vk } = await enableVault(cookie);
@@ -297,6 +332,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(joiner.publicKey),
       approved_pub: encodeB64(approver.publicKey),
       wrapped_vk: await wrapVaultKeyForPairing(vk, approver.secretKey, joiner.publicKey, id),
+      vk_version: 1,
     };
     assert.equal((await approve(cookie, id, body)).status, 200);
 
@@ -318,6 +354,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(stranger.publicKey),
       approved_pub: encodeB64(stranger.publicKey),
       wrapped_vk: wellFormedDummy,
+      vk_version: 1,
     });
     assert.equal(unknown.status, 404);
 
@@ -328,8 +365,14 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       id: string;
     };
     assert.equal(
-      (await approve(cookie, id, { peer_pub: encodeB64(joiner.publicKey), approved_pub: 'nope', wrapped_vk: 'x.y' }))
-        .status,
+      (
+        await approve(cookie, id, {
+          peer_pub: encodeB64(joiner.publicKey),
+          approved_pub: 'nope',
+          wrapped_vk: 'x.y',
+          vk_version: 1,
+        })
+      ).status,
       400,
     );
 
@@ -337,6 +380,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(generateEphemeralKeyPair().publicKey),
       approved_pub: encodeB64(generateEphemeralKeyPair().publicKey),
       wrapped_vk: wellFormedDummy,
+      vk_version: 1,
     });
     assert.equal(wrongPeer.status, 403, 'a session alone must not approve a QR without its peer key');
 
@@ -348,6 +392,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
           peer_pub: encodeB64(joiner.publicKey),
           approved_pub: encodeB64(approver.publicKey),
           wrapped_vk: `${blob}.extra`,
+          vk_version: 1,
         })
       ).status,
       400,
@@ -378,6 +423,7 @@ describe('POST /api/vault/devices/:id/approve — approver hands over VK', () =>
       peer_pub: encodeB64(joiner.publicKey),
       approved_pub: encodeB64(approver.publicKey),
       wrapped_vk: await wrapVaultKeyForPairing(vk, approver.secretKey, joiner.publicKey, id),
+      vk_version: 1,
     });
     assert.equal(res.status, 410, 'a stale QR must not be approvable');
     assert.equal(((await res.json()) as { error?: string }).error, 'pairing_expired');
@@ -412,6 +458,7 @@ describe('device management', () => {
           peer_pub: encodeB64(joiner.publicKey),
           approved_pub: encodeB64(approver.publicKey),
           wrapped_vk: await wrapVaultKeyForPairing(vk, approver.secretKey, joiner.publicKey, id),
+          vk_version: 1,
         })
       ).status,
       200,
@@ -537,6 +584,7 @@ describe('POST /api/vault/keys/revoke-device', () => {
       kdf_params: oldKeys.kdf_params,
       wrapped_vk: wrapped,
       recovery_blob: recovery,
+      theia_session_keys: [],
     };
     const incomplete = await fetch(`${BASE_URL}/api/vault/keys/revoke-device`, {
       method: 'POST',
@@ -636,6 +684,7 @@ describe('POST /api/vault/keys/revoke-device', () => {
             item_key_wrapped_before: item.item_key_wrapped,
           },
         ],
+        theia_session_keys: [],
       }),
     });
     assert.equal(staleRes.status, 409, 'a stale rotation must report a version conflict');
@@ -654,6 +703,137 @@ describe('POST /api/vault/keys/revoke-device', () => {
     );
     const stillReadable = await decryptVaultItem(newVk, itemId, afterConflict.items[0].item_key_wrapped, item.payload);
     assert.equal(new TextDecoder().decode(stillReadable), 'secret');
+  });
+
+  it('requires the complete Theia session inventory and rewraps rows atomically', async () => {
+    const { cookie } = await seedUserAndLogin('1');
+    const currentDeviceId = encodeB64(crypto.getRandomValues(new Uint8Array(16)))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    const { vk } = await enableVault(cookie, currentDeviceId);
+    const joiner = generateEphemeralKeyPair();
+    const created = await createPairing(cookie, { label: 'Revoked laptop', peer_pub: encodeB64(joiner.publicKey) });
+    const { id } = (await created.json()) as { id: string };
+    const threadId = 'th_66666666-6666-6666-6666-666666666666';
+    const threadPlaintext = 'Secret Theia thread';
+    const thread = await encryptVaultItem(vk, threadId, new TextEncoder().encode(threadPlaintext));
+    const putSession = await fetch(`${BASE_URL}/api/theia/sessions/${threadId}`, {
+      method: 'PUT',
+      headers: headers(cookie),
+      body: JSON.stringify({
+        item_key_wrapped: thread.item_key_wrapped,
+        payload: thread.payload,
+        vk_version: 1,
+      }),
+    });
+    assert.equal(putSession.status, 200);
+
+    const oldKeys = (await (await fetch(`${BASE_URL}/api/vault/keys`, { headers: headers(cookie) })).json()) as {
+      vk_version: number;
+      recovery_salt: string;
+      kdf_params: unknown;
+      recovery_blob: string;
+    };
+    const newVk = generateVaultKey();
+    const newWrap = await rewrapItemKeyForVaultKey(vk, newVk, threadId, thread.item_key_wrapped);
+    const salt = generateVaultSalt();
+    const wrapped = await rewrapVaultKeyForPassword(newVk, PASSWORD, salt, {
+      alg: 'PBKDF2-SHA256',
+      iterations: 600_000,
+    });
+    const recovery = await rewrapVaultKeyForRecovery(newVk, PHRASE, Buffer.from(oldKeys.recovery_salt, 'base64'), {
+      alg: 'PBKDF2-SHA256',
+      iterations: 600_000,
+    });
+    const base = {
+      device_id: id,
+      current_device_id: currentDeviceId,
+      vk_version: oldKeys.vk_version,
+      salt: encodeB64(salt),
+      recovery_salt: oldKeys.recovery_salt,
+      kdf_params: oldKeys.kdf_params,
+      wrapped_vk: wrapped,
+      recovery_blob: recovery,
+      item_keys: [],
+    };
+    const revoke = async (theiaKeys: unknown, include = true) => {
+      const body: Record<string, unknown> = {
+        current_srp: await createSrpProof(cookie, PASSWORD),
+        ...base,
+      };
+      if (include) body.theia_session_keys = theiaKeys;
+      return fetch(`${BASE_URL}/api/vault/keys/revoke-device`, {
+        method: 'POST',
+        headers: headers(cookie),
+        body: JSON.stringify(body),
+      });
+    };
+    const sessionRows = async () =>
+      (await (await fetch(`${BASE_URL}/api/theia/sessions?keys=1`, { headers: headers(cookie) })).json()) as {
+        sessions: Array<{ id: string; item_key_wrapped: string; vk_version: number }>;
+      };
+    const assertUnchanged = async (label: string) => {
+      const keys = (await (await fetch(`${BASE_URL}/api/vault/keys`, { headers: headers(cookie) })).json()) as {
+        vk_version: number;
+      };
+      assert.equal(keys.vk_version, oldKeys.vk_version, `${label}: envelope must not advance`);
+      assert.equal((await getPairing(cookie, id)).status, 200, `${label}: device must not be revoked`);
+      assert.deepEqual(
+        (await sessionRows()).sessions.map((row) => [row.id, row.item_key_wrapped, row.vk_version]),
+        [[threadId, thread.item_key_wrapped, 1]],
+        `${label}: Theia session row must stay untouched`,
+      );
+    };
+
+    assert.equal((await revoke(undefined, false)).status, 400);
+    await assertUnchanged('missing inventory');
+    assert.equal((await revoke([])).status, 409);
+    await assertUnchanged('incomplete inventory');
+    assert.equal((await revoke([null])).status, 400);
+    await assertUnchanged('malformed inventory');
+    const wrongBefore = await rewrapItemKeyForVaultKey(vk, newVk, threadId, thread.item_key_wrapped);
+    assert.equal(
+      (
+        await revoke([
+          { id: threadId, item_key_wrapped: newWrap, item_key_wrapped_before: thread.item_key_wrapped },
+          { id: threadId, item_key_wrapped: newWrap, item_key_wrapped_before: wrongBefore },
+        ])
+      ).status,
+      400,
+      'duplicate session ids must be rejected',
+    );
+    await assertUnchanged('duplicate inventory');
+    const staleBefore = await rewrapItemKeyForVaultKey(
+      vk,
+      newVk,
+      threadId,
+      (await encryptVaultItem(vk, threadId, new TextEncoder().encode('other'))).item_key_wrapped,
+    );
+    assert.equal(
+      (await revoke([{ id: threadId, item_key_wrapped: newWrap, item_key_wrapped_before: staleBefore }])).status,
+      409,
+      'a stale previous wrap must reject the full rotation',
+    );
+    await assertUnchanged('stale inventory');
+
+    const res = await revoke([
+      { id: threadId, item_key_wrapped: newWrap, item_key_wrapped_before: thread.item_key_wrapped },
+    ]);
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as { vk_version: number }).vk_version, oldKeys.vk_version + 1);
+    assert.equal((await getPairing(cookie, id)).status, 404, 'the revoked device row must disappear');
+    const after = (await sessionRows()).sessions;
+    assert.deepEqual(
+      after.map((row) => [row.id, row.item_key_wrapped, row.vk_version]),
+      [[threadId, newWrap, oldKeys.vk_version + 1]],
+      'Theia session wrap and version must advance with the envelope',
+    );
+    const full = (await (
+      await fetch(`${BASE_URL}/api/theia/sessions/${threadId}`, { headers: headers(cookie) })
+    ).json()) as { session: { payload: string } };
+    const decrypted = await decryptVaultItem(newVk, threadId, newWrap, full.session.payload);
+    assert.equal(new TextDecoder().decode(decrypted), threadPlaintext);
   });
 });
 

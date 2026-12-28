@@ -19,6 +19,8 @@ export interface TheiaActivityEntry {
   tone: TheiaActivityTone;
   isError?: boolean;
   cached?: boolean;
+  /** True while an approval/action entry is still waiting for a decision. */
+  needsReview?: boolean;
 }
 
 export interface TheiaActivitySummary {
@@ -27,7 +29,79 @@ export interface TheiaActivitySummary {
   tools: number;
   errors: number;
   approvals: number;
+  needsReview: number;
   running: boolean;
+}
+
+export type TheiaActivityFilter = 'all' | 'needs-review';
+
+export interface TheiaActivityAuditEntry {
+  key: string;
+  kind: 'approval' | 'receipt';
+  at: number;
+  tool: string;
+  labelKey: string;
+  statusKey?: string;
+  decision?: TheiaApprovalDecision;
+  operationId?: string;
+  tone: TheiaActivityTone;
+  isError?: boolean;
+  cached?: boolean;
+}
+
+/** Keep only the entries that match the selected Activity filter. */
+export function filterTheiaActivityEntries(
+  entries: readonly TheiaActivityEntry[],
+  filter: TheiaActivityFilter,
+): TheiaActivityEntry[] {
+  if (filter === 'needs-review') {
+    return entries.filter((entry) => entry.kind === 'approval' && entry.needsReview === true);
+  }
+  return entries.slice();
+}
+
+/**
+ * Build the receipts/audit timeline from decided approvals and receipts.
+ * Readable on purpose: tool name, decision/status, timestamp and cached flag.
+ */
+export function buildTheiaAuditTimeline(events: readonly TheiaSessionEvent[]): TheiaActivityAuditEntry[] {
+  const timeline: TheiaActivityAuditEntry[] = [];
+  const approvalTools = new Map<string, string>();
+  for (const event of events) {
+    if (event.type === 'approval/asked') {
+      approvalTools.set(event.approvalId, event.tool);
+    } else if (event.type === 'approval/decided') {
+      const mapped = APPROVAL_DECISION[event.decision];
+      const entry: TheiaActivityAuditEntry = {
+        key: `${event.seq}`,
+        kind: 'approval',
+        at: event.at,
+        tool: approvalTools.get(event.approvalId) ?? event.approvalId,
+        labelKey: 'theia.activity_approval_decided',
+        statusKey: mapped.key,
+        decision: event.decision,
+        tone: mapped.tone,
+      };
+      if (mapped.error) entry.isError = true;
+      if (event.cached) entry.cached = true;
+      timeline.push(entry);
+    } else if (event.type === 'receipt') {
+      const status = RECEIPT_STATUS[event.status] ?? { key: 'theia.activity_receipt', tone: 'neutral' as const };
+      const entry: TheiaActivityAuditEntry = {
+        key: `${event.seq}`,
+        kind: 'receipt',
+        at: event.at,
+        tool: event.tool,
+        labelKey: 'theia.activity_receipt',
+        statusKey: status.key,
+        operationId: event.operationId,
+        tone: status.tone,
+      };
+      if (status.error) entry.isError = true;
+      timeline.push(entry);
+    }
+  }
+  return timeline;
 }
 
 export function safeActivityJson(value: unknown): string {
@@ -76,6 +150,7 @@ export function buildTheiaActivity(events: readonly TheiaSessionEvent[]): {
     tools: 0,
     errors: 0,
     approvals: 0,
+    needsReview: 0,
     running: false,
   };
   let openTurns = 0;
@@ -189,10 +264,11 @@ export function buildTheiaActivity(events: readonly TheiaSessionEvent[]): {
           key: `${event.seq}`,
           kind: 'approval',
           labelKey: 'theia.activity_approval_asked',
-          title: `${event.actionKind}: ${event.summary}`,
+          title: `${event.tool} · ${event.actionKind}: ${event.summary}`,
           detail: event.argsPreview,
-          statusKey: 'theia.activity_running',
+          statusKey: 'theia.activity_awaiting_review',
           tone: 'warning',
+          needsReview: true,
         });
         break;
       }
@@ -204,6 +280,7 @@ export function buildTheiaActivity(events: readonly TheiaSessionEvent[]): {
           if (pending) {
             pending.statusKey = mapped.key;
             pending.tone = mapped.tone;
+            pending.needsReview = false;
             if (mapped.error) {
               pending.isError = true;
               summary.errors += 1;
@@ -243,6 +320,7 @@ export function buildTheiaActivity(events: readonly TheiaSessionEvent[]): {
         break;
     }
   }
+  summary.needsReview = entries.filter((entry) => entry.kind === 'approval' && entry.needsReview === true).length;
   summary.running = openTurns > 0;
   return { entries, summary };
 }

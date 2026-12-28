@@ -27,6 +27,7 @@ let {
   onEvents,
   pendingPrompt = null,
   onCredentialChange,
+  onViewActivity,
 }: {
   runtime: TheiaRuntime | null;
   phase: TheiaPhase;
@@ -34,6 +35,7 @@ let {
   onEvents?: (events: TheiaSessionEvent[]) => void;
   pendingPrompt?: { id: number; text: string } | null;
   onCredentialChange?: (credential: TheiaProviderCredential | null) => void;
+  onViewActivity?: () => void;
 } = $props();
 
 const credentialStore = theiaCredentialStore();
@@ -155,6 +157,7 @@ onMount(() => {
       {userId}
       {onEvents}
       {pendingPrompt}
+      {onViewActivity}
     />
   {/if}
   {#if credentialsError}

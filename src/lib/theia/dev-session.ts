@@ -31,6 +31,8 @@ export function formatTheiaSessionEvent(event: TheiaSessionEvent): string {
     case 'user/message':
     case 'assistant/message':
       return `#${event.seq} ${event.type}`;
+    case 'compaction/summary':
+      return `#${event.seq} compaction/summary through=${event.throughSeq}`;
   }
 }
 

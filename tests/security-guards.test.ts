@@ -526,3 +526,57 @@ describe('plaintext passwords are retired (docs/e2ee.md)', () => {
     assert.ok(media.includes('postKeyMediaAllowed'), 'key-addressed media must respect hidden posts');
   });
 });
+
+describe('Theia chat sync stays client-encrypted (docs/theia.md §10, docs/e2ee.md)', () => {
+  it('uses a dedicated table with only opaque encrypted columns', () => {
+    const migration = readFileSync(join(ROOT, 'migrations/0161_theia_sessions.sql'), 'utf8');
+    assert.match(migration, /CREATE TABLE IF NOT EXISTS theia_sessions/);
+    const start = migration.indexOf('CREATE TABLE IF NOT EXISTS theia_sessions');
+    const end = migration.indexOf(');', start);
+    assert.ok(start !== -1 && end > start, 'theia_sessions table definition must exist');
+    const tableDef = migration.slice(start, end);
+    for (const column of ['user_id', 'id', 'item_key_wrapped', 'payload', 'vk_version', 'created_at', 'updated_at']) {
+      assert.ok(tableDef.includes(column), `theia_sessions must declare ${column}`);
+    }
+    const columnNames = tableDef
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(
+        (line) => line.length > 0 && !line.startsWith('CREATE') && !line.startsWith('PRIMARY') && !line.includes('--'),
+      )
+      .map((line) => line.split(/\s+/)[0]?.toLowerCase() ?? '');
+    const forbiddenColumns = ['title', 'text', 'message', 'content', 'events', 'snapshot', 'plaintext', 'body'];
+    for (const name of columnNames) {
+      assert.ok(!forbiddenColumns.includes(name), `theia_sessions must not have plaintext column ${name}`);
+    }
+    assert.match(tableDef, /PRIMARY KEY \(user_id, id\)/, 'rows must be scoped by owner + thread id');
+  });
+
+  it('never decrypts payloads server-side and enforces auth, ownership and vk_version', () => {
+    const route = readFileSync(join(ROOT, 'functions/api/routes/theia-sessions.ts'), 'utf8');
+    assert.ok(
+      !/decryptVaultItem|decryptTheiaThread|unwrapSecret|decryptWith|wrapSecret/.test(route),
+      'Theia session handlers must never import or invoke vault decryption',
+    );
+    assert.ok(!/console\.(log|info|warn|error)/.test(route), 'handlers must not log payloads or keys');
+    assert.ok(route.includes('requireAuth'), 'all Theia session routes must require auth');
+    assert.ok(route.includes('WHERE user_id = ?'), 'queries must be scoped to the owning user');
+    assert.ok(route.includes('isValidWrappedKey'), 'opaque payloads must be shape-checked');
+    assert.ok(route.includes('isValidTheiaThreadId'), 'thread ids must be validated');
+    assert.ok(route.includes('vault_key_changed'), 'writes must enforce the vk_version optimistic lock');
+  });
+
+  it('mounts the Theia session router under /api/theia', () => {
+    const mount = readFileSync(join(ROOT, 'functions/api/[[route]].ts'), 'utf8');
+    assert.match(mount, /from '\.\/routes\/theia-sessions'/);
+    assert.match(mount, /app\.route\('\/api\/theia', theiaSessionsRouter\)/);
+  });
+
+  it('client sync module keeps encryption local with vk_version binding', () => {
+    const sync = readFileSync(join(ROOT, 'src/lib/theia/thread-sync.ts'), 'utf8');
+    assert.ok(sync.includes('encryptVaultItem'), 'client must encrypt thread snapshots with vault primitives');
+    assert.ok(sync.includes('decryptVaultItem'), 'client must decrypt remote snapshots locally');
+    assert.ok(sync.includes('SessionLog.fromSnapshot'), 'remote payloads must be format-validated');
+    assert.ok(sync.includes('vault_key_changed'), 'client must surface stale-VK rejection');
+  });
+});

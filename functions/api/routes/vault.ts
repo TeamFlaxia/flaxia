@@ -16,8 +16,16 @@ import {
 import { getSessionToken, verifySrpPassword } from '../../lib/auth';
 import { authIsAuthoritative, authVaultRequest, sessionGrant } from '../../lib/flaxia-auth';
 import { ensureAuthVault, registerSelfDevice } from '../../lib/flaxia-auth-vault';
+import {
+  buildRevokeDeviceStatements,
+  buildVaultKeyUpdateStatements,
+  parseRotationItemKeys,
+  parseTheiaSessionKeys,
+  readTheiaSessionIds,
+  sameIdInventory,
+} from '../../lib/vault-rotation';
 import { requireAuth } from '../helpers';
-import type { Bindings, SrpProofBody, Variables } from '../types';
+import { type Bindings, batchFromContext, type SrpProofBody, type Variables } from '../types';
 
 const vault = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -116,6 +124,7 @@ const VAULT_ITEM_KINDS = new Set([
   'mail_identity',
   'oauth_connection',
   'theia_provider_credential',
+  'theia_memory',
 ]);
 /** A QR left on screen should stop working quickly; clients may ask for less. */
 const DEFAULT_PAIRING_TTL_SECONDS = 600;
@@ -248,7 +257,7 @@ vault.post('/vault/keys', requireAuth, async (c) => {
     );
   }
 
-  const results = await c.env.DB.batch(statements);
+  const results = await batchFromContext(c, statements);
   if (results.some((r) => !r.success)) return c.json({ error: 'Failed to enable vault' }, 500);
 
   return c.json({ enabled: true, vk_version: 1, device_id: deviceId ?? null }, 201);
@@ -262,6 +271,7 @@ vault.put('/vault/keys', requireAuth, async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as EnvelopeBody & {
     current_srp?: SrpProofBody;
     vk_version?: unknown;
+    theia_session_keys?: unknown;
   };
   const envelopeError = validateEnvelope(body);
   if (envelopeError) return c.json({ error: envelopeError }, 400);
@@ -270,6 +280,8 @@ vault.put('/vault/keys', requireAuth, async (c) => {
   // integer is a conflict (409 below). Skipping it entirely would let any
   // client bypass the optimistic lock.
   if (!Number.isInteger(body.vk_version)) return c.json({ error: 'Invalid vault key version' }, 400);
+  const theiaKeys = parseTheiaSessionKeys(body.theia_session_keys);
+  if (!theiaKeys) return c.json({ error: 'Invalid Theia session keys' }, 400);
 
   if (!hasProofShape(body.current_srp)) {
     return c.json({ error: 'Current password proof is required' }, 400);
@@ -286,33 +298,38 @@ vault.put('/vault/keys', requireAuth, async (c) => {
     return c.json({ error: 'Vault key version conflict' }, 409);
   }
 
-  // This route re-wraps the same VK (for example, a recovery phrase change),
-  // so item-key ciphertext stays valid. Advance item row versions atomically
-  // with the envelope to keep unlocked clients from mistaking them as stale.
+  const existingTheiaIds = await readTheiaSessionIds(c.env.DB, user.id);
+  const submittedTheiaIds = theiaKeys.map((entry) => entry.id);
+  if (!sameIdInventory(existingTheiaIds, submittedTheiaIds)) {
+    return c.json({ error: 'Theia session key inventory is incomplete' }, 409);
+  }
+
+  // This route re-wraps VK (for example, a recovery phrase change), so item-key
+  // ciphertext stays decryptable — but every row's vk_version must advance
+  // atomically with the envelope. Theia sessions are re-wrapped from the
+  // client-supplied complete inventory exactly like vault items.
   const version = body.vk_version as number;
-  const results = await c.env.DB.batch([
-    c.env.DB.prepare(
-      `UPDATE vault_keys
-       SET salt = ?, recovery_salt = ?, kdf_params = ?, wrapped_vk = ?, recovery_blob = ?,
-           vk_version = vk_version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE user_id = ? AND vk_version = ?`,
-    ).bind(
-      body.salt as string,
-      body.recovery_salt as string,
-      JSON.stringify(body.kdf_params),
-      body.wrapped_vk as string,
-      body.recovery_blob as string,
-      user.id,
-      version,
-    ),
-    c.env.DB.prepare(
-      `UPDATE vault_items SET vk_version = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE user_id = ? AND vk_version = ?
-         AND EXISTS (SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ?)`,
-    ).bind(version + 1, user.id, version, user.id, version + 1),
-  ]);
+  const statements = buildVaultKeyUpdateStatements(
+    c.env.DB,
+    user.id,
+    version,
+    {
+      salt: body.salt as string,
+      recovery_salt: body.recovery_salt as string,
+      kdf_params: body.kdf_params,
+      wrapped_vk: body.wrapped_vk as string,
+      recovery_blob: body.recovery_blob as string,
+    },
+    theiaKeys,
+  );
+  const results = await batchFromContext(c, statements);
   if (results.some((result) => !result.success)) return c.json({ error: 'Failed to update vault keys' }, 500);
-  if (results[0].meta.changes === 0) return c.json({ error: 'Vault key version conflict' }, 409);
+  if (results[0].meta.changes === 0) {
+    const latest = await readEnvelope(c, user.id);
+    if (!latest) return c.json({ error: 'Vault not enabled' }, 404);
+    if (latest.vk_version !== version) return c.json({ error: 'Vault key version conflict' }, 409);
+    return c.json({ error: 'Theia session key inventory changed' }, 409);
+  }
 
   return c.json({ enabled: true, vk_version: version + 1 });
 });
@@ -500,6 +517,7 @@ vault.post('/vault/keys/revoke-device', requireAuth, async (c) => {
     device_id?: unknown;
     current_device_id?: unknown;
     item_keys?: unknown;
+    theia_session_keys?: unknown;
   };
   const envelopeError = validateEnvelope(body);
   if (envelopeError) return c.json({ error: envelopeError }, 400);
@@ -514,31 +532,11 @@ vault.post('/vault/keys/revoke-device', requireAuth, async (c) => {
     return c.json({ error: 'Invalid current device id' }, 400);
   }
   if (body.device_id === body.current_device_id) return c.json({ error: 'Cannot revoke the current device' }, 400);
-  if (!Array.isArray(body.item_keys) || body.item_keys.length > MAX_VAULT_ITEMS) {
-    return c.json({ error: 'Invalid vault item keys' }, 400);
-  }
-  const itemKeys = body.item_keys as Array<{
-    item_id?: unknown;
-    item_key_wrapped?: unknown;
-    item_key_wrapped_before?: unknown;
-  }>;
-  if (
-    itemKeys.some(
-      (item) =>
-        typeof item !== 'object' ||
-        item === null ||
-        Array.isArray(item) ||
-        !isValidVaultItemId(item.item_id) ||
-        !isValidWrappedKey(item.item_key_wrapped) ||
-        !isValidWrappedKey(item.item_key_wrapped_before),
-    )
-  ) {
-    return c.json({ error: 'Invalid vault item keys' }, 400);
-  }
-  const submittedItemIds = itemKeys.map((item) => item.item_id as string);
-  if (new Set(submittedItemIds).size !== submittedItemIds.length) {
-    return c.json({ error: 'Invalid vault item keys' }, 400);
-  }
+  const itemKeys = parseRotationItemKeys(body.item_keys, MAX_VAULT_ITEMS);
+  if (!itemKeys) return c.json({ error: 'Invalid vault item keys' }, 400);
+  const submittedItemIds = itemKeys.map((item) => item.item_id);
+  const theiaKeys = parseTheiaSessionKeys(body.theia_session_keys);
+  if (!theiaKeys) return c.json({ error: 'Invalid Theia session keys' }, 400);
 
   const current = await readEnvelope(c, user.id);
   if (!current) return c.json({ error: 'Vault not enabled' }, 404);
@@ -552,89 +550,31 @@ vault.post('/vault/keys/revoke-device', requireAuth, async (c) => {
   ) {
     return c.json({ error: 'Vault item key inventory is incomplete' }, 409);
   }
+  const existingTheiaIds = await readTheiaSessionIds(c.env.DB, user.id);
+  const submittedTheiaIds = theiaKeys.map((entry) => entry.id);
+  if (!sameIdInventory(existingTheiaIds, submittedTheiaIds)) {
+    return c.json({ error: 'Theia session key inventory is incomplete' }, 409);
+  }
   if (!(await verifyProof(c.env, user.id, body.current_srp, getSessionToken(c.req.raw)))) {
     return c.json({ error: 'Current password is incorrect' }, 401);
   }
 
   const version = body.vk_version as number;
-  const itemInventorySnapshot = JSON.stringify(
-    itemKeys.map((item) => ({ item_id: item.item_id, item_key_wrapped_before: item.item_key_wrapped_before })),
-  );
-  const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
-      `UPDATE vault_keys
-       SET salt = ?, recovery_salt = ?, kdf_params = ?, wrapped_vk = ?, recovery_blob = ?,
-           vk_version = vk_version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE user_id = ? AND vk_version = ?
-         AND EXISTS (SELECT 1 FROM device_keys WHERE user_id = ? AND id = ?)
-         AND (SELECT COUNT(*) FROM vault_items WHERE user_id = ?) = ?
-         AND NOT EXISTS (
-           SELECT 1 FROM vault_items AS current_item
-           WHERE current_item.user_id = ?
-             AND NOT EXISTS (
-               SELECT 1 FROM json_each(?) AS requested_item
-               WHERE json_extract(requested_item.value, '$.item_id') = current_item.id
-                 AND json_extract(requested_item.value, '$.item_key_wrapped_before') = current_item.item_key_wrapped
-                 AND current_item.vk_version = ?
-             )
-         )`,
-    ).bind(
-      body.salt as string,
-      body.recovery_salt as string,
-      JSON.stringify(body.kdf_params),
-      body.wrapped_vk as string,
-      (body.recovery_blob ?? current.recovery_blob) as string,
-      user.id,
-      version,
-      user.id,
-      String(body.device_id),
-      user.id,
-      itemKeys.length,
-      user.id,
-      itemInventorySnapshot,
-      version,
-    ),
-  ];
-  for (const item of itemKeys)
-    statements.push(
-      c.env.DB.prepare(
-        `UPDATE vault_items SET item_key_wrapped = ?, vk_version = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE user_id = ? AND id = ? AND item_key_wrapped = ? AND vk_version = ?
-           AND EXISTS (
-             SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ? AND wrapped_vk = ?
-           )`,
-      ).bind(
-        item.item_key_wrapped as string,
-        version + 1,
-        user.id,
-        item.item_id as string,
-        item.item_key_wrapped_before as string,
-        version,
-        user.id,
-        version + 1,
-        body.wrapped_vk as string,
-      ),
-    );
-  statements.push(
-    c.env.DB.prepare(
-      `DELETE FROM device_keys
-       WHERE user_id = ? AND id <> ?
-         AND EXISTS (
-           SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ? AND wrapped_vk = ?
-         )
-         AND EXISTS (SELECT 1 FROM device_keys WHERE user_id = ? AND id = ?)`,
-    ).bind(
-      user.id,
-      String(body.current_device_id),
-      user.id,
-      version + 1,
-      body.wrapped_vk as string,
-      user.id,
-      String(body.device_id),
-    ),
-  );
+  const statements = buildRevokeDeviceStatements(c.env.DB, {
+    userId: user.id,
+    version,
+    salt: body.salt as string,
+    recoverySalt: body.recovery_salt as string,
+    kdfParams: body.kdf_params,
+    wrappedVk: body.wrapped_vk as string,
+    recoveryBlob: (body.recovery_blob ?? current.recovery_blob) as string,
+    deviceId: String(body.device_id),
+    currentDeviceId: String(body.current_device_id),
+    itemKeys,
+    theiaKeys,
+  });
 
-  const results = await c.env.DB.batch(statements);
+  const results = await batchFromContext(c, statements);
   if (results.some((result) => !result.success)) return c.json({ error: 'Failed to revoke device' }, 500);
   if ((results[0].meta?.changes ?? 0) === 0) {
     const latest = await readEnvelope(c, user.id);
@@ -757,10 +697,15 @@ vault.post('/vault/devices/:id/approve', requireAuth, async (c) => {
     approved_pub?: unknown;
     peer_pub?: unknown;
     wrapped_vk?: unknown;
+    vk_version?: unknown;
   };
   if (!isValidB64(body.approved_pub, 32)) return c.json({ error: 'Invalid pairing public key' }, 400);
   if (!isValidB64(body.peer_pub, 32)) return c.json({ error: 'Invalid QR public key' }, 400);
   if (!isValidWrappedKey(body.wrapped_vk)) return c.json({ error: 'Invalid wrapped vault key' }, 400);
+  if (!Number.isInteger(body.vk_version) || (body.vk_version as number) < 1) {
+    return c.json({ error: 'Invalid vault key version' }, 400);
+  }
+  const version = body.vk_version as number;
 
   const deviceId = c.req.param('id') ?? '';
   const row = await readDevice(c, user.id, deviceId);
@@ -770,15 +715,32 @@ vault.post('/vault/devices/:id/approve', requireAuth, async (c) => {
   // The QR carries the joiner's public key; a stolen session cannot read it
   // from the pending-pairing API. Approval must prove knowledge of this value.
   if (body.peer_pub !== row.peer_pub) return c.json({ error: 'pairing_peer_mismatch' }, 403);
+  // A stale approver holds an old VK (after another device rotated). Handing it
+  // to the joiner would produce a device that cannot decrypt anything.
+  const current = await readEnvelope(c, user.id);
+  if (!current) return c.json({ error: 'Vault not enabled' }, 404);
+  if (current.vk_version !== version) return c.json({ error: 'pairing_stale_key' }, 409);
 
   const updated = await c.env.DB.prepare(
     `UPDATE device_keys
      SET state = 'active', approved_pub = ?, wrapped_vk = ?, last_seen_at = ${NOW_SQL}
-     WHERE id = ? AND user_id = ? AND state = 'pending' AND peer_pub = ?`,
+     WHERE id = ? AND user_id = ? AND state = 'pending' AND peer_pub = ?
+       AND EXISTS (SELECT 1 FROM vault_keys WHERE user_id = ? AND vk_version = ?)`,
   )
-    .bind(body.approved_pub as string, body.wrapped_vk as string, row.id, user.id, body.peer_pub as string)
+    .bind(
+      body.approved_pub as string,
+      body.wrapped_vk as string,
+      row.id,
+      user.id,
+      body.peer_pub as string,
+      user.id,
+      version,
+    )
     .run();
-  if (!updated.success || updated.meta.changes === 0) {
+  if (!updated.success) return c.json({ error: 'Failed to approve pairing' }, 500);
+  if (updated.meta.changes === 0) {
+    const latest = await readEnvelope(c, user.id);
+    if (!latest || latest.vk_version !== version) return c.json({ error: 'pairing_stale_key' }, 409);
     return c.json({ error: 'pairing_already_used' }, 409);
   }
   return c.json({ ok: true });

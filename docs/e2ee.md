@@ -96,10 +96,43 @@ the item kind and timestamps, but never the text or the preference vector.
 The recommendation profile is the singleton item `reco-profile-v1` with kind
 `recommendation_profile`; the browser rebuilds it from
 `GET /api/recommendations/profile-sources` and ranks public candidate
-embeddings locally. Legacy composer drafts are moved from localStorage into the vault after
+embeddings locally. Theia stores provider credentials (`theia_provider_credential`)
+and long-term memories (`theia_memory`) as vault items of those kinds; both are
+in the server kind allowlist, and the server sees only ciphertext plus metadata.
+Legacy composer drafts are moved from localStorage into the vault after
 the vault is unlocked, then their plaintext localStorage copies are removed.
 Vault item requests are bounded to 200 rows and 5 MB of ciphertext per account;
 each payload is limited to 128 KB.
+
+Theia chat thread sync uses a dedicated `theia_sessions` table rather than
+`vault_items`: encrypted thread snapshots exceed the vault's 128 KB item
+payload cap and must not consume the shared 200-row / 5 MB item budget. The
+browser serializes each thread (title, timestamps, archive flag and event-log
+snapshot) and seals it with `encryptVaultItem()` — a per-thread item key wrapped
+under VK, AES-256-GCM with the thread id as AAD — and uploads only
+`item_key_wrapped`, `payload` and `vk_version`. Rows have no plaintext metadata
+columns (no title/text/events), and request handlers never decrypt or log
+payloads. PUT/DELETE require ownership by `user_id` and the account's current
+`vault_keys.vk_version` (409 `vault_key_changed` if stale); an optional
+`base_updated_at` optimistic check returns 409 `conflict` when another device
+wrote later. Per-account limits are 200 sessions, 1,000,000 payload wire chars
+per row (well below D1's ~2 MB row limit; over-cap PUT returns 413
+`payload_too_large` before any D1 write) and 12,000,000 chars total. `GET
+/api/theia/sessions?keys=1` returns only the wrapped-key inventory
+(`id`, `item_key_wrapped`, `vk_version`) for VK rotation without transferring
+ciphertext payloads. Every VK rotation path (`PUT /api/vault/keys` and
+`POST /api/vault/keys/revoke-device`) requires the complete Theia session
+key inventory in `theia_session_keys` (`id`, new `item_key_wrapped`, and
+`item_key_wrapped_before`) and updates every `theia_sessions` row, its
+`vk_version` and `item_key_wrapped`, atomically with the envelope; a missing,
+incomplete or stale inventory rejects the rotation without changing anything.
+Rows created before this rule could in theory still carry an old `vk_version`;
+no post-fix rotation can leave one behind. Merge is last-write-wins by the encrypted
+`updatedAt`: local-only threads upload, remote-only download, and when both
+sides changed since the last sync the losing copy is preserved as an archived
+local duplicate. A mismatched VK pauses sync in an "unlock again" state rather
+than overwriting with an old key. Delete removes the server row best-effort;
+this revision has no deletion tombstones.
 
 Browser-local Studio projects also use the same format: project payloads are
 encrypted in the browser before IndexedDB stores them. Studio keeps no plaintext
@@ -115,10 +148,12 @@ device_keys(id PK, user_id, label, state,                    -- pending → acti
            created_at, expires_at, last_seen_at)
 vault_items(user_id+id PK, item_key_wrapped, payload,         -- AES-GCM output
             kind, vk_version, created_at, updated_at)
+theia_sessions(user_id+id PK, item_key_wrapped, payload,      -- AES-GCM output
+               vk_version, created_at, updated_at)
 ```
 
-Migrations `0091_add_vault.sql` (tables) and `0092_pairing_devices.sql`
-(pairing columns).
+Migrations `0091_add_vault.sql` (tables), `0092_pairing_devices.sql`
+(pairing columns), and `0161_theia_sessions.sql` (Theia thread sync).
 
 ### Auth-owned storage
 
@@ -155,8 +190,28 @@ version after the change so later item writes are not rejected as stale.
 - `vk_version` increments on rotation; it is the id used to detect a client
   holding a stale VK. `PUT /api/vault/keys` rejects a mismatched
   `vk_version` instead of overwriting what it cannot reproduce.
+- Device records in IndexedDB bind their wrapped VK to the `vk_version` they
+  were saved under (`vkVersion`). Auto-unlock refuses a stored version that
+  differs from the server's current `vk_version` (legacy records without one
+  are mismatches too) and drops the stale wrap, so the device stays locked and
+  falls back to a one-time password unlock, which saves the fresh VK with the
+  current version. Enable, password unlock, pairing adoption and device-rotate
+  all persist the matching version.
+- Pairing approval is version-bound as well: the approver sends `vk_version`
+  and `POST /api/vault/devices/:id/approve` requires it to equal the account's
+  current `vault_keys.vk_version`, rejecting stale keys with **409
+  `pairing_stale_key`** without activating the pairing. The approver client
+  also re-checks its in-memory version against `GET /api/vault/keys` before
+  wrapping. `device_keys` has no `vk_version` column (no migration); the
+  approve-time compare plus the joiner's `GET /api/vault/keys` check narrows
+  the race, and a rotation landing between approve and adopt leaves the joiner
+  requiring a password unlock rather than trusting a stale VK.
 - `vault_items.id` is generated by the client and is the AAD of both crypto
   layers, so a payload cannot be moved to another row.
+- `theia_sessions.id` is the client thread id (`[A-Za-z0-9_-]{8,80}`) and the
+  AAD of both crypto layers; the table stores no plaintext title/event columns,
+  and PUT/DELETE enforce `user_id` ownership plus the current
+  `vault_keys.vk_version`.
 - `device_keys` rows hold **public** ephemeral keys plus one handoff blob. The
   blob is wrapped under an X25519 shared secret whose two private halves are
   discarded the moment pairing finishes, so afterwards the row is inert — it is
@@ -175,7 +230,7 @@ version after the change so later item writes are not rejected as stale.
 |---|---|---|
 | `GET /api/vault/keys` | Fetch the envelope + device list to unlock | session |
 | `POST /api/vault/keys` | Provision the vault (409 if one exists); Auth's signup/login UI calls this automatically. Optional `device_id`/`device_label` self-registers the enabling device | `current_srp` |
-| `PUT /api/vault/keys` | Rotate the whole envelope (bumps `vk_version`) | `current_srp` + `vk_version` |
+| `PUT /api/vault/keys` | Rotate the whole envelope (bumps `vk_version`); requires the complete Theia session key inventory | `current_srp` + `vk_version` + `theia_session_keys` |
 | `GET /api/vault/items` | Fetch item-key inventory for VK rotation; omits payloads | session |
 | `GET /api/vault/items?kind=…` | Fetch one kind's ciphertext rows for the unlocked client | session |
 | `PUT /api/vault/items/:id` | Create or replace one encrypted item; rejects stale `vk_version` | session + `vk_version` |
@@ -186,9 +241,9 @@ version after the change so later item writes are not rejected as stale.
 | `POST /api/vault/devices` | Start a pairing → `{ id, expires_at }` (`ttl_seconds` 1–600) | session |
 | `GET /api/vault/devices` | List devices — ids, labels, states; never blobs | session |
 | `GET /api/vault/devices/:id` | Joiner poll: `pending` → `active` or `expired` | session |
-| `POST /api/vault/devices/:id/approve` | Hand VK to the joiner (409 reused, 410 expired) | session + QR |
+| `POST /api/vault/devices/:id/approve` | Hand VK to the joiner; requires current `vk_version` (409 stale/reused, 410 expired) | session + QR + `vk_version` |
 | `DELETE /api/vault/devices/:id` | Revoke a device | session |
-| `POST /api/vault/keys/revoke-device` | Revoke paired devices and rotate VK while re-wrapping every item key | `current_srp` + `vk_version` + full item-key snapshot |
+| `POST /api/vault/keys/revoke-device` | Revoke paired devices and rotate VK while re-wrapping every item key and Theia session key | `current_srp` + `vk_version` + full item-key + Theia session-key snapshots |
 
 If an account has `vault_keys` and the password change omits `vault_kek`, the
 request fails with **409 `vault_rewrap_required`** — an envelope left wrapped
@@ -200,9 +255,13 @@ envelope; a concurrent vault rotation fails with 409 instead of replacing the
 new VK with a stale copy.
 
 Device revocation with VK rotation includes every item's previous wrapped key
-alongside its new wrap. The server checks that the complete inventory still
-matches inside the envelope update; if an item changed while the client was
-rewrapping keys, it returns 409 without changing the envelope or device rows.
+alongside its new wrap, and the same complete inventory for every
+`theia_sessions` row (`id`, `item_key_wrapped`, `item_key_wrapped_before`).
+The server checks that both inventories still match inside the envelope update;
+if an item or Theia session changed while the client was rewrapping keys, it
+returns 409 without changing the envelope, item keys, session keys or device
+rows. `PUT /api/vault/keys` applies the same complete `theia_session_keys`
+inventory check and rewrap atomically with its `vk_version` bump.
 
 ### Pairing a second device
 
@@ -210,9 +269,10 @@ rewrapping keys, it returns 409 without changing the envelope or device rows.
    `POST /api/vault/devices` with its public half → `{ id }`.
 2. It displays `flaxia-vault://pair/<id>#<base64(peer_pub)>` as a QR code and
    polls `GET /api/vault/devices/<id>` until the state leaves `pending`.
-3. An already-unlocked device scans that QR, derives
+3. An already-unlocked device scans that QR, confirms its in-memory VK version
+   matches the server's current `vk_version`, derives
    `HKDF-SHA256(X25519(approver, joiner), info = "flaxia.vault.pair.v1:<id>")`,
-   wraps VK under it, and `POST`s `{ approved_pub, wrapped_vk }`.
+   wraps VK under it, and `POST`s `{ approved_pub, wrapped_vk, vk_version }`.
 4. The joiner opens the blob with its own secret, stores VK under its
    non-extractable device key (IndexedDB), and **both ephemeral private keys
    are discarded** — so the stored blob can never be opened again, by anyone.

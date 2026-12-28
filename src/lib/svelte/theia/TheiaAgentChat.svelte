@@ -8,6 +8,16 @@ import { TheiaAgent } from '../../theia/agent.ts';
 import { theiaGuestTools, theiaTicketProvider } from '../../theia/agent-wiring.ts';
 import { ApprovalGate, isAlwaysAskKind } from '../../theia/approvals.ts';
 import { buildTheiaTranscript } from '../../theia/chat-transcript.ts';
+import {
+  createConversationQueue as buildConversationQueue,
+  type ConversationQueueState,
+  enqueueMessage,
+  pauseQueue,
+  removeQueuedMessage,
+  resumeQueue,
+  shouldDrainQueue,
+  takeNextQueuedMessage,
+} from '../../theia/conversation-queue.ts';
 import { SessionLog, type TheiaSessionEvent } from '../../theia/events.ts';
 import { streamTheiaChatCompletion, TheiaModelError } from '../../theia/model-client.ts';
 import {
@@ -24,6 +34,31 @@ import {
 } from '../../theia/presets.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
+import {
+  createDebouncedSessionWriter as buildDebouncedSessionWriter,
+  DEFAULT_THREAD_TITLE,
+  type DebouncedSessionWriter,
+  getStoredActiveThreadId,
+  createBrowserTheiaSessionStore as openBrowserTheiaSessionStore,
+  setStoredActiveThreadId,
+  type TheiaSessionStore,
+  type TheiaThreadMeta,
+} from '../../theia/session-store.ts';
+import {
+  buildThreadJsonExport,
+  buildThreadMarkdownExport,
+  deriveThreadTitle,
+  suggestForkTitle,
+  threadExportFilename,
+} from '../../theia/thread-export.ts';
+import {
+  createLocalStorageSyncMetaStore as buildLocalStorageSyncMetaStore,
+  deleteRemoteTheiaThread,
+  pushTheiaThreadWithVault,
+  syncTheiaThreadsWithVault,
+  type TheiaSyncMetaStore,
+  type TheiaSyncStatus,
+} from '../../theia/thread-sync.ts';
 import { TheiaToolError, TheiaToolRuntime } from '../../theia/tools.ts';
 import type {
   TheiaAgentPreset,
@@ -31,10 +66,13 @@ import type {
   TheiaApprovalRequest,
   TheiaProviderCredential,
 } from '../../theia/types.ts';
+import { getVaultKey, getVaultKeyVersion, subscribeVault } from '../../vault/session.ts';
 import TheiaApprovalCard from './TheiaApprovalCard.svelte';
+import TheiaBackgroundUpdates from './TheiaBackgroundUpdates.svelte';
 import TheiaChatTranscript from './TheiaChatTranscript.svelte';
 import TheiaModelPicker from './TheiaModelPicker.svelte';
 import TheiaPresetPicker from './TheiaPresetPicker.svelte';
+import TheiaThreadsSheet from './TheiaThreadsSheet.svelte';
 
 let {
   runtime,
@@ -44,6 +82,7 @@ let {
   userId,
   onEvents,
   pendingPrompt = null,
+  onViewActivity,
 }: {
   runtime: TheiaRuntime | null;
   phase: TheiaPhase;
@@ -52,6 +91,7 @@ let {
   userId: string;
   onEvents?: (events: TheiaSessionEvent[]) => void;
   pendingPrompt?: { id: number; text: string } | null;
+  onViewActivity?: () => void;
 } = $props();
 
 let input = $state('');
@@ -67,34 +107,49 @@ let pendingApproval = $state.raw<{
   request: TheiaApprovalRequest;
   resolve: (decision: TheiaApprovalDecision) => void;
 } | null>(null);
+let updatesDismissed = $state(false);
+let turnOutcome = $state<'completed' | 'error' | null>(null);
+let turnStartedAt = 0;
 let abortController: AbortController | null = null;
+let stopRequested = false;
 let lastPromptId = -1;
 let lastCredentialId: string | null | undefined;
+let queue = $state<ConversationQueueState>(buildConversationQueue());
+let threads = $state.raw<TheiaThreadMeta[]>([]);
+let activeThreadId = $state<string | null>(null);
+let threadsOpen = $state(false);
+let alive = false;
+let sessionStore: TheiaSessionStore | null = null;
+let sessionWriter: DebouncedSessionWriter | null = null;
+let syncStatus = $state<TheiaSyncStatus>('locked');
+let syncConflicts = $state(0);
+let syncMetaStore: TheiaSyncMetaStore | null = null;
+let syncInFlight: Promise<void> | null = null;
+let pushTimer: ReturnType<typeof setTimeout> | undefined;
+let unsubscribeVault: (() => void) | null = null;
+
+const SESSION_ID = 'theia-agent';
+const LONG_TURN_NOTICE_MS = 4000;
 
 const approvalGate = new ApprovalGate(
   (request) =>
     new Promise<TheiaApprovalDecision>((resolve) => {
       pendingApproval = { request, resolve };
+      updatesDismissed = false;
     }),
 );
-const sessionLog = new SessionLog();
-const toolRuntime = new TheiaToolRuntime({
-  approvals: approvalGate,
-  events: sessionLog,
-  sessionId: 'theia-agent',
-  tools: theiaGuestTools(() => runtime?.kernel ?? null),
-});
 const ticketProvider = theiaTicketProvider();
-const agent = new TheiaAgent({
-  tools: toolRuntime,
-  sessionLog,
-  sessionId: 'theia-agent',
-  stream: (request) => streamTheiaChatCompletion({ ...request, ticketProvider }),
-});
+let sessionLog = new SessionLog();
+let toolRuntime = buildToolRuntime(sessionLog);
+let agent = buildAgent(sessionLog, toolRuntime);
 
 const transcript = $derived(buildTheiaTranscript(events));
+const activeThread = $derived(threads.find((thread) => thread.id === activeThreadId) ?? null);
+const activeThreadTitle = $derived(activeThread?.title?.trim() || $translate('theia.thread_default_title'));
+const threadBusy = $derived(running || queue.items.length > 0);
 const guestRunning = $derived(phase === 'running' && runtime !== null);
 const alwaysAsk = $derived(pendingApproval ? isAlwaysAskKind(pendingApproval.request.actionKind) : false);
+const showUpdates = $derived(!updatesDismissed && (pendingApproval !== null || turnOutcome !== null));
 const activePreset = $derived(resolveTheiaAgentPreset(activePresetId, customPresets));
 const effectiveModel = $derived(
   (selectedModel?.trim() || activePreset.model?.trim() || credential?.defaultModel?.trim() || '').trim(),
@@ -126,10 +181,400 @@ function refreshPresets(): void {
   }
 }
 
+function buildToolRuntime(log: SessionLog): TheiaToolRuntime {
+  return new TheiaToolRuntime({
+    approvals: approvalGate,
+    events: log,
+    sessionId: SESSION_ID,
+    tools: theiaGuestTools(() => runtime?.kernel ?? null),
+  });
+}
+
+function buildAgent(log: SessionLog, tools: TheiaToolRuntime): TheiaAgent {
+  return new TheiaAgent({
+    tools,
+    sessionLog: log,
+    sessionId: SESSION_ID,
+    stream: (request) => streamTheiaChatCompletion({ ...request, ticketProvider }),
+  });
+}
+
+function wireSession(log: SessionLog): void {
+  sessionLog = log;
+  toolRuntime = buildToolRuntime(log);
+  agent = buildAgent(log, toolRuntime);
+}
+
+function defaultThreadTitle(): string {
+  const translated = $translate('theia.thread_default_title');
+  return translated && translated !== 'theia.thread_default_title' ? translated : DEFAULT_THREAD_TITLE;
+}
+
+function isDefaultThreadTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return true;
+  return trimmed === DEFAULT_THREAD_TITLE || trimmed === defaultThreadTitle();
+}
+
+function persistSnapshot(): void {
+  if (!alive || !sessionWriter || !activeThreadId) return;
+  sessionWriter.queue(activeThreadId, sessionLog.toSnapshot());
+  scheduleThreadPush(activeThreadId);
+}
+
+async function refreshThreads(): Promise<void> {
+  if (!sessionStore) return;
+  const next = await sessionStore.list({ includeArchived: true });
+  if (!alive) return;
+  threads = next;
+}
+
+function ensureSyncMetaStore(): TheiaSyncMetaStore {
+  if (!syncMetaStore) syncMetaStore = buildLocalStorageSyncMetaStore(userId);
+  return syncMetaStore;
+}
+
+function hasVaultKey(): boolean {
+  return Boolean(getVaultKey() && getVaultKeyVersion());
+}
+
+async function runSync(): Promise<void> {
+  if (!sessionStore) return;
+  if (syncInFlight) return syncInFlight;
+  if (!hasVaultKey()) {
+    if (alive) syncStatus = 'locked';
+    return;
+  }
+  if (alive) syncStatus = 'syncing';
+  const store = sessionStore;
+  const task = (async () => {
+    try {
+      const result = await syncTheiaThreadsWithVault(store, { metaStore: ensureSyncMetaStore() });
+      if (!alive) return;
+      syncStatus = result.status;
+      syncConflicts = result.conflicts;
+      await refreshThreads();
+      if (result.changedIds.length > 0 && activeThreadId && result.changedIds.includes(activeThreadId) && !threadBusy) {
+        const snapshot = await store.load(activeThreadId);
+        if (snapshot && alive) {
+          wireSession(SessionLog.fromSnapshot(snapshot));
+          refreshEvents(false);
+        }
+      }
+    } catch {
+      if (alive) syncStatus = 'error';
+    }
+  })();
+  syncInFlight = task;
+  try {
+    await task;
+  } finally {
+    if (syncInFlight === task) syncInFlight = null;
+  }
+}
+
+async function handleSyncNow(): Promise<void> {
+  await runSync();
+}
+
+function scheduleThreadPush(threadId: string): void {
+  if (!hasVaultKey()) {
+    if (alive) syncStatus = 'locked';
+    return;
+  }
+  if (pushTimer !== undefined) clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    pushTimer = undefined;
+    void pushThread(threadId);
+  }, 1200);
+}
+
+async function pushThread(threadId: string): Promise<void> {
+  if (!sessionStore) return;
+  if (!hasVaultKey()) {
+    if (alive) syncStatus = 'locked';
+    return;
+  }
+  if (syncInFlight) await syncInFlight;
+  if (!alive || !sessionStore) return;
+  if (alive) syncStatus = 'syncing';
+  const store = sessionStore;
+  try {
+    const result = await pushTheiaThreadWithVault(store, threadId, { metaStore: ensureSyncMetaStore() });
+    if (!alive) return;
+    if (result.status === 'synced') {
+      syncStatus = 'synced';
+      return;
+    }
+    if (
+      result.status === 'locked' ||
+      result.status === 'stale' ||
+      result.status === 'offline' ||
+      result.status === 'too_large'
+    ) {
+      syncStatus = result.status;
+      return;
+    }
+    if (result.conflict) {
+      await runSync();
+      return;
+    }
+    syncStatus = 'error';
+  } catch {
+    if (alive) syncStatus = 'error';
+  }
+}
+
+async function deleteRemoteThread(threadId: string): Promise<void> {
+  const version = getVaultKeyVersion();
+  ensureSyncMetaStore().delete(threadId);
+  if (!getVaultKey() || !version) {
+    if (alive) syncStatus = 'locked';
+    return;
+  }
+  try {
+    const result = await deleteRemoteTheiaThread(threadId, version);
+    if (!alive || result.status === 'synced') return;
+    syncStatus = result.status;
+  } catch {
+    if (alive) syncStatus = 'error';
+  }
+}
+
+const titleInFlight = new Set<string>();
+
+async function maybeAutoTitle(threadId: string, threadEvents: readonly TheiaSessionEvent[]): Promise<void> {
+  if (!sessionStore || titleInFlight.has(threadId)) return;
+  const meta = threads.find((thread) => thread.id === threadId);
+  if (!meta || !isDefaultThreadTitle(meta.title)) return;
+  const derived = deriveThreadTitle(threadEvents, '');
+  if (!derived) return;
+  titleInFlight.add(threadId);
+  try {
+    const renamed = await sessionStore.rename(threadId, derived);
+    if (renamed && alive) await refreshThreads();
+  } finally {
+    titleInFlight.delete(threadId);
+  }
+}
+
+async function flushSave(threadId?: string): Promise<void> {
+  if (!sessionWriter) return;
+  await sessionWriter.flush(threadId);
+  if (alive) await refreshThreads();
+}
+
+async function activateThread(threadId: string, options: { closeSheet?: boolean } = {}): Promise<void> {
+  if (!sessionStore) return;
+  if (activeThreadId === threadId) {
+    if (options.closeSheet !== false) threadsOpen = false;
+    return;
+  }
+  if (running || queue.items.length > 0) return;
+  const store = sessionStore;
+  await flushSave();
+  if (!alive) return;
+  const snapshot = await store.load(threadId);
+  if (!alive) return;
+  let restored: SessionLog;
+  try {
+    restored = snapshot ? SessionLog.fromSnapshot(snapshot) : new SessionLog();
+  } catch {
+    restored = new SessionLog();
+  }
+  pendingApproval = null;
+  errorText = null;
+  turnOutcome = null;
+  liveText = '';
+  wireSession(restored);
+  activeThreadId = threadId;
+  setStoredActiveThreadId(threadId);
+  refreshEvents(false);
+  if (options.closeSheet !== false) threadsOpen = false;
+}
+
+async function openThread(): Promise<TheiaThreadMeta | null> {
+  if (!sessionStore) return null;
+  const created = await sessionStore.create({ title: defaultThreadTitle() });
+  if (!alive) return created;
+  await refreshThreads();
+  scheduleThreadPush(created.id);
+  return created;
+}
+
+async function ensureActiveThread(excludeId?: string): Promise<void> {
+  if (!sessionStore) return;
+  const next = threads.find((thread) => !thread.archived && thread.id !== excludeId) ?? null;
+  if (next) {
+    await activateThread(next.id, { closeSheet: false });
+    return;
+  }
+  const created = await openThread();
+  if (created) await activateThread(created.id, { closeSheet: false });
+}
+
+async function initSessions(): Promise<void> {
+  try {
+    sessionStore = openBrowserTheiaSessionStore();
+    sessionWriter = buildDebouncedSessionWriter(sessionStore, { delayMs: 350 });
+    syncMetaStore = buildLocalStorageSyncMetaStore(userId);
+    await runSync();
+    if (!alive) return;
+    await refreshThreads();
+    if (!alive) return;
+    const stored = getStoredActiveThreadId();
+    let targetId: string | null =
+      stored && threads.some((thread) => thread.id === stored && !thread.archived) ? stored : null;
+    if (!targetId) targetId = threads.find((thread) => !thread.archived)?.id ?? null;
+    if (!targetId) {
+      const created = await openThread();
+      if (!alive) return;
+      targetId = created?.id ?? null;
+    }
+    if (!targetId) return;
+    await activateThread(targetId, { closeSheet: false });
+  } catch {
+    // Keep the current in-memory chat working when storage cannot initialize.
+    sessionStore = null;
+    sessionWriter = null;
+  }
+}
+
+async function handleNewThread(): Promise<void> {
+  if (!sessionStore || threadBusy) return;
+  await flushSave();
+  if (!alive) return;
+  const created = await openThread();
+  if (!created) return;
+  await activateThread(created.id);
+}
+
+async function handleSelectThread(id: string): Promise<void> {
+  await activateThread(id);
+}
+
+async function handleRenameThread(id: string, title: string): Promise<void> {
+  if (!sessionStore) return;
+  const trimmed = title.trim();
+  if (!trimmed) return;
+  const renamed = await sessionStore.rename(id, trimmed);
+  if (renamed && alive) {
+    await refreshThreads();
+    scheduleThreadPush(id);
+  }
+}
+
+async function handleArchiveThread(id: string, archived: boolean): Promise<void> {
+  if (!sessionStore || threadBusy) return;
+  await flushSave();
+  if (!alive) return;
+  const updated = await sessionStore.archive(id, archived);
+  if (!updated || !alive) return;
+  await refreshThreads();
+  if (!alive) return;
+  scheduleThreadPush(id);
+  if (archived && activeThreadId === id) await ensureActiveThread(id);
+}
+
+async function handleDeleteThread(id: string): Promise<void> {
+  if (!sessionStore || threadBusy) return;
+  sessionWriter?.cancel(id);
+  const deletingActive = activeThreadId === id;
+  const deleted = await sessionStore.delete(id);
+  if (!deleted) return;
+  void deleteRemoteThread(id);
+  if (!alive) return;
+  await refreshThreads();
+  if (!alive) return;
+  if (deletingActive) {
+    activeThreadId = null;
+    setStoredActiveThreadId(null);
+    wireSession(new SessionLog());
+    refreshEvents(false);
+    await ensureActiveThread(id);
+  }
+}
+
+async function handleForkThread(id: string): Promise<void> {
+  if (!sessionStore || threadBusy) return;
+  if (id === activeThreadId) await flushSave();
+  if (!alive) return;
+  const source = threads.find((thread) => thread.id === id);
+  const base = source?.title?.trim() || defaultThreadTitle();
+  const translatedSuffix = $translate('theia.thread_fork_suffix');
+  const suffix = translatedSuffix && translatedSuffix !== 'theia.thread_fork_suffix' ? translatedSuffix : ' (copy)';
+  const forked = await sessionStore.fork(id, { title: suggestForkTitle(base, suffix) });
+  if (!forked || !alive) return;
+  await refreshThreads();
+  if (!alive) return;
+  scheduleThreadPush(forked.id);
+  await activateThread(forked.id);
+}
+
+function downloadTextFile(filename: string, content: string, mimeType: string): void {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
+    return;
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function handleExportThread(id: string, format: 'json' | 'markdown'): Promise<void> {
+  if (!sessionStore) return;
+  if (id === activeThreadId) await flushSave();
+  if (!sessionStore) return;
+  const data = await sessionStore.export(id);
+  if (!data) return;
+  if (format === 'json') {
+    downloadTextFile(threadExportFilename(data.meta, 'json'), buildThreadJsonExport(data), 'application/json');
+    return;
+  }
+  downloadTextFile(threadExportFilename(data.meta, 'md'), buildThreadMarkdownExport(data), 'text/markdown');
+}
+
 onMount(() => {
+  alive = true;
   refreshPresets();
+  syncMetaStore = buildLocalStorageSyncMetaStore(userId);
+  unsubscribeVault = subscribeVault(() => {
+    if (!alive) return;
+    if (!getVaultKey()) {
+      syncStatus = 'locked';
+      return;
+    }
+    if (sessionStore) void runSync();
+  });
   window.addEventListener(THEIA_PRESETS_EVENT, refreshPresets);
-  return () => window.removeEventListener(THEIA_PRESETS_EVENT, refreshPresets);
+  const flushOnExit = () => {
+    void flushSave();
+  };
+  window.addEventListener('pagehide', flushOnExit);
+  window.addEventListener('beforeunload', flushOnExit);
+  void initSessions();
+  return () => {
+    alive = false;
+    unsubscribeVault?.();
+    unsubscribeVault = null;
+    if (pushTimer !== undefined) {
+      clearTimeout(pushTimer);
+      pushTimer = undefined;
+    }
+    window.removeEventListener(THEIA_PRESETS_EVENT, refreshPresets);
+    window.removeEventListener('pagehide', flushOnExit);
+    window.removeEventListener('beforeunload', flushOnExit);
+    const writer = sessionWriter;
+    sessionWriter = null;
+    sessionStore = null;
+    void writer?.flush();
+  };
 });
 
 function selectPreset(preset: TheiaAgentPreset): void {
@@ -145,10 +590,13 @@ function selectModel(nextModel: string): void {
   if (credentialId) setTheiaSelectedModel(credentialId, trimmed);
 }
 
-function refreshEvents(): void {
+function refreshEvents(save = true): void {
   const next = sessionLog.events;
   events = next;
   onEvents?.(next);
+  if (!save) return;
+  persistSnapshot();
+  if (alive && activeThreadId) void maybeAutoTitle(activeThreadId, next);
 }
 
 function decideApproval(decision: TheiaApprovalDecision): void {
@@ -158,23 +606,27 @@ function decideApproval(decision: TheiaApprovalDecision): void {
   pending.resolve(decision);
 }
 
-async function send(): Promise<void> {
+async function startTurn(text: string): Promise<void> {
   const activeCredential = credential;
-  const text = input.trim();
   const model = effectiveModel;
   const preset = activePreset;
-  if (!activeCredential || !text || running) return;
+  if (!activeCredential) return;
   if (!model) {
     errorText = $translate('theia.model_required_hint');
+    queue = pauseQueue(queue);
     return;
   }
   running = true;
+  stopRequested = false;
   errorText = null;
   liveText = '';
   optionsOpen = false;
-  input = '';
+  turnOutcome = null;
+  updatesDismissed = false;
+  turnStartedAt = Date.now();
   const controller = new AbortController();
   abortController = controller;
+  let failed = false;
   try {
     await agent.runTurn({
       userText: text,
@@ -194,6 +646,7 @@ async function send(): Promise<void> {
       },
     });
   } catch (error) {
+    failed = true;
     if (error instanceof TheiaModelError) {
       errorText = `${error.code}: ${error.message}`;
     } else if (error instanceof TheiaToolError) {
@@ -206,10 +659,69 @@ async function send(): Promise<void> {
     liveText = '';
     abortController = null;
     refreshEvents();
+    const wasStopped = stopRequested;
+    stopRequested = false;
+    if (failed) {
+      turnOutcome = 'error';
+      updatesDismissed = false;
+      queue = pauseQueue(queue);
+    } else if (wasStopped) {
+      queue = pauseQueue(queue);
+    } else if (Date.now() - turnStartedAt >= LONG_TURN_NOTICE_MS) {
+      turnOutcome = 'completed';
+      updatesDismissed = false;
+    }
+    pumpQueue();
   }
 }
 
+function pumpQueue(): void {
+  if (!shouldDrainQueue(queue, running)) return;
+  if (!credential) return;
+  if (!effectiveModel) {
+    errorText = $translate('theia.model_required_hint');
+    queue = pauseQueue(queue);
+    return;
+  }
+  const next = takeNextQueuedMessage(queue);
+  queue = next.state;
+  if (next.item) void startTurn(next.item.text);
+}
+
+function submit(): void {
+  const text = input.trim();
+  if (!text) return;
+  if (running || queue.paused) {
+    queue = enqueueMessage(queue, text);
+    input = '';
+    return;
+  }
+  if (queue.items.length > 0) {
+    queue = enqueueMessage(queue, text);
+    input = '';
+    pumpQueue();
+    return;
+  }
+  if (!credential) return;
+  if (!effectiveModel) {
+    errorText = $translate('theia.model_required_hint');
+    return;
+  }
+  input = '';
+  void startTurn(text);
+}
+
+function removeFromQueue(id: number): void {
+  queue = removeQueuedMessage(queue, id);
+}
+
+function resumeQueued(): void {
+  queue = resumeQueue(queue);
+  pumpQueue();
+}
+
 function stop(): void {
+  stopRequested = true;
   const pending = pendingApproval;
   if (pending) {
     pendingApproval = null;
@@ -228,6 +740,29 @@ onDestroy(() => {
 </script>
 
 <div class="theia-agent">
+  <div class="theia-thread-bar">
+    <span class="theia-thread-current" title={activeThreadTitle}>{activeThreadTitle}</span>
+    <button
+      class="theia-threads-btn"
+      type="button"
+      onclick={() => (threadsOpen = true)}
+      aria-label={$translate('theia.threads_button')}
+      title={$translate('theia.threads_button')}
+      aria-haspopup="dialog"
+      aria-expanded={threadsOpen}
+    >
+      <span class="theia-threads-glyph" aria-hidden="true"></span>
+      <span>{$translate('theia.threads_button')}</span>
+    </button>
+  </div>
+  {#if showUpdates}
+    <TheiaBackgroundUpdates
+      approvalWaiting={pendingApproval !== null}
+      {turnOutcome}
+      onView={onViewActivity}
+      onDismiss={() => (updatesDismissed = true)}
+    />
+  {/if}
   <TheiaChatTranscript entries={transcript} {liveText} {running} />
 
   {#if !guestRunning}
@@ -266,11 +801,45 @@ onDestroy(() => {
     </div>
   {/if}
 
+  {#if queue.items.length > 0}
+    <div
+      class="theia-queue"
+      class:theia-queue--paused={queue.paused}
+      role="region"
+      aria-label={$translate('theia.queued_messages')}
+    >
+      <div class="theia-queue-header">
+        <span class="theia-queue-heading">{$translate('theia.queued_messages')}</span>
+        {#if queue.paused}
+          <button class="theia-queue-resume" type="button" onclick={resumeQueued}>
+            {$translate('theia.send_queued_messages')}
+          </button>
+        {/if}
+      </div>
+      <ul class="theia-queue-list">
+        {#each queue.items as item (item.id)}
+          <li class="theia-queue-item">
+            <span class="theia-queue-text">{item.text}</span>
+            <button
+              class="theia-queue-remove"
+              type="button"
+              onclick={() => removeFromQueue(item.id)}
+              aria-label={$translate('theia.queue_remove', { text: item.text })}
+              title={$translate('theia.queue_remove', { text: item.text })}
+            >
+              <span aria-hidden="true">{@html iconMarkup('close', { width: '14', height: '14' })}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+
   <form
     class="theia-composer"
     onsubmit={(event) => {
       event.preventDefault();
-      void send();
+      submit();
     }}
   >
     <button
@@ -291,7 +860,12 @@ onDestroy(() => {
       bind:value={input}
       placeholder={$translate('theia.message_placeholder')}
       rows="1"
-      disabled={running}
+      onkeydown={(event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          submit();
+        }
+      }}
     ></textarea>
     {#if running}
       <button
@@ -315,6 +889,24 @@ onDestroy(() => {
       </button>
     {/if}
   </form>
+
+  <TheiaThreadsSheet
+    open={threadsOpen}
+    {threads}
+    {activeThreadId}
+    busy={threadBusy}
+    {syncStatus}
+    {syncConflicts}
+    onClose={() => (threadsOpen = false)}
+    onNew={handleNewThread}
+    onSelect={handleSelectThread}
+    onRename={handleRenameThread}
+    onArchive={handleArchiveThread}
+    onDelete={handleDeleteThread}
+    onFork={handleForkThread}
+    onExport={handleExportThread}
+    onSyncNow={handleSyncNow}
+  />
 </div>
 
 <style>
@@ -324,6 +916,69 @@ onDestroy(() => {
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+  .theia-thread-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 2px;
+  }
+  .theia-thread-current {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .theia-threads-btn {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+  .theia-threads-btn:hover {
+    background: var(--bg-hover);
+  }
+  .theia-threads-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .theia-threads-glyph {
+    position: relative;
+    display: block;
+    width: 14px;
+    height: 12px;
+  }
+  .theia-threads-glyph::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 14px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    box-shadow:
+      0 5px 0 currentColor,
+      0 10px 0 currentColor;
   }
   .theia-hint {
     margin: 0;
@@ -360,6 +1015,104 @@ onDestroy(() => {
     text-align: center;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+  .theia-queue {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 180px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    padding: 8px 10px;
+    font-size: 0.85rem;
+  }
+  .theia-queue--paused {
+    border-style: dashed;
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+  }
+  .theia-queue-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .theia-queue-heading {
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+  .theia-queue--paused .theia-queue-heading {
+    color: var(--text-muted);
+  }
+  .theia-queue-resume {
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--primary);
+    color: var(--primary-fg);
+    padding: 4px 10px;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-standard);
+  }
+  .theia-queue-resume:hover {
+    background: var(--primary-hover);
+  }
+  .theia-queue-resume:focus-visible,
+  .theia-queue-remove:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .theia-queue-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .theia-queue-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    border-radius: 12px;
+    background: var(--bg-tertiary);
+    padding: 6px 8px;
+  }
+  .theia-queue--paused .theia-queue-item {
+    background: var(--bg-elevated);
+  }
+  .theia-queue-text {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .theia-queue-remove {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+  .theia-queue-remove:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
   .theia-composer-options {
     display: flex;

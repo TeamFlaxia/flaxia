@@ -2,10 +2,14 @@
 // Theia chat transcript: calm Muse-like bubbles for user/assistant messages
 // with soft attached cards for tool runs and approvals. No role labels or
 // heavy borders; tool/approval details stay available in a collapsible row.
+import { onDestroy } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
 import type { TheiaTranscriptEntry } from '../../theia/chat-transcript.ts';
+import { resolveThinkingPhases } from '../../theia/thinking-phases.ts';
 import type { TheiaApprovalDecision } from '../../theia/types.ts';
+import TheiaFrostCloud from './TheiaFrostCloud.svelte';
+import TheiaThinkingLoader from './TheiaThinkingLoader.svelte';
 
 let {
   entries,
@@ -23,9 +27,107 @@ const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
   'allow-always': 'theia.activity_decision_allow_always',
   deny: 'theia.activity_decision_deny',
 };
+
+const thinkingPhases = $derived.by(() =>
+  resolveThinkingPhases(entries).map((spec) => $translate(spec.key, spec.params)),
+);
+
+const BOTTOM_THRESHOLD = 32;
+
+let container = $state<HTMLDivElement | null>(null);
+let content = $state<HTMLDivElement | null>(null);
+let following = $state(true);
+let rafId = 0;
+let jumpTimer: ReturnType<typeof setTimeout> | undefined;
+let jumping = false;
+let lastUserKey: string | undefined;
+
+const showJump = $derived(!following && running);
+
+function scrollToBottom(): void {
+  if (!container) return;
+  container.scrollTop = container.scrollHeight;
+}
+
+function scheduleFollow(): void {
+  if (rafId) return;
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    if (following) scrollToBottom();
+  });
+}
+
+function handleScroll(): void {
+  if (!container || jumping) return;
+  const distance = container.scrollHeight - container.scrollTop - container.clientHeight;
+  following = distance <= BOTTOM_THRESHOLD;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function jumpToLatest(): void {
+  if (!container) return;
+  following = true;
+  if (prefersReducedMotion()) {
+    scrollToBottom();
+    return;
+  }
+  jumping = true;
+  container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+  if (jumpTimer) clearTimeout(jumpTimer);
+  jumpTimer = setTimeout(() => {
+    jumping = false;
+    jumpTimer = undefined;
+  }, 700);
+}
+
+$effect(() => {
+  entries.length;
+  liveText.length;
+  running;
+  scheduleFollow();
+});
+
+// A new user message always jumps to the bottom, even if the user had scrolled up.
+$effect(() => {
+  const last = entries[entries.length - 1];
+  if (last?.role === 'user' && last.key !== lastUserKey) {
+    lastUserKey = last.key;
+    following = true;
+    scheduleFollow();
+  }
+});
+
+// Content grows while streaming / tool cards / the loader change; follow only when the user is at the bottom.
+$effect(() => {
+  const el = content;
+  if (!el || typeof ResizeObserver === 'undefined') return;
+  const ro = new ResizeObserver(() => scheduleFollow());
+  ro.observe(el);
+  return () => ro.disconnect();
+});
+
+onDestroy(() => {
+  if (rafId) cancelAnimationFrame(rafId);
+  if (jumpTimer) clearTimeout(jumpTimer);
+});
 </script>
 
-<div class="theia-transcript" role="log" aria-live="polite">
+<div class="theia-transcript-shell">
+  <div
+    class="theia-transcript"
+    role="log"
+    aria-live="polite"
+    bind:this={container}
+    onscroll={handleScroll}
+  >
+    <div class="theia-transcript-content" bind:this={content}>
   {#if entries.length === 0 && !liveText && !running}
     <p class="theia-chat-empty">{$translate('theia.agent_idle')}</p>
   {/if}
@@ -38,6 +140,9 @@ const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
       </div>
     {:else if entry.role === 'assistant'}
       <div class="theia-row theia-row--assistant">
+        <span class="theia-assistant-avatar" aria-hidden="true">
+          <TheiaFrostCloud size={26} />
+        </span>
         <div class="theia-assistant-bubble">
           <p class="theia-assistant-text">{entry.text}</p>
         </div>
@@ -105,26 +210,61 @@ const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
   {/each}
   {#if liveText}
     <div class="theia-row theia-row--assistant">
+      <span class="theia-assistant-avatar" aria-hidden="true">
+        <TheiaFrostCloud size={26} />
+      </span>
       <div class="theia-assistant-bubble">
         <p class="theia-assistant-text">{liveText}</p>
       </div>
     </div>
   {/if}
   {#if running && !liveText}
-    <div class="theia-typing" role="status">{$translate('theia.thinking')}</div>
+    <div class="theia-thinking-slot">
+      <TheiaThinkingLoader phases={thinkingPhases} />
+    </div>
+  {/if}
+  <div class="theia-sentinel" aria-hidden="true"></div>
+  </div>
+  </div>
+  {#if showJump}
+    <button type="button" class="theia-jump" onclick={jumpToLatest}>
+      <span class="theia-jump-glyph" aria-hidden="true">
+        {@html iconMarkup('chevron-down', { width: '16', height: '16' })}
+      </span>
+      <span>{$translate('theia.jump_to_latest')}</span>
+    </button>
   {/if}
 </div>
 
 <style>
-  .theia-transcript {
+  .theia-transcript-shell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 200px;
+  }
+  .theia-transcript {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
     overflow: auto;
+    overscroll-behavior: contain;
     padding: 4px 2px 8px;
     scrollbar-width: thin;
+  }
+  .theia-transcript-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    gap: 8px;
+  }
+  .theia-sentinel {
+    flex: none;
+    height: 1px;
+    margin-top: -8px;
   }
   .theia-chat-empty {
     margin: auto;
@@ -143,7 +283,15 @@ const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
     align-items: flex-end;
   }
   .theia-row--assistant {
-    align-items: flex-start;
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .theia-assistant-avatar {
+    flex-shrink: 0;
+    display: block;
+    margin-bottom: 2px;
+    line-height: 0;
   }
   .theia-user-bubble {
     max-width: min(78%, 420px);
@@ -152,7 +300,7 @@ const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
     padding: 10px 15px;
   }
   .theia-assistant-bubble {
-    max-width: min(90%, 540px);
+    max-width: min(calc(100% - 34px), 540px);
     border-radius: 22px 22px 22px 8px;
     background: var(--bg-tertiary);
     padding: 12px 16px;
@@ -281,12 +429,44 @@ const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
     color: var(--text-muted);
     font-size: 0.72rem;
   }
-  .theia-typing {
+  .theia-thinking-slot {
+    display: flex;
+    align-items: center;
     align-self: flex-start;
+    min-height: 34px;
+  }
+  .theia-jump {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
     border-radius: var(--radius-pill);
-    background: var(--bg-tertiary);
-    color: var(--text-secondary);
-    padding: 10px 16px;
-    font-size: 0.88rem;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sm);
+    padding: 6px 12px;
+    font-family: var(--font-sans);
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .theia-jump:hover {
+    background: var(--bg-hover);
+  }
+  .theia-jump:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .theia-jump-glyph {
+    display: grid;
+    place-items: center;
+    line-height: 0;
   }
 </style>

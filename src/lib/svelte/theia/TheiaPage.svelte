@@ -17,6 +17,7 @@ import type { TheiaProviderCredential } from '../../theia/types.ts';
 import TheiaActivityPanel from './TheiaActivityPanel.svelte';
 import TheiaAgentPanel from './TheiaAgentPanel.svelte';
 import TheiaAppsPanel from './TheiaAppsPanel.svelte';
+import TheiaFrostCloud from './TheiaFrostCloud.svelte';
 import TheiaGoalsPanel from './TheiaGoalsPanel.svelte';
 
 let { currentUser }: { currentUser: { id: string; username: string } } = $props();
@@ -170,10 +171,16 @@ onMount(() => {
       <span aria-hidden="true">{@html iconMarkup('home', { width: '19', height: '19' })}</span>
     </button>
     <div class="theia-agent-head">
-      <div class="theia-avatar" aria-hidden="true">
-        T
-        <span class="theia-live-dot" data-tone={headerStatus.tone}></span>
-      </div>
+      <button
+        class="theia-avatar"
+        type="button"
+        onclick={() => selectTab('activity')}
+        aria-label={$translate('theia.avatar_open_activity')}
+        title={$translate('theia.avatar_open_activity')}
+      >
+        <TheiaFrostCloud size={32} />
+        <span class="theia-live-dot" data-tone={headerStatus.tone} aria-hidden="true"></span>
+      </button>
       <h1 class="theia-agent-name">Theia</h1>
       <span class="theia-sr-only" role="status" aria-live="polite">{$translate(headerStatus.key)}</span>
     </div>
@@ -243,6 +250,7 @@ onMount(() => {
         onEvents={handleEvents}
         {pendingPrompt}
         onCredentialChange={handleCredential}
+        onViewActivity={() => selectTab('activity')}
       />
     </div>
 
@@ -333,12 +341,21 @@ onMount(() => {
     place-items: center;
     width: 44px;
     height: 44px;
+    overflow: hidden;
+    border: 0;
     border-radius: 15px;
     background: var(--accent-soft);
     color: var(--accent-text);
-    font-family: var(--font-display);
-    font-size: 1.25rem;
-    font-weight: 700;
+    padding: 0;
+    line-height: 0;
+    cursor: pointer;
+  }
+  .theia-avatar:hover {
+    background: var(--bg-hover);
+  }
+  .theia-avatar:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .theia-live-dot {
     position: absolute;

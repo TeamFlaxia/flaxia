@@ -29,6 +29,7 @@ import {
 import {
   adoptPairedVaultKey,
   getVaultKey,
+  getVaultKeyVersion,
   isVaultUnlocked,
   lockVault,
   revokeDeviceWithRotation,
@@ -225,10 +226,26 @@ async function approveFromText(text: string): Promise<void> {
     return;
   }
   const vaultKey = getVaultKey();
-  if (!vaultKey) {
+  const sessionVersion = getVaultKeyVersion();
+  if (!vaultKey || sessionVersion === null) {
     stopCamera();
     view = 'locked';
     show(t('settings.vault_error'));
+    return;
+  }
+  // Never wrap a VK that this session may have inherited before another device
+  // rotated it: confirm the in-memory version matches the server's current one.
+  const keys = await fetchVaultKeys();
+  if (!keys) {
+    scanMessage = t('settings.network_error');
+    return;
+  }
+  const version = keys.vk_version;
+  if (!keys.enabled || typeof version !== 'number' || !Number.isInteger(version) || version !== sessionVersion) {
+    stopCamera();
+    lockVault();
+    view = 'locked';
+    show(t('settings.vault_pair_stale_key'));
     return;
   }
   const ephemeral = generateEphemeralKeyPair();
@@ -239,12 +256,20 @@ async function approveFromText(text: string): Promise<void> {
       encodeB64(parsed.publicKey),
       encodeB64(ephemeral.publicKey),
       wrapped,
+      version,
     );
     if (result === 'ok') {
       stopCamera();
       devices = await listDevices();
       view = 'unlocked';
       show(t('settings.vault_pair_scan_done'), 'info');
+      return;
+    }
+    if (result === 'stale') {
+      stopCamera();
+      lockVault();
+      view = 'locked';
+      show(t('settings.vault_pair_stale_key'));
       return;
     }
     scanMessage =

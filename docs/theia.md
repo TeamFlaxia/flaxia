@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, attached tool/approval cards, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Next: Mail/Search/OpenUI/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, attached tool/approval cards, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -90,8 +90,9 @@
     speed (reuse the kwsparse/disk approach from the retired Computers feature);
   - disk reset / versioning is user-visible;
   - session history and plugin state for the MVP live client-side (IndexedDB,
-    scoped to the user id) behind a session-store plugin; server-side sync is
-    later.
+    scoped to the user id) behind a session-store plugin. Chat threads sync
+    across devices as client-encrypted blobs in D1 `theia_sessions` (see
+    §10); plugin state sync is later.
 
 ## 3. UI
 
@@ -142,8 +143,9 @@
 - **Apps** shows honest connections/capabilities: Alpine computer phase with the
   auto-load setting and Settings deep link, the active model connection
   (provider + default model, never the key), the built-in plugin manifests
-  (`Dev` active, Mail/Search/Video planned) and a Memory placeholder ("not
-  implemented yet").
+  (`Dev` active, Mail/Search/Video planned) and an encrypted Memory manager
+  (vault item kind `theia_memory`: list/add/edit/pin/forget with a locked-vault
+  hint and Settings deep link).
 - Model tokens/model connections, agent presets and OS (Alpine workspace)
   settings live in **Settings > Theia** (signed-in, preferences group; deep
   link `/settings?category=theia`): Personal Vault unlock, encrypted BYOK
@@ -233,10 +235,11 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
   use content-hash review + atomic claim; interrupted receipts are
   outcome-unknown and never auto-retried.
 - **Event-sourced sessions**: append-only session events (`turn/start`,
-  `step/*`, `assistant/message` with usage, `tool/call`, `tool/result` with
-  replay meta, `turn/end`); "model-visible ⟺ logged"; `deriveMessages()`;
-  session format version; session-store plugin (IndexedDB MVP, D1/DO sync
-  later).
+  `step/*`, `assistant/message` with usage, `compaction/summary`, `tool/call`,
+  `tool/result` with replay meta, `turn/end`); "model-visible ⟺ logged";
+  `deriveMessages()`; session format version; session-store plugin (IndexedDB
+  local; chat threads sync across devices as E2EE D1 blobs via
+  `/api/theia/sessions`; DO/plugin-state sync later).
 - **Skills**: `SKILL.md` + frontmatter (`name`, `description`, `whenToUse`,
   `disable-model-invocation`, `user-invocable`); instructions and tool
   references are separate from grants; catalog/body split; per-run skill
@@ -257,6 +260,39 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - **Flaxia Mail**: section 5.
 - **Search**: section 6.
 - **Video**: empty slot + manifest only; UI disabled until implemented.
+
+### Memory and conversation compaction
+
+- **Long-term memory (E2EE, client-side)**: memories are Personal Vault items of
+  kind `theia_memory` (added to the server allowlist in
+  `functions/api/routes/vault.ts` and `src/lib/vault/items.ts`); payloads are
+  encrypted in the browser and the server only sees ciphertext plus metadata.
+  `src/lib/theia/memory.ts` defines the typed record `{ id, text, tags, pinned,
+  source?, createdAt, forgottenAt? }`, an injectable vault port and store
+  (`list`/`create`/`update`/`forget`). `forget` deletes the vault item (true
+  erasure); records with `forgottenAt` are excluded from prompt selection for
+  imported/tombstoned data. `selectMemoriesForPrompt(memories, budgetChars,
+  query?)` ranks pinned then lexical query matches then recency under a
+  character budget, and `formatMemorySection` wraps the result as clearly
+  delimited untrusted user-provided context. The agent injects that section
+  into the system prompt at turn start only when the vault unlocks, failing
+  soft (locked/unavailable vault skips it silently; keys/secrets are never
+  logged). Apps tab Memory card provides list/add/edit/pin/forget UI with a
+  locked-vault hint.
+- **Conversation compaction**: an append-only `compaction/summary` event
+  carries `{ summary, throughSeq, fromSeq?, sourceEvents? }` (session format
+  v1; no version bump needed because the event is additive).
+  `SessionLog.deriveMessages()` replaces events with `seq <= throughSeq` by a
+  system context summary entry (latest compaction wins) and keeps events after
+  it; snapshots round-trip compaction events and reject malformed fields.
+  `src/lib/theia/compaction.ts` provides pure helpers `estimateChars`,
+  `shouldCompact(messages, budget)`, `buildCompactionPrompt(messages)` and
+  `applyCompaction(summary, messagesAfter)`. Before the first model step of a
+  turn, when derived history exceeds `compactionBudgetChars` (default
+  `DEFAULT_COMPACTION_BUDGET_CHARS`), the agent asks the existing model stream
+  to summarize prior turns, logs the compaction event and proceeds; failures
+  fail soft and keep the existing history. `maxSteps` is unaffected and the
+  transcript UI ignores compaction events.
 
 ## 5. Flaxia Mail inside Theia
 
@@ -426,16 +462,86 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      (`src/lib/theia/goals.ts` with unit tests), en/ja locale copy, and a
      provider-fetched model picker in Settings > Theia connection setup (no
      manual model-id text input).
+   - **Memory and compaction (implemented)**: vault-backed long-term memory
+     (`theia_memory`, injectable store, bounded prompt selection, fail-soft
+     unlocked-only injection, Apps-tab Memory manager) and event-sourced
+     conversation compaction (`compaction/summary`, pure budget/prompt helpers,
+     budget-triggered summarization in the agent loop, transcript ignores it).
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
    (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
    token usage and route policy. Evaluate prompt budget and model compliance
    before enabling generative UI by default.
 5. **Later**: durable routines (DO alarm/Cron + D1 leases), video plugin (reuse
-   `src/lib/editor/*`), snapshots/rewind, cross-device sync, additional plugins,
-   external AG-UI-compatible harnesses.
+   `src/lib/editor/*`), snapshots/rewind, cross-device VM/plugin sync (chat
+   thread sync is implemented, see §10), additional plugins, external
+   AG-UI-compatible harnesses.
 
-## 10. Open items
+## 10. Cross-device chat thread sync (E2EE)
+
+Chat threads sync across devices without the server ever being able to decrypt
+them (threat model in `docs/e2ee.md`).
+
+- **Storage**: D1 table `theia_sessions` (migration `0161_theia_sessions.sql`),
+  primary key `(user_id, id)`, columns `item_key_wrapped`, `payload`,
+  `vk_version`, `created_at`, `updated_at` plus a `(user_id, updated_at DESC)`
+  index. A dedicated table keeps Theia sync explicitly scoped and avoids the
+  vault's shared 200-row / 5 MB item budget and 128 KB item payload cap. There
+  are no plaintext columns: titles, archive flags and events live only inside
+  the encrypted payload.
+- **Client encryption**: `src/lib/theia/thread-sync.ts` serializes the thread
+  snapshot plus title/timestamps/archive flag, encrypts it with
+  `encryptVaultItem()` (per-thread item key wrapped under VK, AES-256-GCM with
+  the thread id as AAD) and uploads only `item_key_wrapped`, `payload` and the
+  current `vk_version`. Decryption validates the envelope shape, id binding and
+  `SessionLog.fromSnapshot()` format version.
+- **API**: `/api/theia/sessions` (owner-only, authenticated, no-store):
+  `GET` list, `GET ?keys=1` wrapped-key inventory only, `GET /:id`, `PUT /:id`,
+  `DELETE /:id?vk_version=…`. Thread ids are validated (`[A-Za-z0-9_-]{8,80}`),
+  wrapped key and payload shapes are checked with the shared vault primitives,
+  payload wire chars are capped at 1,000,000 (below D1's ~2 MB row limit;
+  over-cap returns **413 `payload_too_large`** before any write), accounts are
+  capped at 200 sessions / 12,000,000 chars total. `PUT` rejects a stale
+  `vk_version` with **409 `vault_key_changed`**; an optional `base_updated_at`
+  returns **409 `conflict`** when the server row is newer. `DELETE` requires
+  the current `vk_version`. Handlers never decrypt or log payloads.
+- **VK rotation**: `PUT /api/vault/keys` and
+  `POST /api/vault/keys/revoke-device` require the complete
+  `theia_session_keys` inventory (`id`, new `item_key_wrapped`,
+  `item_key_wrapped_before`) and rewrap every Theia session row and bump its
+  `vk_version` atomically with the envelope; missing/incomplete/stale
+  inventories fail without changing anything. Future rotations therefore cannot
+  leave stale `theia_sessions` rows behind. Legacy rows already at an old
+  version are documented as needing an explicit cleanup/replacement path.
+  The client surfaces an oversized thread as status `too_large` (translated
+  "Chat too large to sync") without retry loops; the next edit may retry.
+- **Vault posture**: sync uses the in-memory VK from the vault session. While
+  the vault is locked, sync is skipped with status `locked` (no network call,
+  no error spam); local persistence continues unaffected. If the VK version is
+  stale (remote rows or server replies disagree with the local version), sync
+  stops with status `stale` and the UI asks the user to unlock the vault again
+  instead of silently overwriting anything.
+- **Merge policy** (last-write-wins by encrypted client `updatedAt`, with
+  explicit conflict handling):
+  - local-only threads upload; remote-only threads download with their original
+    title/timestamps/archive flag;
+  - when both exist, a newer remote is adopted locally; otherwise the local copy
+    is uploaded (`base_updated_at` uses the last synced server `updated_at`);
+  - if both sides changed since the last sync, the losing copy is preserved as
+    an archived local duplicate titled `Conflict copy: …` and counted in the UI
+    (`conflict` indicator); a local fork is never silently dropped;
+  - unchanged threads (same `updatedAt`) are skipped.
+  - Local thread deletion sends a best-effort `DELETE`; there are no deletion
+    tombstones yet, so if that request fails offline the server row can be
+    downloaded again on a later device/sync.
+- **UI integration**: `TheiaAgentChat` pushes after debounced local saves
+  (fire-and-forget; a failed push never breaks local persistence), runs a sync
+  on mount and whenever the vault unlocks, and passes sync status + conflict
+  count + a manual "Sync now" control to `TheiaThreadsSheet`. Statuses shown:
+  `locked`, `syncing`, `synced`, `offline`, `stale`, `error` (translated in
+  `public/locales/{en,ja}.json`, tokens-only styling).
+
+## 11. Open items
 
 - Whether to adopt the AG-UI-compatible harness contract internally at MVP and
   defer external harness registration until later.
@@ -444,13 +550,14 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - OpenUI component/function subset, prompt budget, and model-compliance
   evaluation for the chosen providers before generative UI is on by default.
 - Session storage transition from local IndexedDB to D1/Durable Object, plus
-  retention and format migration.
+  retention and format migration (chat thread sync to E2EE D1 rows is now in
+  place; VM/plugin state remains local).
 - Grant scope in Flaxia (account/person + built-in plugins; no organization
   hierarchy).
 - Final visual layout/component breakdown for the workspace shell.
 - Whether to expose Wisp proxy policy controls in Settings (per-account allowlist
   preview) once usage patterns are known.
-- Session sync semantics across devices (after MVP).
+- Session sync semantics across devices beyond chat threads (later).
 - Flaxia Auth's own Vault item-kind allowlist must also include
   `theia_provider_credential` before the `AUTH_AUTHORITY_MODE=flaxia-auth`
   rollout; this repo only covers the non-auth-authoritative/passthrough Vault

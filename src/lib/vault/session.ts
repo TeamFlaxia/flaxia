@@ -23,6 +23,7 @@ import {
 } from '../../../shared/vault/primitives.ts';
 import { createSrpProof } from '../auth-srp.ts';
 import {
+  fetchTheiaSessionKeys,
   fetchVaultItemKeys,
   fetchVaultKeys,
   registerSelfDevice,
@@ -118,14 +119,16 @@ export function generateRecoveryPhrase(): string {
 
 /**
  * Remember VK on this device so a reload reopens the vault without a prompt.
+ * `version` is the server's `vk_version` this VK belongs to, stored beside the
+ * wrapped VK so a later rotation makes auto-unlock fall back to the password.
  * `deviceId` pins the local record's id — used when the id must match a row
  * the server already knows (enable = self-registration, pairing = QR id).
  * Failures are swallowed: blocked storage costs auto-unlock, not the session.
  */
-async function rememberOnThisDevice(vk: Uint8Array, deviceId?: string): Promise<StoredDevice | null> {
+async function rememberOnThisDevice(vk: Uint8Array, version: number, deviceId?: string): Promise<StoredDevice | null> {
   try {
     const device = deviceId ? await createDevice(detectDeviceLabel(), deviceId) : await getOrCreateCurrentDevice();
-    await saveVaultKeyForDevice(device, vk);
+    await saveVaultKeyForDevice(device, vk, version);
     return device;
   } catch {
     // Private mode or a blocked storage API: this tab still holds VK, it just
@@ -176,7 +179,7 @@ export async function enableVault(password: string, recoveryPhrase: string): Pro
   if (res.status === 409) return { ok: false, error: 'already_exists' };
   if (!res.ok) return { ok: false, error: 'failed' };
 
-  await rememberOnThisDevice(vk, deviceId);
+  await rememberOnThisDevice(vk, 1, deviceId);
   setVaultKey(vk, 1);
   return { ok: true };
 }
@@ -210,13 +213,14 @@ export async function unlockVault(password: string): Promise<UnlockResult> {
       kdf_params: keys.kdf_params,
       wrapped_vk: keys.wrapped_vk,
     });
-    const device = await rememberOnThisDevice(vk);
+    const version = keys.vk_version as number;
+    const device = await rememberOnThisDevice(vk, version);
     // Vaults provisioned at signup have no Flaxia device row yet. Register
     // this device on the first password unlock so auto-unlock works later.
     if (device && !keys.devices?.some((entry) => entry.id === device.id && entry.state === 'active')) {
       await registerSelfDevice(device.id, device.label);
     }
-    setVaultKey(vk, keys.vk_version ?? null);
+    setVaultKey(vk, version);
     return 'ok';
   } catch (error) {
     return isEnvelopeShapeError(error) ? 'malformed' : 'wrong';
@@ -236,9 +240,9 @@ export async function tryDeviceUnlock(): Promise<boolean> {
       !keys.devices?.some((device) => device.id === deviceId && device.state === 'active')
     )
       return false;
-    const vk = await unlockWithDevice();
+    const vk = await unlockWithDevice(deviceId, keys.vk_version);
     if (!vk) return false;
-    setVaultKey(vk, keys.vk_version);
+    setVaultKey(vk, keys.vk_version as number);
     return true;
   } catch {
     return false;
@@ -273,8 +277,9 @@ export async function adoptPairedVaultKey(
       !keys.devices?.some((device) => device.id === pairingId && device.state === 'active')
     )
       return false;
-    await rememberOnThisDevice(vk, pairingId);
-    setVaultKey(vk, keys.vk_version);
+    const version = keys.vk_version as number;
+    await rememberOnThisDevice(vk, version, pairingId);
+    setVaultKey(vk, version);
     return true;
   } catch {
     return false;
@@ -283,9 +288,10 @@ export async function adoptPairedVaultKey(
 
 /**
  * Revoke a device and rotate VK. The caller must already hold VK (the settings
- * UI only shows this on an unlocked device); every item key is re-wrapped under
- * the new VK before the server swaps the envelope and deletes the row. Payloads
- * are intentionally never rewritten.
+ * UI only shows this on an unlocked device); every vault item key and every
+ * Theia session key is re-wrapped under the new VK before the server swaps the
+ * envelope and deletes the row atomically. Payloads are never rewritten, and a
+ * missing key inventory aborts rather than orphaning rows at the old version.
  */
 export async function revokeDeviceWithRotation(
   deviceId: string,
@@ -309,18 +315,37 @@ export async function revokeDeviceWithRotation(
   const proof = await createSrpProof(password);
   if (!proof) return false;
 
-  const items = await fetchVaultItemKeys();
-  // Rotation must include every item. Treat an unavailable inventory as a
-  // failed operation rather than sending an empty rewrap list to the server.
-  if (!items) return false;
+  const [items, sessions] = await Promise.all([fetchVaultItemKeys(), fetchTheiaSessionKeys()]);
+  // Rotation must include every item and every Theia session. Treat an
+  // unavailable inventory as a failed operation rather than sending a partial
+  // rewrap list to the server.
+  if (!items || !sessions) return false;
+  if (sessions.some((session) => session.vk_version !== keys.vk_version)) return false;
   const newVk = generateVaultKey();
-  const rewrapped = await Promise.all(
-    items.map(async (item) => ({
-      item_id: item.id,
-      item_key_wrapped: await rewrapItemKeyForVaultKey(currentVk, newVk, item.id, item.item_key_wrapped),
-      item_key_wrapped_before: item.item_key_wrapped,
-    })),
-  );
+  let rewrapped: Array<{ item_id: string; item_key_wrapped: string; item_key_wrapped_before: string }>;
+  let rewrappedSessions: Array<{ id: string; item_key_wrapped: string; item_key_wrapped_before: string }>;
+  try {
+    [rewrapped, rewrappedSessions] = await Promise.all([
+      Promise.all(
+        items.map(async (item) => ({
+          item_id: item.id,
+          item_key_wrapped: await rewrapItemKeyForVaultKey(currentVk, newVk, item.id, item.item_key_wrapped),
+          item_key_wrapped_before: item.item_key_wrapped,
+        })),
+      ),
+      Promise.all(
+        sessions.map(async (session) => ({
+          id: session.id,
+          item_key_wrapped: await rewrapItemKeyForVaultKey(currentVk, newVk, session.id, session.item_key_wrapped),
+          item_key_wrapped_before: session.item_key_wrapped,
+        })),
+      ),
+    ]);
+  } catch {
+    // A wrapped key that cannot be opened under the current VK (for example a
+    // legacy stale row) must abort rotation before the envelope is replaced.
+    return false;
+  }
 
   const salt = generateVaultSalt();
   const wrapped_vk = await rewrapVaultKeyForPassword(newVk, password, salt, keys.kdf_params);
@@ -341,11 +366,13 @@ export async function revokeDeviceWithRotation(
     wrapped_vk,
     recovery_blob,
     item_keys: rewrapped,
+    theia_session_keys: rewrappedSessions,
   });
   if (!ok) return false;
 
-  setVaultKey(newVk, keys.vk_version + 1);
+  const nextVersion = keys.vk_version + 1;
+  setVaultKey(newVk, nextVersion);
   const device = await getOrCreateCurrentDevice();
-  await saveVaultKeyForDevice(device, newVk);
+  await saveVaultKeyForDevice(device, newVk, nextVersion);
   return true;
 }
