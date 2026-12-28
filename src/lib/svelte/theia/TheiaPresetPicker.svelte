@@ -149,15 +149,16 @@ function onWindowKeyDown(event: KeyboardEvent): void {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    max-width: min(200px, 50vw);
-    border: 1px solid var(--border);
+    max-width: min(190px, 48vw);
+    border: 0;
     border-radius: var(--radius-pill);
-    background: var(--bg-secondary);
+    background: var(--bg-elevated);
     color: var(--text-secondary);
-    padding: 5px 10px;
+    padding: 6px 11px;
     font: inherit;
     font-size: 0.78rem;
     font-weight: 600;
+    box-shadow: var(--shadow-xs);
     cursor: pointer;
     transition: background var(--duration-fast) var(--ease-standard);
   }
@@ -202,18 +203,16 @@ function onWindowKeyDown(event: KeyboardEvent): void {
     max-height: 380px;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
+    border-radius: 22px;
     background: var(--bg-elevated);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
     padding: 8px;
   }
   .theia-preset-group-label {
     padding: 0 2px;
     color: var(--text-muted);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: 0.72rem;
+    font-weight: 600;
   }
   .theia-preset-list {
     list-style: none;
@@ -231,7 +230,7 @@ function onWindowKeyDown(event: KeyboardEvent): void {
     gap: 8px;
     width: 100%;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: 14px;
     background: none;
     color: var(--text-primary);
     padding: 8px;

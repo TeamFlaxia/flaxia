@@ -58,6 +58,7 @@ let running = $state(false);
 let liveText = $state('');
 let errorText = $state<string | null>(null);
 let events = $state.raw<TheiaSessionEvent[]>([]);
+let optionsOpen = $state(false);
 let customPresets = $state.raw<TheiaAgentPreset[]>([]);
 let activePresetId = $state(getTheiaActivePresetId() ?? THEIA_BUILTIN_AGENT_PRESETS[0].id);
 let selectedModel = $state<string | null>(credentialId ? getTheiaSelectedModel(credentialId) : null);
@@ -99,7 +100,6 @@ const effectiveModel = $derived(
 );
 const hasModel = $derived(effectiveModel.length > 0);
 const canSend = $derived(!running && credential !== null && hasModel && input.trim().length > 0);
-const canStop = $derived(running);
 
 $effect(() => {
   if (credentialId === lastCredentialId) return;
@@ -170,6 +170,7 @@ async function send(): Promise<void> {
   running = true;
   errorText = null;
   liveText = '';
+  optionsOpen = false;
   input = '';
   const controller = new AbortController();
   abortController = controller;
@@ -226,14 +227,19 @@ onDestroy(() => {
 </script>
 
 <div class="theia-agent">
+  <TheiaChatTranscript entries={transcript} {liveText} {running} />
+
   {#if !guestRunning}
     <p class="theia-hint theia-hint--soft">{$translate('theia.agent_guest_hint')}</p>
   {/if}
   {#if credential && !hasModel}
-    <p class="theia-hint theia-hint--soft">{$translate('theia.model_required_hint')}</p>
+    <p class="theia-hint">
+      {$translate('theia.model_required_hint')}
+      <button class="theia-hint-btn" type="button" onclick={() => (optionsOpen = true)}>
+        {$translate('theia.choose_model')}
+      </button>
+    </p>
   {/if}
-
-  <TheiaChatTranscript entries={transcript} {liveText} {running} />
 
   {#if pendingApproval}
     <TheiaApprovalCard request={pendingApproval.request} {alwaysAsk} onDecide={decideApproval} />
@@ -243,6 +249,22 @@ onDestroy(() => {
     <p class="theia-error" role="alert">{$translate('theia.agent_error')}: {errorText}</p>
   {/if}
 
+  {#if optionsOpen}
+    <div class="theia-composer-options" role="group" aria-label={$translate('theia.composer_options')}>
+      <TheiaPresetPicker {userId} activePresetId={activePreset.id} disabled={running} onSelect={selectPreset} />
+      {#if credential}
+        <TheiaModelPicker
+          {credentialId}
+          {credential}
+          model={effectiveModel}
+          {ticketProvider}
+          disabled={running}
+          onSelect={selectModel}
+        />
+      {/if}
+    </div>
+  {/if}
+
   <form
     class="theia-composer"
     onsubmit={(event) => {
@@ -250,96 +272,207 @@ onDestroy(() => {
       void send();
     }}
   >
+    <button
+      class="theia-plus-btn"
+      class:is-open={optionsOpen}
+      type="button"
+      aria-expanded={optionsOpen}
+      aria-label={$translate('theia.composer_options')}
+      title={$translate('theia.composer_options')}
+      onclick={() => (optionsOpen = !optionsOpen)}
+    >
+      <span class="theia-plus-glyph" aria-hidden="true"></span>
+    </button>
     <label class="theia-sr-only" for="theia-agent-input">{$translate('theia.agent')}</label>
     <textarea
       id="theia-agent-input"
       class="theia-agent-input"
       bind:value={input}
-      placeholder={$translate('theia.agent_placeholder')}
-      rows="2"
+      placeholder={$translate('theia.message_placeholder')}
+      rows="1"
       disabled={running}
     ></textarea>
-    <div class="theia-composer-toolbar">
-      <div class="theia-composer-pickers">
-        <TheiaPresetPicker {userId} activePresetId={activePreset.id} disabled={running} onSelect={selectPreset} />
-        {#if credential}
-          <TheiaModelPicker
-            {credentialId}
-            {credential}
-            model={effectiveModel}
-            {ticketProvider}
-            disabled={running}
-            onSelect={selectModel}
-          />
-        {/if}
-      </div>
-      <div class="theia-agent-actions">
-        <button class="theia-btn theia-btn--primary" type="submit" disabled={!canSend}>
-          {$translate('theia.send')}
-        </button>
-        <button class="theia-btn theia-btn--danger" type="button" onclick={stop} disabled={!canStop}>
-          {$translate('theia.stop')}
-        </button>
-      </div>
-    </div>
+    {#if running}
+      <button
+        class="theia-send-btn theia-send-btn--stop"
+        type="button"
+        onclick={stop}
+        aria-label={$translate('theia.stop')}
+        title={$translate('theia.stop')}
+      >
+        <span class="theia-stop-glyph" aria-hidden="true"></span>
+      </button>
+    {:else}
+      <button
+        class="theia-send-btn"
+        type="submit"
+        disabled={!canSend}
+        aria-label={$translate('theia.send')}
+        title={$translate('theia.send')}
+      >
+        <span aria-hidden="true">{@html iconMarkup('send', { width: '18', height: '18' })}</span>
+      </button>
+    {/if}
   </form>
 </div>
 
 <style>
   .theia-agent {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
   .theia-hint {
     margin: 0;
+    align-self: center;
+    max-width: 420px;
     color: var(--text-muted);
-    font-size: 0.85rem;
+    font-size: 0.82rem;
     line-height: 1.45;
+    text-align: center;
   }
-  .theia-hint--soft {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg-secondary);
-    padding: 8px 12px;
+  .theia-hint-btn {
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    padding: 4px 12px;
+    margin-left: 4px;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .theia-hint-btn:hover {
+    background: var(--bg-hover);
   }
   .theia-error {
     margin: 0;
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-lg);
+    border-radius: 18px;
     background: var(--danger-soft);
     color: var(--danger-text);
-    padding: 8px 12px;
+    padding: 10px 14px;
     font-size: 0.85rem;
+    line-height: 1.45;
+    text-align: center;
     white-space: pre-wrap;
     word-break: break-word;
   }
+  .theia-composer-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    border-radius: var(--radius-pill);
+    background: var(--bg-tertiary);
+    padding: 5px;
+  }
   .theia-composer {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    align-items: flex-end;
+    gap: 6px;
     border: 1px solid var(--border);
-    border-radius: 22px;
+    border-radius: 28px;
     background: var(--bg-elevated);
-    padding: 10px 12px 8px;
+    padding: 6px;
     box-shadow: var(--shadow-sm);
   }
   .theia-composer:focus-within {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
+  .theia-plus-btn,
+  .theia-send-btn {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+  .theia-plus-btn:hover,
+  .theia-plus-btn.is-open {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .theia-plus-btn:focus-visible,
+  .theia-send-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .theia-plus-glyph {
+    position: relative;
+    width: 14px;
+    height: 14px;
+  }
+  .theia-plus-glyph::before,
+  .theia-plus-glyph::after {
+    content: '';
+    position: absolute;
+    border-radius: 2px;
+    background: currentColor;
+  }
+  .theia-plus-glyph::before {
+    left: 6px;
+    top: 0;
+    width: 2px;
+    height: 14px;
+  }
+  .theia-plus-glyph::after {
+    left: 0;
+    top: 6px;
+    width: 14px;
+    height: 2px;
+  }
+  .theia-send-btn {
+    background: var(--primary);
+    color: var(--primary-fg);
+  }
+  .theia-send-btn:hover:not(:disabled) {
+    background: var(--primary-hover);
+  }
+  .theia-send-btn:disabled {
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+    opacity: 0.7;
+    cursor: not-allowed;
+  }
+  .theia-send-btn--stop {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+  }
+  .theia-send-btn--stop:hover {
+    background: var(--bg-hover);
+  }
+  .theia-stop-glyph {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: currentColor;
+  }
   .theia-agent-input {
-    width: 100%;
-    min-height: 44px;
-    max-height: 160px;
+    flex: 1;
+    min-width: 0;
+    min-height: 24px;
+    max-height: 120px;
     overflow: auto;
     border: 0;
     background: none;
     color: var(--text-primary);
-    padding: 6px 4px;
+    padding: 9px 2px;
     font: inherit;
     font-size: 0.95rem;
-    line-height: 1.5;
+    line-height: 1.45;
     resize: none;
   }
   .theia-agent-input:focus {
@@ -347,60 +480,6 @@ onDestroy(() => {
   }
   .theia-agent-input::placeholder {
     color: var(--text-muted);
-  }
-  .theia-composer-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .theia-composer-pickers {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-  .theia-agent-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-    margin-left: auto;
-  }
-  .theia-btn {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    padding: 7px 16px;
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .theia-btn:hover:not(:disabled) {
-    background: var(--bg-hover);
-  }
-  .theia-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .theia-btn--primary {
-    border-color: var(--primary);
-    background: var(--primary);
-    color: var(--primary-fg);
-  }
-  .theia-btn--primary:hover:not(:disabled) {
-    background: var(--primary-hover);
-  }
-  .theia-btn--danger {
-    border-color: var(--danger);
-    color: var(--danger-text);
-  }
-  .theia-btn--danger:hover:not(:disabled) {
-    background: var(--danger-soft);
   }
   .theia-sr-only {
     position: absolute;

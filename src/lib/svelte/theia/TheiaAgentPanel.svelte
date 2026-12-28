@@ -164,52 +164,60 @@ onMount(() => {
 
 <style>
   .theia-panel {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
   .theia-panel-note {
     margin: 0;
+    padding: 32px 12px;
     color: var(--text-muted);
     font-size: 0.88rem;
+    text-align: center;
   }
   .theia-panel-hint {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--bg-secondary);
-    padding: 18px 16px;
+    align-items: center;
+    gap: 12px;
+    padding: 36px 16px;
+    text-align: center;
   }
   .theia-hint-glyph {
-    display: inline-flex;
-    color: var(--accent-text);
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
     line-height: 0;
   }
   .theia-hint {
     margin: 0;
+    max-width: 320px;
     color: var(--text-secondary);
-    font-size: 0.9rem;
+    font-size: 0.92rem;
     line-height: 1.5;
   }
   .theia-button {
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-pill);
-    background: var(--bg-elevated);
+    background: var(--bg-tertiary);
     color: var(--text-primary);
-    padding: 7px 16px;
+    padding: 8px 16px;
     font: inherit;
     font-size: 0.85rem;
     font-weight: 600;
+    box-shadow: var(--shadow-xs);
     cursor: pointer;
   }
   .theia-button:hover {
     background: var(--bg-hover);
   }
   .theia-button--primary {
-    border-color: var(--primary);
     background: var(--primary);
     color: var(--primary-fg);
   }
@@ -218,13 +226,13 @@ onMount(() => {
   }
   .theia-error {
     margin: 0;
-    border: 1px solid var(--danger);
-    border-radius: var(--radius-lg);
+    border-radius: 18px;
     background: var(--danger-soft);
     color: var(--danger-text);
-    padding: 8px 12px;
+    padding: 10px 14px;
     white-space: pre-wrap;
     word-break: break-word;
+    text-align: center;
     font-size: 0.85rem;
   }
 </style>

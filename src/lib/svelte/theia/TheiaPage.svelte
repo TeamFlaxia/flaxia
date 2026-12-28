@@ -1,8 +1,9 @@
 <script lang="ts">
-// Theia workspace page: Fuse-inspired, chat-centered shell. The Alpine workspace
-// boots automatically (unless disabled in Settings > Theia); the top pill tab
-// bar switches between Chat, Activity, Goals and Apps while keeping every tab
-// panel mounted so the chat session and live events survive switches.
+// Theia workspace page: a calm, Muse-like chat shell. The Alpine workspace
+// boots automatically (unless disabled in Settings > Theia); a compact icon
+// pill switches Chat, Activity, Goals and Apps while every panel stays
+// mounted so the live session and events survive tab switches. The tab bar
+// stays at the top because Flaxia's own bottom navigation lives below.
 import { onMount } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { type IconName, iconMarkup } from '../../icons.ts';
@@ -72,9 +73,14 @@ const statusMessage = $derived(
       ? $translate('theia.workspace_starting')
       : $translate('theia.status_idle')),
 );
+const runtimeError = $derived(status.phase === 'error' || status.phase === 'unsupported');
 
 function openSettings(): void {
   void navigate('/settings?category=theia');
+}
+
+function goHome(): void {
+  void navigate('/home');
 }
 
 function selectTab(tab: TheiaTab): void {
@@ -153,33 +159,21 @@ onMount(() => {
 
 <section class="theia-page" aria-label={$translate('theia.title')}>
   <header class="theia-header">
+    <button class="theia-round-btn" type="button" onclick={goHome} aria-label={$translate('nav.home')} title={$translate('nav.home')}>
+      <span aria-hidden="true">{@html iconMarkup('home', { width: '19', height: '19' })}</span>
+    </button>
     <div class="theia-agent-head">
-      <div class="theia-avatar" aria-hidden="true">T</div>
-      <div class="theia-agent-meta">
-        <div class="theia-live-row">
-          <h1 class="theia-agent-name">Theia</h1>
-          <span class="theia-live-dot" data-tone={headerStatus.tone} aria-hidden="true"></span>
-          <span class="theia-live-text">{$translate(headerStatus.key)}</span>
-          {#if headerStatus.needsSettings}
-            <button class="theia-header-link" type="button" onclick={openSettings}>
-              {$translate('theia.open_settings')}
-            </button>
-          {/if}
-        </div>
-        <p class="theia-subtitle">{$translate('theia.subtitle')}</p>
+      <div class="theia-avatar" aria-hidden="true">
+        T
+        <span class="theia-live-dot" data-tone={headerStatus.tone}></span>
       </div>
+      <h1 class="theia-agent-name">Theia</h1>
+      <span class="theia-sr-only" role="status" aria-live="polite">{$translate(headerStatus.key)}</span>
     </div>
+    <button class="theia-pill-action" type="button" onclick={openSettings}>
+      {$translate('theia.settings_pill')}
+    </button>
   </header>
-
-  {#if !running}
-    <div class="theia-status" role="status" aria-live="polite">
-      <span class="theia-phase" data-phase={status.phase}>{status.phase}</span>
-      <span class="theia-status-message">{statusMessage}</span>
-      {#if typeof status.progress === 'number'}
-        <span class="theia-progress" aria-hidden="true">{Math.round(status.progress * 100)}%</span>
-      {/if}
-    </div>
-  {/if}
 
   <div class="theia-tabs" role="tablist" aria-label={$translate('theia.title')}>
     {#each TABS as tab, index (tab.id)}
@@ -191,12 +185,13 @@ onMount(() => {
         role="tab"
         aria-selected={activeTab === tab.id}
         aria-controls={`theia-tabpanel-${tab.id}`}
+        aria-label={$translate(tab.labelKey)}
+        title={$translate(tab.labelKey)}
         tabindex={activeTab === tab.id ? 0 : -1}
         onclick={() => selectTab(tab.id)}
         onkeydown={(event) => onTabKeydown(event, index)}
       >
-        <span class="theia-tab-icon" aria-hidden="true">{@html iconMarkup(tab.icon, { width: '16', height: '16' })}</span>
-        <span class="theia-tab-label">{$translate(tab.labelKey)}</span>
+        <span class="theia-tab-icon" aria-hidden="true">{@html iconMarkup(tab.icon, { width: '19', height: '19' })}</span>
       </button>
     {/each}
   </div>
@@ -205,10 +200,22 @@ onMount(() => {
     <p class="theia-notice" role="note">{notice}</p>
   {/if}
 
+  {#if runtimeError}
+    <div class="theia-notice-row" role="status">
+      <span class="theia-notice-text">{$translate(headerStatus.key)}</span>
+      {#if status.message}
+        <span class="theia-notice-text">{$translate('theia.agent_error')}: {statusMessage}</span>
+      {/if}
+      <button class="theia-link-pill" type="button" onclick={openSettings}>
+        {$translate('theia.open_settings')}
+      </button>
+    </div>
+  {/if}
+
   {#if !autoLoadEnabled}
-    <div class="theia-hint-row" role="note">
-      <p class="theia-hint">{$translate('theia.auto_load_disabled_hint')}</p>
-      <button class="theia-link-button" type="button" onclick={openSettings}>
+    <div class="theia-notice-row" role="note">
+      <span class="theia-notice-text">{$translate('theia.auto_load_disabled_hint')}</span>
+      <button class="theia-link-pill" type="button" onclick={openSettings}>
         {$translate('theia.open_settings')}
       </button>
     </div>
@@ -217,7 +224,7 @@ onMount(() => {
   <div class="theia-tab-panels">
     <div
       id="theia-tabpanel-chat"
-      class="theia-tab-panel"
+      class="theia-tab-panel theia-tab-panel--chat"
       role="tabpanel"
       aria-labelledby="theia-tab-chat"
       hidden={activeTab !== 'chat'}
@@ -268,71 +275,77 @@ onMount(() => {
   .theia-page {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
     width: 100%;
-    max-width: 900px;
+    max-width: 600px;
     margin: 0 auto;
-    padding: 16px;
+    min-height: calc(100dvh - var(--bottom-nav-h, 0px) - 2rem);
+    padding: 4px 2px 6px;
     box-sizing: border-box;
     color: var(--text-primary);
     font-family: var(--font-sans);
   }
   .theia-header {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
+    padding: 2px;
+  }
+  .theia-round-btn {
+    justify-self: start;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-xs);
+    cursor: pointer;
+  }
+  .theia-round-btn:hover {
+    background: var(--bg-hover);
+  }
+  .theia-round-btn:focus-visible,
+  .theia-pill-action:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .theia-agent-head {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 12px;
+    gap: 6px;
     min-width: 0;
   }
   .theia-avatar {
-    flex-shrink: 0;
+    position: relative;
     display: grid;
     place-items: center;
-    width: 46px;
-    height: 46px;
-    border: 1px solid var(--border);
-    border-radius: 16px 16px 16px 6px;
+    width: 44px;
+    height: 44px;
+    border-radius: 15px;
     background: var(--accent-soft);
     color: var(--accent-text);
     font-family: var(--font-display);
-    font-size: 1.3rem;
+    font-size: 1.25rem;
     font-weight: 700;
-    box-shadow: var(--shadow-xs);
-  }
-  .theia-agent-meta {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .theia-live-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .theia-agent-name {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.2rem;
-    font-weight: 700;
-    line-height: 1.2;
   }
   .theia-live-dot {
-    flex-shrink: 0;
-    width: 8px;
-    height: 8px;
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 12px;
+    height: 12px;
+    box-sizing: border-box;
     border-radius: var(--radius-pill);
+    border: 2px solid var(--bg-primary);
     background: var(--text-muted);
   }
   .theia-live-dot[data-tone='ready'] {
     background: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
   }
   .theia-live-dot[data-tone='starting'] {
     background: var(--accent);
@@ -344,28 +357,29 @@ onMount(() => {
   .theia-live-dot[data-tone='danger'] {
     background: var(--danger);
   }
-  .theia-live-text {
-    color: var(--text-secondary);
-    font-size: 0.88rem;
+  .theia-agent-name {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.2;
   }
-  .theia-header-link {
-    border: 1px solid var(--border);
+  .theia-pill-action {
+    justify-self: end;
+    height: 38px;
+    border: 0;
     border-radius: var(--radius-pill);
     background: var(--bg-elevated);
-    color: var(--accent-text);
-    padding: 3px 11px;
+    color: var(--text-primary);
+    padding: 0 16px;
     font: inherit;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 600;
+    box-shadow: var(--shadow-xs);
     cursor: pointer;
   }
-  .theia-header-link:hover {
+  .theia-pill-action:hover {
     background: var(--bg-hover);
-  }
-  .theia-subtitle {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: 0.82rem;
   }
   @keyframes theia-pulse {
     0%,
@@ -381,68 +395,39 @@ onMount(() => {
       animation: none;
     }
   }
-  .theia-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    align-self: flex-start;
-    max-width: 100%;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--bg-secondary);
-    padding: 5px 12px;
-    color: var(--text-secondary);
-    font-size: 0.8rem;
-  }
-  .theia-phase {
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent-text);
-    padding: 1px 9px;
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
   .theia-tabs {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 4px;
     align-self: center;
-    max-width: 100%;
-    overflow-x: auto;
-    border: 1px solid var(--border);
+    width: min(280px, 100%);
     border-radius: var(--radius-pill);
-    background: var(--bg-elevated);
-    padding: 4px;
-    box-shadow: var(--shadow-sm);
+    background: var(--bg-tertiary);
+    padding: 5px;
+    box-sizing: border-box;
   }
   .theia-tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    flex: 1;
+    display: grid;
+    place-items: center;
+    height: 40px;
     border: 0;
     border-radius: var(--radius-pill);
-    background: none;
-    color: var(--text-secondary);
-    padding: 8px 16px;
-    font: inherit;
-    font-size: 0.9rem;
-    font-weight: 600;
-    white-space: nowrap;
+    background: transparent;
+    color: var(--text-muted);
     cursor: pointer;
     transition:
       background var(--duration-fast) var(--ease-standard),
       color var(--duration-fast) var(--ease-standard);
   }
   .theia-tab:hover {
-    background: var(--bg-hover);
     color: var(--text-primary);
   }
   .theia-tab.is-active {
-    background: var(--accent-soft);
-    color: var(--accent-text);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-xs);
   }
   .theia-tab:focus-visible {
     outline: 2px solid var(--accent);
@@ -452,47 +437,73 @@ onMount(() => {
     display: inline-flex;
     line-height: 0;
   }
-  .theia-notice {
-    margin: 0;
-    border: 1px solid var(--warning);
-    border-radius: var(--radius-xl);
-    background: var(--bg-secondary);
-    padding: 10px 12px;
-    color: var(--text-secondary);
-    font-size: 0.86rem;
-  }
-  .theia-hint-row {
+  .theia-notice,
+  .theia-notice-row {
+    align-self: center;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--bg-secondary);
-    padding: 10px 12px;
-  }
-  .theia-hint {
+    justify-content: center;
+    gap: 8px;
+    max-width: 100%;
     margin: 0;
-    color: var(--text-muted);
-    font-size: 0.85rem;
+    border-radius: 18px;
+    background: var(--bg-tertiary);
+    padding: 8px 14px;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    line-height: 1.4;
+    text-align: center;
   }
-  .theia-link-button {
-    border: 1px solid var(--border);
+  .theia-notice-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .theia-link-pill {
+    border: 0;
     border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     color: var(--text-primary);
-    padding: 5px 12px;
+    padding: 4px 12px;
     font: inherit;
-    font-size: 0.82rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    box-shadow: var(--shadow-xs);
     cursor: pointer;
   }
-  .theia-link-button:hover {
+  .theia-link-pill:hover {
     background: var(--bg-hover);
+  }
+  .theia-tab-panels {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .theia-tab-panel {
     min-width: 0;
   }
   .theia-tab-panel[hidden] {
     display: none;
+  }
+  .theia-tab-panel--chat {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .theia-tab-panel--chat[hidden] {
+    display: none;
+  }
+  .theia-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 </style>
