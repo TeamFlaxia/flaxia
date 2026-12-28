@@ -238,8 +238,9 @@ describe('experimental LLM forwarder', () => {
     assert.deepEqual(await noTicket.json(), { error: 'wisp_unauthorized' });
     assert.equal(noTicket.headers.get('Access-Control-Allow-Origin'), ORIGIN);
 
+    const tamper = ticket.endsWith('x') ? 'y' : 'x';
     const tampered = await handleLlmRequest(
-      llmRequest('/llm/openrouter/models', { method: 'GET', ticket: `${ticket.slice(0, -1)}x` }),
+      llmRequest('/llm/openrouter/models', { method: 'GET', ticket: `${ticket.slice(0, -1)}${tamper}` }),
       PROD_ENV,
       deps,
     );
