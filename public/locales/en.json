@@ -1716,5 +1716,6 @@
   "theia.sync_status_offline": "Offline",
   "theia.sync_status_stale": "Unlock the vault again",
   "theia.sync_status_error": "Sync error",
+  "theia.sync_status_too_large": "Chat too large to sync",
   "theia.sync_conflicts": "{count} conflict copies archived"
 }

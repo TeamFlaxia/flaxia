@@ -1716,5 +1716,6 @@
   "theia.sync_status_offline": "オフライン",
   "theia.sync_status_stale": "Vault を再度ロック解除してください",
   "theia.sync_status_error": "同期エラー",
+  "theia.sync_status_too_large": "チャットが大きすぎて同期できません",
   "theia.sync_conflicts": "競合コピーを {count} 件アーカイブしました"
 }
