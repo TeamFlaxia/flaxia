@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Next: Mail/Search/OpenUI/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -95,8 +95,24 @@
 - **Chat** keeps Vault credential selection and model gating; the transcript and
   composer are restyled (soft accent user bubbles, clean assistant text, inline
   tool/approval cards, pill composer with Send/Stop), preserving abort,
-  approvals, streaming and model-error handling. A "plan this goal" request from
-  Goals switches to Chat with a prefilled prompt (not auto-sent).
+  approvals, streaming and model-error handling. The composer has pill
+  **model** and **agent preset** pickers:
+  - the model picker fetches the active connection's provider model list
+    through the Wisp forwarder (`/models` family: OpenCode Go
+    `openai/v1/models`, CommandCode/OpenRouter/BYOM `models`), supports
+    case-insensitive search when the catalog is large, shows loading/error/empty
+    states with retry, and persists the selected model per credential
+    (`flaxia_theia_model_selection`). Catalog failures never block sending with
+    the saved/default model; the selection applies to the next request.
+  - the agent preset picker switches per-session presets (`flaxia_theia_active_preset`):
+    built-in **Standard** (persona + `run_command`, max 8 steps), **Plan** and
+    **Chat** (no workspace tools, 1 step), plus account-scoped custom presets
+    stored locally in `localStorage` (`flaxia_theia_presets:<userId>`). A preset
+    sets the system prompt, tool allowlist (tools outside the allowlist are
+    refused and reported back to the model), default model and max steps.
+    Custom presets are created/edited/deleted in Settings > Theia.
+  - a "plan this goal" request from Goals switches to Chat with a prefilled
+    prompt (not auto-sent).
 - **Activity** renders a compact timeline from the session event log (turn
   start/end incl. aborted/max-steps/error, user/assistant turns, paired tool
   call/result cards with ok/error pills, approval asked/decided decisions and
@@ -110,11 +126,11 @@
   (provider + default model, never the key), the built-in plugin manifests
   (`Dev` active, Mail/Search/Video planned) and a Memory placeholder ("not
   implemented yet").
-- Model tokens/model connections and OS (Alpine workspace) settings live in
-  **Settings > Theia** (signed-in, preferences group; deep link
-  `/settings?category=theia`): Personal Vault unlock, encrypted BYOK
-  connections and active-connection selection, the auto-load toggle, and
-  workspace disk info/reset.
+- Model tokens/model connections, agent presets and OS (Alpine workspace)
+  settings live in **Settings > Theia** (signed-in, preferences group; deep
+  link `/settings?category=theia`): Personal Vault unlock, encrypted BYOK
+  connections and active-connection selection, built-in/custom agent presets,
+  the auto-load toggle, and workspace disk info/reset.
 - The Alpine workspace **auto-loads on opening `/theia` by default**; the
   toggle in Settings > Theia turns it off.
 - Hidden behind the experimental-features flag at first
@@ -299,7 +315,11 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - All provider integrations are **experimental** for now: behind the
   experimental settings flag, with clear labels, and the forwarder endpoints
   live alongside the experimental Wisp features. Provider/model metadata comes
-  from presets plus optional `/models` fetch.
+  from presets plus optional `/models` fetch. The chat composer fetches the
+  active connection's `/models` list via the forwarder (with the same
+  ticket/key headers as chat completions) and lets the user pick the model for
+  the next request; the selected model is stored per credential and overrides
+  the connection's `defaultModel`.
 - Model adapters are plugins, so providers/models/base URLs can be added without
   touching the agent loop. OpenAI chat/tool-calling is the baseline shape;
   Anthropic Messages adapters are needed for OpenCode Go / CommandCode models
