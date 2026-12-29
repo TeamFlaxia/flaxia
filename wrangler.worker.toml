@@ -50,8 +50,9 @@ binding = "BUCKET"
 bucket_name = "flaxia-content"
 
 [triggers]
-crons = ["0 4 * * *", "30 4 * * *", "0 * * * *"]
+crons = ["0 4 * * *", "30 4 * * *", "0 * * * *", "*/5 * * * *"]
 # 30 4 * * * prunes expired ActivityPub dead letters (delivery is unaffected).
+# */5 * * * * publishes due scheduled posts.
 
 # The worker both consumes deliveries and produces the activities it has to
 # answer (Accept for a Follow, Undo, ...). Without the producer binding

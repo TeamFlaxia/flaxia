@@ -4,6 +4,7 @@ import { embedPost } from '../../../lib/crowd';
 import { clampLimit } from '../../../lib/pagination';
 import { EXACT_DUPLICATE_FILTER } from '../../../lib/post-visibility';
 import { runInBackground } from '../../../lib/scan/index';
+import { publishDueScheduledPosts } from '../../../lib/scheduled-posts';
 import { computeAuthorQuality, computeQualityScore, freshnessBoost, getTypeWeights } from '../../../lib/scoring';
 import { refreshUserTrustSafe } from '../../../lib/trust';
 import { enrichPostsForFeed } from '../../feed-enrichment';
@@ -116,6 +117,14 @@ feed.get('/posts', async (c) => {
     if (!c.env.DB) {
       console.error('Database not available');
       return c.json({ error: 'Database not available' }, 500);
+    }
+
+    // Lazy inclusion of due scheduled posts so the timeline does not wait for
+    // the next cron tick after a scheduled instant passes.
+    try {
+      await publishDueScheduledPosts(c.env);
+    } catch (error) {
+      console.error('Scheduled post publishing failed:', error);
     }
 
     // Reuse the user authMiddleware already resolved; only fall back if the
