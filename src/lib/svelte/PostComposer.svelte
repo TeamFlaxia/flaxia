@@ -10,6 +10,7 @@ import {
   encodeDraftVisibility,
   normalizeDraftVisibility,
 } from '../composer/draft-visibility.ts';
+import { extractPastedImageFiles, GIF_ACCEPT } from '../composer/gif-attach.ts';
 import {
   buildPollData,
   canShrinkMedia,
@@ -363,6 +364,20 @@ function onAttachClick(slot: string): void {
   fileInput.multiple = slot !== 'game';
   attachMenuOpen = false;
   fileInput.click();
+}
+
+function onGifClick(): void {
+  fileInput.accept = GIF_ACCEPT;
+  fileInput.multiple = true;
+  attachMenuOpen = false;
+  fileInput.click();
+}
+
+function onPaste(e: ClipboardEvent): void {
+  const files = extractPastedImageFiles(e.clipboardData);
+  if (files.length === 0) return;
+  e.preventDefault();
+  void onFilesPicked(files);
 }
 
 function formatMegabytes(bytes: number): string {
@@ -755,6 +770,7 @@ export function deleteAllDraftsPublic(): void {
   class:post-composer--dragover={dragOver}
   data-meter-state={char.state}
   style="--fx-progress: {progress};"
+  onpaste={onPaste}
 >
   <div class="composer-body">
     <div class="composer-header">
@@ -833,6 +849,15 @@ export function deleteAllDraftsPublic(): void {
             </div>
           {/if}
         </div>
+        <button
+          class="composer-file-button composer-gif-button"
+          type="button"
+          title={t('composer.attach_gif')}
+          aria-label={t('composer.attach_gif')}
+          onclick={onGifClick}
+        >
+          <span class="composer-gif-glyph" aria-hidden="true">GIF</span>
+        </button>
         <div class="composer-visibility-group">
           <button
             class="composer-file-button composer-visibility-toggle"
