@@ -1,11 +1,17 @@
-// Streaming filter that removes inline reasoning blocks (`<think>…</think>`)
-// from model output before it reaches deltas, history or the transcript.
-// Handles tags split across chunks and drops an unclosed think block at flush.
+// Streaming filter that separates inline reasoning blocks (`<think>…</think>`)
+// from model output. Visible text reaches deltas/history/transcript; reasoning
+// is delivered through the optional `onThinking` callback (live UI only).
+// Handles tags split across chunks and emits unclosed think content at flush.
+
+export interface TheiaThinkFilterOptions {
+  /** Receives reasoning text chunks (without `<think>` tags). */
+  onThinking?: (text: string) => void;
+}
 
 export interface TheiaThinkFilter {
   /** Filter one streamed chunk; returns the visible text that is safe to emit. */
   push(chunk: string): string;
-  /** Emit any trailing visible text; unclosed think blocks are dropped. */
+  /** Emit any trailing visible text; unclosed think blocks are dropped from output. */
   flush(): string;
 }
 
@@ -34,9 +40,14 @@ function trailingClosePrefix(text: string, max = 64): string {
   return '';
 }
 
-export function createTheiaThinkFilter(): TheiaThinkFilter {
+export function createTheiaThinkFilter(options: TheiaThinkFilterOptions = {}): TheiaThinkFilter {
+  const onThinking = options.onThinking;
   let buffer = '';
   let inThink = false;
+
+  const emitThinking = (text: string): void => {
+    if (text && onThinking) onThinking(text);
+  };
 
   const push = (chunk: string): string => {
     if (!chunk) return '';
@@ -46,11 +57,15 @@ export function createTheiaThinkFilter(): TheiaThinkFilter {
       if (inThink) {
         const close = CLOSE_TAG.exec(buffer);
         if (close) {
+          emitThinking(buffer.slice(0, close.index));
           buffer = buffer.slice(close.index + close[0].length);
           inThink = false;
           continue;
         }
-        buffer = trailingClosePrefix(buffer);
+        const keep = trailingClosePrefix(buffer);
+        const emit = buffer.slice(0, buffer.length - keep.length);
+        emitThinking(emit);
+        buffer = keep;
         return output;
       }
       const open = OPEN_TAG.exec(buffer);
@@ -73,6 +88,7 @@ export function createTheiaThinkFilter(): TheiaThinkFilter {
   };
 
   const flush = (): string => {
+    if (inThink) emitThinking(buffer);
     const output = inThink ? '' : buffer;
     buffer = '';
     inThink = false;

@@ -15,10 +15,12 @@ let {
   entries,
   liveText,
   running,
+  thinkingText = '',
 }: {
   entries: TheiaTranscriptEntry[];
   liveText: string;
   running: boolean;
+  thinkingText?: string;
 } = $props();
 
 const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
@@ -221,9 +223,15 @@ onDestroy(() => {
       </div>
     </div>
   {/if}
-  {#if running && !liveText}
+  {#if running && (!liveText || thinkingText)}
     <div class="theia-thinking-slot">
       <TheiaThinkingLoader phases={thinkingPhases} />
+      {#if thinkingText}
+        <details class="theia-card-details theia-thinking-card" open>
+          <summary>{$translate('theia.thinking')}</summary>
+          <pre class="theia-tool-detail theia-thinking-detail">{thinkingText}</pre>
+        </details>
+      {/if}
     </div>
   {/if}
   <div class="theia-sentinel" aria-hidden="true"></div>
@@ -442,9 +450,18 @@ onDestroy(() => {
   }
   .theia-thinking-slot {
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-start;
     align-self: flex-start;
+    gap: 8px;
     min-height: 34px;
+  }
+  .theia-thinking-card {
+    min-width: 0;
+    max-width: min(100%, 540px);
+  }
+  .theia-thinking-detail {
+    max-height: 180px;
   }
   .theia-jump {
     position: absolute;

@@ -364,6 +364,31 @@ describe('SSE streaming', () => {
     assert.equal(done?.type === 'done' ? done.content : null, 'Hello world');
   });
 
+  it('emits thinking-delta events for <think> and reasoning_content without polluting done text', async () => {
+    const { fetchImpl } = captureFetch(() =>
+      sseResponse(
+        'data: {"choices":[{"delta":{"content":"<think>secret reasoning</think>Hello"}}]}\n\n' +
+          'data: {"choices":[{"delta":{"reasoning_content":"more thought","content":" world"}}]}\n\n' +
+          'data: [DONE]\n\n',
+      ),
+    );
+    const events = await collect(
+      streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl)),
+    );
+    const thinking = events
+      .filter((event): event is { type: 'thinking-delta'; text: string } => event.type === 'thinking-delta')
+      .map((event) => event.text)
+      .join('');
+    assert.equal(thinking, 'secret reasoningmore thought');
+    const text = events
+      .filter((event): event is { type: 'text-delta'; text: string } => event.type === 'text-delta')
+      .map((event) => event.text)
+      .join('');
+    assert.equal(text, 'Hello world');
+    const done = events.find((event) => event.type === 'done');
+    assert.equal(done?.type === 'done' ? done.content : null, 'Hello world');
+  });
+
   it('parses chunks split across boundaries, multiline data, tool deltas, usage, finish and DONE', async () => {
     const sse = [
       ': keep-alive\r\n',

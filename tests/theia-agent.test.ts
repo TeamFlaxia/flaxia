@@ -132,6 +132,34 @@ describe('TheiaAgent turns', () => {
     assert.deepEqual(requests[0].messages[1], { role: 'user', content: 'Hi' });
   });
 
+  it('forwards thinking deltas without persisting them to the session log', async () => {
+    const { sessionLog, tools } = setup();
+    const { stream } = makeStream([
+      {
+        events: [
+          { type: 'thinking-delta', text: 'pondering ' },
+          { type: 'thinking-delta', text: 'quietly' },
+          { type: 'text-delta', text: 'Answer' },
+          { type: 'done', content: 'Answer', toolCalls: [] },
+        ],
+      },
+    ]);
+    const agent = new TheiaAgent({ tools, stream, sessionLog, now: () => 1 });
+    const thinking: string[] = [];
+    const result = await agent.runTurn({
+      userText: 'Hi',
+      credential,
+      onThinkingDelta: (delta) => thinking.push(delta),
+    });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.text, 'Answer');
+    assert.deepEqual(thinking, ['pondering ', 'quietly']);
+    const assistant = assistantEvents(sessionLog.events);
+    assert.equal(assistant.length, 1);
+    if (assistant[0].type === 'assistant/message') assert.equal(assistant[0].text, 'Answer');
+    assert.ok(!sessionLog.events.some((event) => JSON.stringify(event).includes('pondering')));
+  });
+
   it('executes read and approved execute tools and sends results to the next model call', async () => {
     const executed: string[] = [];
     const approvalRequests: string[] = [];

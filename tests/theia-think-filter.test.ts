@@ -32,4 +32,31 @@ describe('Theia think filter', () => {
     const filter = createTheiaThinkFilter();
     assert.equal(filter.push('A< THINK >one</think >B<think>two</think>C'), 'ABC');
   });
+
+  it('emits reasoning through onThinking while keeping visible output unchanged', () => {
+    const thinking: string[] = [];
+    const filter = createTheiaThinkFilter({ onThinking: (text) => thinking.push(text) });
+    assert.equal(filter.push('<think>secret reasoning</think>Hello'), 'Hello');
+    assert.equal(filter.flush(), '');
+    assert.equal(thinking.join(''), 'secret reasoning');
+  });
+
+  it('emits split think tags and multiple blocks to onThinking', () => {
+    const thinking: string[] = [];
+    const filter = createTheiaThinkFilter({ onThinking: (text) => thinking.push(text) });
+    const chunks = ['<thi', 'nk>first', ' thought</thi', 'nk>Mid<think>second', ' thought</think>End'];
+    let out = '';
+    for (const chunk of chunks) out += filter.push(chunk);
+    out += filter.flush();
+    assert.equal(out, 'MidEnd');
+    assert.equal(thinking.join(''), 'first thoughtsecond thought');
+  });
+
+  it('emits unclosed think content to onThinking at flush', () => {
+    const thinking: string[] = [];
+    const filter = createTheiaThinkFilter({ onThinking: (text) => thinking.push(text) });
+    assert.equal(filter.push('visible<think>still thinking'), 'visible');
+    assert.equal(filter.flush(), '');
+    assert.equal(thinking.join(''), 'still thinking');
+  });
 });

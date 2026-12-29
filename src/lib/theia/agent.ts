@@ -64,6 +64,8 @@ export interface TheiaAgentTurnRequest {
   /** Per-turn compaction budget override. */
   compactionBudgetChars?: number;
   onTextDelta?: (delta: string) => void;
+  /** Live-only reasoning delta; never persisted to the session log. */
+  onThinkingDelta?: (delta: string) => void;
   onEvent?: (event: TheiaSessionEvent) => void;
 }
 
@@ -297,6 +299,8 @@ export class TheiaAgent {
           if (event.type === 'text-delta') {
             stepText += event.text;
             request.onTextDelta?.(event.text);
+          } else if (event.type === 'thinking-delta') {
+            request.onThinkingDelta?.(event.text);
           } else if (event.type === 'done') {
             done = event;
           }

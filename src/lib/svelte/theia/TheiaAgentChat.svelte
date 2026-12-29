@@ -90,6 +90,7 @@ let {
 let input = $state('');
 let running = $state(false);
 let liveText = $state('');
+let liveThinking = $state('');
 let errorText = $state<string | null>(null);
 let events = $state.raw<TheiaSessionEvent[]>([]);
 let optionsOpen = $state(false);
@@ -366,6 +367,7 @@ async function activateThread(threadId: string, options: { closeSheet?: boolean 
   errorText = null;
   turnOutcome = null;
   liveText = '';
+  liveThinking = '';
   wireSession(restored);
   activeThreadId = threadId;
   setStoredActiveThreadId(threadId);
@@ -593,6 +595,7 @@ async function startTurn(text: string): Promise<void> {
   stopRequested = false;
   errorText = null;
   liveText = '';
+  liveThinking = '';
   optionsOpen = false;
   turnOutcome = null;
   updatesDismissed = false;
@@ -613,9 +616,15 @@ async function startTurn(text: string): Promise<void> {
       onTextDelta: (delta) => {
         liveText += delta;
       },
+      onThinkingDelta: (delta) => {
+        liveThinking += delta;
+      },
       onEvent: (event) => {
         refreshEvents();
-        if (event.type === 'assistant/message') liveText = '';
+        if (event.type === 'assistant/message') {
+          liveText = '';
+          liveThinking = '';
+        }
       },
     });
   } catch (error) {
@@ -630,6 +639,7 @@ async function startTurn(text: string): Promise<void> {
   } finally {
     running = false;
     liveText = '';
+    liveThinking = '';
     abortController = null;
     refreshEvents();
     const wasStopped = stopRequested;
@@ -726,7 +736,7 @@ onDestroy(() => {
       onDismiss={() => (updatesDismissed = true)}
     />
   {/if}
-  <TheiaChatTranscript entries={transcript} {liveText} {running} />
+  <TheiaChatTranscript entries={transcript} {liveText} thinkingText={liveThinking} {running} />
 
   {#if !guestRunning}
     <p class="theia-hint theia-hint--soft">{$translate('theia.agent_guest_hint')}</p>
