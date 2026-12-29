@@ -1087,32 +1087,6 @@
   height: 32px;
 }
 
-/* Visibility is an icon-only footer button; the chooser is an attach-style
-   popover so the composer keeps a single, compact toolbar row. */
-.composer-visibility-group {
-  position: relative;
-  display: inline-flex;
-}
-
-.composer-visibility-toggle[aria-expanded="true"] {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.post-composer .composer-visibility-menu {
-  min-width: 188px;
-}
-
-.post-composer .composer-visibility-menu .composer-file-button.selected {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.composer-visibility-check {
-  margin-left: auto;
-  color: var(--accent, var(--text-primary));
-}
-
 /* ============================================================
    9. Dwell polish — make the act of writing feel continuous
    ============================================================ */
