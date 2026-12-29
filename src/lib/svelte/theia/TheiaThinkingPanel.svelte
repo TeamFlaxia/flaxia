@@ -56,36 +56,46 @@ const heading = $derived.by(() => {
     </span>
     <span class="theia-think__title">{heading}</span>
   </button>
-  {#if open && items.length > 0}
-    <ol class="theia-think__list">
-      {#each items as item (item.key)}
-        <li class="theia-think__item" data-kind={item.kind} data-status={item.status ?? 'ok'}>
-          <span class="theia-think__node" aria-hidden="true">
-            {#if item.kind === 'tool'}
-              {@html iconMarkup('wrench', { width: '14', height: '14' })}
-            {:else if item.kind === 'approval'}
-              {@html iconMarkup('shield', { width: '14', height: '14' })}
-            {:else if item.kind === 'done'}
-              <svg class="theia-think__check" viewBox="0 0 16 16" width="16" height="16">
-                <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" />
-                <path
-                  d="M5.2 8.1 7.2 10.1 10.8 5.9"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.4"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            {:else}
-              <span class="theia-think__dot"></span>
-            {/if}
-          </span>
-          <span class="theia-think__label">{$translate(item.labelKey, item.params)}</span>
-        </li>
-      {/each}
-    </ol>
-  {/if}
+  <div class="theia-think__body" class:is-open={open} aria-hidden={!open}>
+    <div class="theia-think__clip">
+      {#if items.length > 0}
+        <ol class="theia-think__list">
+          {#each items as item, index (item.key)}
+            <li
+              class="theia-think__item"
+              data-kind={item.kind}
+              data-status={item.status ?? 'ok'}
+              style={`--theia-think-index: ${Math.min(index, 6)}`}
+            >
+              <span class="theia-think__node" aria-hidden="true">
+                {#if item.kind === 'tool'}
+                  {@html iconMarkup('wrench', { width: '14', height: '14' })}
+                {:else if item.kind === 'approval'}
+                  {@html iconMarkup('shield', { width: '14', height: '14' })}
+                {:else if item.kind === 'done'}
+                  <svg class="theia-think__check" viewBox="0 0 16 16" width="16" height="16">
+                    <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+                    <path
+                      pathLength="1"
+                      d="M5.2 8.1 7.2 10.1 10.8 5.9"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.4"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                {:else}
+                  <span class="theia-think__dot"></span>
+                {/if}
+              </span>
+              <span class="theia-think__label">{$translate(item.labelKey, item.params)}</span>
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    </div>
+  </div>
 </div>
 
 <style>
@@ -143,14 +153,26 @@ const heading = $derived.by(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .theia-think__body {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows var(--duration-fast) var(--ease-standard);
+  }
+  .theia-think__body.is-open {
+    grid-template-rows: 1fr;
+  }
+  .theia-think__clip {
+    min-height: 0;
+    overflow: hidden;
+  }
   .theia-think__list {
     position: relative;
     display: flex;
     flex-direction: column;
     gap: 8px;
     list-style: none;
-    margin: 4px 0 0;
-    padding: 2px 0;
+    margin: 0;
+    padding: 4px 0 2px;
   }
   .theia-think__list::before {
     content: '';
@@ -169,6 +191,18 @@ const heading = $derived.by(() => {
     align-items: center;
     gap: 8px;
     min-width: 0;
+    animation: theia-think-item-in 280ms var(--ease-out) both;
+    animation-delay: calc(var(--theia-think-index, 0) * 60ms);
+  }
+  @keyframes theia-think-item-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
   .theia-think__node {
     position: relative;
@@ -190,6 +224,30 @@ const heading = $derived.by(() => {
   }
   .theia-think__check {
     color: currentColor;
+    transform-origin: center;
+  }
+  .theia-think__item[data-kind='done'] .theia-think__check {
+    animation: theia-think-check-in 280ms var(--ease-out) both;
+  }
+  .theia-think__item[data-kind='done'] .theia-think__check path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: theia-think-check-draw 360ms var(--ease-out) 120ms forwards;
+  }
+  @keyframes theia-think-check-in {
+    from {
+      opacity: 0;
+      transform: scale(0.7);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes theia-think-check-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
   }
   .theia-think__label {
     min-width: 0;
@@ -224,8 +282,21 @@ const heading = $derived.by(() => {
     .theia-think__chevron {
       transition: none;
     }
+    .theia-think__body {
+      transition: none;
+    }
+    .theia-think__item {
+      animation: none;
+    }
     .theia-think__item[data-status='pending'] .theia-think__node {
       animation: none;
+    }
+    .theia-think__item[data-kind='done'] .theia-think__check {
+      animation: none;
+    }
+    .theia-think__item[data-kind='done'] .theia-think__check path {
+      animation: none;
+      stroke-dashoffset: 0;
     }
   }
 </style>
