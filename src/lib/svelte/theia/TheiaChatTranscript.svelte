@@ -129,7 +129,10 @@ onDestroy(() => {
   >
     <div class="theia-transcript-content" bind:this={content}>
   {#if entries.length === 0 && !liveText && !running}
-    <p class="theia-chat-empty">{$translate('theia.agent_idle')}</p>
+    <div class="theia-chat-welcome">
+      <TheiaFrostCloud size={112} />
+      <p class="theia-chat-empty">{$translate('theia.chat_greeting')}</p>
+    </div>
   {/if}
   {#each entries as entry (entry.key)}
     {#if entry.role === 'user'}
@@ -242,7 +245,7 @@ onDestroy(() => {
     display: flex;
     flex-direction: column;
     flex: 1;
-    min-height: 200px;
+    min-height: 0;
   }
   .theia-transcript {
     flex: 1;
@@ -266,14 +269,22 @@ onDestroy(() => {
     height: 1px;
     margin-top: -8px;
   }
-  .theia-chat-empty {
+  .theia-chat-welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
     margin: auto;
+    padding: 24px 8px;
+  }
+  .theia-chat-empty {
+    margin: 0;
     max-width: 300px;
-    color: var(--text-muted);
-    font-size: 0.92rem;
+    color: var(--text-secondary);
+    font-family: var(--font-display);
+    font-size: 1.05rem;
     line-height: 1.5;
     text-align: center;
-    padding: 24px 8px;
   }
   .theia-row {
     display: flex;

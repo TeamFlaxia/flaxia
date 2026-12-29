@@ -1503,6 +1503,7 @@
   "theia.booting": "Booting…",
   "theia.builtin_presets": "Built-in",
   "theia.cancel": "Cancel",
+  "theia.chat_greeting": "Hello, I'm Theia.",
   "theia.chat_needs_connection": "No model connection yet. Add a provider key in Settings to start chatting.",
   "theia.chat_vault_locked": "Unlock your Personal Vault in Settings to use your model connections.",
   "theia.choose_model": "Choose a model",

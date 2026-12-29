@@ -294,11 +294,20 @@ onMount(() => {
     width: 100%;
     max-width: 600px;
     margin: 0 auto;
-    min-height: calc(100dvh - var(--bottom-nav-h, 0px) - 2rem);
+    height: calc(100dvh - var(--bottom-nav-h, 0px) - 2rem);
+    max-height: calc(100dvh - var(--bottom-nav-h, 0px) - 2rem);
+    min-height: 0;
+    overflow: hidden;
     padding: 4px 2px 6px;
     box-sizing: border-box;
     color: var(--text-primary);
     font-family: var(--font-sans);
+  }
+  @media (max-width: 768px) {
+    .theia-page {
+      height: calc(100dvh - var(--bottom-nav-h, 0px) - 1rem);
+      max-height: calc(100dvh - var(--bottom-nav-h, 0px) - 1rem);
+    }
   }
   .theia-header {
     display: grid;
@@ -505,7 +514,12 @@ onMount(() => {
     flex-direction: column;
   }
   .theia-tab-panel {
+    flex: 1;
     min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
   }
   .theia-tab-panel[hidden] {
     display: none;
@@ -515,6 +529,7 @@ onMount(() => {
     min-height: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
   }
   .theia-tab-panel--chat[hidden] {
     display: none;
