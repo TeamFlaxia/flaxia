@@ -449,8 +449,8 @@ Flaxia プロジェクトには既に以下の設定ファイルが用意され�
 ## 4. プロジェクトのセットアップ
 
 ```bash
-# 1. 依存関係のインストール
-npm install
+# 1. 依存関係のインストール（インストールスクリプトを無効化）
+npm install --ignore-scripts
 
 # 2. 環境変数の設定
 cp .env.example .env
@@ -673,7 +673,7 @@ husky + lint-staged により、コミット時にステージングされたフ
 | `tsc --noEmit` が失敗 | 型エラー | 型定義を確認、import パスが `.js` で終わっているか確認 |
 | `wrangler` のエラー | Cloudflare 認証 or 設定ミス | `wrangler login` で認証、`wrangler.toml` の設定を確認 |
 | `D1` 関連のエラー | マイグレーション未実行 | `npm run migrate:local` を実行 |
-| `npm install` で競合 | ロックファイルの不整合 | `node_modules/` と `npm-lock.yaml` を削除して再インストール |
+| `npm install --ignore-scripts` で競合 | ロックファイルの不整合 | `node_modules/` と `npm-lock.yaml` を削除して再インストール |
 
 ### TypeScript の注意点
 
@@ -1588,18 +1588,18 @@ npm run migrate:prod
 
 ```bash
 # 通常の依存関係
-npm add パッケージ名
+npm add --ignore-scripts パッケージ名
 
 # 開発用依存関係
-npm add -D パッケージ名
+npm add --ignore-scripts -D パッケージ名
 
 # 型定義
-npm add -D @types/パッケージ名
+npm add --ignore-scripts -D @types/パッケージ名
 ```
 
 #### ルール
 
-- すべて `npm install` で行う（`pnpm` や `yarn` は使わない）
+- すべて `npm install --ignore-scripts` / `npm add --ignore-scripts` で行う（`pnpm` や `yarn` は使わない。依存パッケージの postinstall スクリプトを無効化し、インストール時テレメトリを防ぐ）
 - 大規模なライブラリを追加する場合は `vite.config.ts` の `manualChunks` に分割設定を追加する
 - 型定義が必要なライブラリは `@types/*` も必ず追加する
 - `packageManager` フィールドに注意（npm を使う場合は `npm` に変更することも検討）
