@@ -75,6 +75,28 @@ describe('Theia credential store', () => {
     assert.deepEqual(result.invalidIds, ['bad', 'worse']);
   });
 
+  it('merges unreadable vault ids into invalidIds when the port supports listSafe', async () => {
+    const port = createFakePort({
+      one: validCredential(),
+      two: { provider: 'openrouter', apiKey: '   ' },
+    });
+    const store = createTheiaCredentialStore({
+      ...port,
+      async listSafe() {
+        return {
+          items: [...port.items.entries()].map(([id, value]) => ({ id, value })),
+          unreadableIds: ['corrupt'],
+        };
+      },
+    });
+    const result = await store.list();
+    assert.deepEqual(
+      result.credentials.map((entry) => entry.id),
+      ['one'],
+    );
+    assert.deepEqual(result.invalidIds, ['corrupt', 'two']);
+  });
+
   it('trims and stores only the documented credential fields', async () => {
     const port = createFakePort();
     const store = createTheiaCredentialStore(port);

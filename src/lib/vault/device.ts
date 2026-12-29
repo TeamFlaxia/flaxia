@@ -161,6 +161,26 @@ export async function saveVaultKeyForDevice(
 }
 
 /**
+ * Drop the wrapped VK + its version from this device's stored record while
+ * keeping its identity/key/label. Returns false when there is nothing stored
+ * to clear (no current device or no wrapped VK).
+ */
+export async function clearStoredDeviceVaultKey(deviceId?: string): Promise<boolean> {
+  const id = deviceId ?? getCurrentDeviceId();
+  if (!id) return false;
+  const device = await getDevice(id);
+  if (!device || (device.wrappedVk === undefined && device.vkVersion === undefined)) return false;
+  try {
+    const cleared: StoredDevice = { id: device.id, label: device.label, createdAt: device.createdAt, key: device.key };
+    await withStore<IDBValidKey>('readwrite', (store) => store.put(cleared));
+    return true;
+  } catch {
+    // Best-effort cleanup; the caller's version check still refuses a stale key.
+    return false;
+  }
+}
+
+/**
  * Auto-unlock on reload. Returns null when this device has never unlocked or
  * when its stored wrapped VK is bound to a different `vk_version` than the
  * server's current one — legacy records without `vkVersion` are mismatches too.
@@ -174,9 +194,8 @@ export async function unlockWithDevice(deviceId?: string, expectedVersion?: numb
   if (!Number.isInteger(device.vkVersion) || device.vkVersion !== expectedVersion) {
     // Drop the stale wrap (keep the device identity/key) so every reload does
     // not retry a VK that no longer opens current items.
-    const cleared: StoredDevice = { id: device.id, label: device.label, createdAt: device.createdAt, key: device.key };
     try {
-      await withStore<IDBValidKey>('readwrite', (store) => store.put(cleared));
+      await clearStoredDeviceVaultKey(id);
     } catch {
       // Best-effort cleanup; the version check still refuses the stale key.
     }
