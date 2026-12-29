@@ -20,14 +20,31 @@ let {
 } = $props();
 
 let open = $state(defaultOpen);
+let elapsedSeconds = $state(0);
+
+$effect(() => {
+  if (!running) {
+    elapsedSeconds = 0;
+    return;
+  }
+  const started = Date.now();
+  elapsedSeconds = 0;
+  const tick = () => {
+    elapsedSeconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+  };
+  tick();
+  const id = setInterval(tick, 1000);
+  return () => clearInterval(id);
+});
 
 function formatSeconds(ms: number): string {
   return String(Math.max(1, Math.round(ms / 1000)));
 }
 
+const runningTitle = $derived(title ?? $translate('theia.thinking_phase'));
+
 const heading = $derived.by(() => {
   if (title) return title;
-  if (running) return $translate('theia.thinking');
   if (typeof durationMs === 'number' && durationMs > 0) {
     return $translate('theia.thinking_worked', { seconds: formatSeconds(durationMs) });
   }
@@ -54,17 +71,29 @@ const heading = $derived.by(() => {
         />
       </svg>
     </span>
-    <span class="theia-think__title">{heading}</span>
+    <span class="theia-think__title">
+      {#if running}
+        <span class="theia-think__shimmer" data-text={runningTitle}>{runningTitle}</span>
+        <span class="theia-think__time"
+          >{$translate('theia.thinking_elapsed', { seconds: elapsedSeconds })}</span
+        >
+      {:else}
+        {heading}
+      {/if}
+    </span>
   </button>
   <div class="theia-think__body" class:is-open={open} aria-hidden={!open}>
     <div class="theia-think__clip">
       {#if items.length > 0}
         <ol class="theia-think__list">
           {#each items as item, index (item.key)}
+            {@const label = $translate(item.labelKey, item.params)}
+            {@const pending = item.status === 'pending'}
             <li
               class="theia-think__item"
               data-kind={item.kind}
               data-status={item.status ?? 'ok'}
+              data-active={pending ? 'true' : undefined}
               style={`--theia-think-index: ${Math.min(index, 6)}`}
             >
               <span class="theia-think__node" aria-hidden="true">
@@ -89,7 +118,11 @@ const heading = $derived.by(() => {
                   <span class="theia-think__dot"></span>
                 {/if}
               </span>
-              <span class="theia-think__label">{$translate(item.labelKey, item.params)}</span>
+              <span
+                class="theia-think__label"
+                class:theia-think__shimmer={pending}
+                data-text={pending ? label : undefined}>{label}</span
+              >
             </li>
           {/each}
         </ol>
@@ -256,6 +289,36 @@ const heading = $derived.by(() => {
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
+  .theia-think__shimmer {
+    display: inline-block;
+    background-image: linear-gradient(
+      90deg,
+      var(--text-muted) 0%,
+      var(--text-primary) 50%,
+      var(--text-muted) 100%
+    );
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: theia-think-shimmer 1.8s linear infinite;
+  }
+  @keyframes theia-think-shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  .theia-think__time {
+    margin-left: 6px;
+    color: var(--text-muted);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    font-size: inherit;
+  }
   .theia-think__item[data-kind='done'] .theia-think__node {
     color: var(--accent);
   }
@@ -297,6 +360,12 @@ const heading = $derived.by(() => {
     .theia-think__item[data-kind='done'] .theia-think__check path {
       animation: none;
       stroke-dashoffset: 0;
+    }
+    .theia-think__shimmer {
+      animation: none;
+      background: none;
+      color: var(--text-secondary);
+      -webkit-text-fill-color: currentColor;
     }
   }
 </style>

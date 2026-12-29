@@ -1642,6 +1642,7 @@
   "theia.terminal": "ターミナル",
   "theia.thinking": "考え中…",
   "theia.thinking_done": "思考完了",
+  "theia.thinking_elapsed": "{seconds}秒",
   "theia.thinking_phase": "考え中",
   "theia.thinking_tools": "思考とツール",
   "theia.thinking_worked": "{seconds}秒作業しました",

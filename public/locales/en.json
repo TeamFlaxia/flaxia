@@ -1642,6 +1642,7 @@
   "theia.terminal": "Terminal",
   "theia.thinking": "Thinking…",
   "theia.thinking_done": "Finished thinking",
+  "theia.thinking_elapsed": "{seconds}s",
   "theia.thinking_phase": "Thinking",
   "theia.thinking_tools": "Thinking & tools",
   "theia.thinking_worked": "Worked for {seconds}s",
