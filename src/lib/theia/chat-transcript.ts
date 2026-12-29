@@ -1,6 +1,7 @@
 // Flaxia Theia chat transcript: turns the session event log into compact
 // role-labelled entries for the chat view. Tool calls pair with their result
-// into one rounded card; approvals pair the request with its decision.
+// into one entry; approvals pair the request with its decision. Turn start/end
+// timestamps annotate assistant entries with the turn's elapsed time.
 
 import type { TheiaSessionEvent } from './events.ts';
 import type { TheiaApprovalDecision } from './types.ts';
@@ -20,6 +21,8 @@ export interface TheiaTranscriptEntry {
   decision?: TheiaApprovalDecision;
   cached?: boolean;
   isError?: boolean;
+  /** Milliseconds from this entry's turn/start to its turn/end, when logged. */
+  elapsedMs?: number;
 }
 
 function safeJson(value: unknown): string {
@@ -36,14 +39,37 @@ export function buildTheiaTranscript(events: readonly TheiaSessionEvent[]): Thei
   const entries: TheiaTranscriptEntry[] = [];
   const toolEntries = new Map<string, TheiaTranscriptEntry>();
   const approvalEntries = new Map<string, TheiaTranscriptEntry>();
+  let turnStartedAt: number | null = null;
+  let turnAssistantEntries: TheiaTranscriptEntry[] = [];
   for (const event of events) {
     switch (event.type) {
+      case 'turn/start':
+        turnStartedAt = event.at;
+        turnAssistantEntries = [];
+        break;
+      case 'turn/end':
+        if (turnStartedAt !== null) {
+          const elapsed = Math.max(0, event.at - turnStartedAt);
+          if (Number.isFinite(elapsed)) {
+            for (const entry of turnAssistantEntries) entry.elapsedMs = elapsed;
+          }
+          turnStartedAt = null;
+          turnAssistantEntries = [];
+        }
+        break;
       case 'user/message':
         entries.push({ key: `${event.seq}`, role: 'user', labelKey: 'theia.you', text: event.text });
         break;
       case 'assistant/message':
         if (event.text) {
-          entries.push({ key: `${event.seq}`, role: 'assistant', labelKey: 'theia.assistant', text: event.text });
+          const entry: TheiaTranscriptEntry = {
+            key: `${event.seq}`,
+            role: 'assistant',
+            labelKey: 'theia.assistant',
+            text: event.text,
+          };
+          entries.push(entry);
+          if (turnStartedAt !== null) turnAssistantEntries.push(entry);
         }
         break;
       case 'tool/call': {
