@@ -33,6 +33,7 @@ import {
 } from '../../theia/presets.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
+import { theiaSessionIdForThread } from '../../theia/session.ts';
 import {
   createDebouncedSessionWriter as buildDebouncedSessionWriter,
   DEFAULT_THREAD_TITLE,
@@ -90,7 +91,6 @@ let {
 let input = $state('');
 let running = $state(false);
 let liveText = $state('');
-let liveThinking = $state('');
 let errorText = $state<string | null>(null);
 let events = $state.raw<TheiaSessionEvent[]>([]);
 let optionsOpen = $state(false);
@@ -179,6 +179,18 @@ function buildAgent(log: SessionLog, tools: TheiaToolRuntime): TheiaAgent {
     sessionLog: log,
     sessionId: SESSION_ID,
     stream: (request) => streamTheiaChatCompletion({ ...request, ticketProvider }),
+    subagent: {
+      maxDepth: 1,
+      maxSteps: 4,
+      maxPerTurn: 2,
+      resolvePreset: (presetId) => {
+        const id = presetId?.trim();
+        if (!id) return THEIA_BUILTIN_AGENT_PRESETS.find((preset) => preset.id === 'standard') ?? null;
+        const builtin = THEIA_BUILTIN_AGENT_PRESETS.find((preset) => preset.id === id);
+        if (builtin) return builtin;
+        return customPresets.find((preset) => preset.id === id) ?? null;
+      },
+    },
   });
 }
 
@@ -369,7 +381,6 @@ async function activateThread(threadId: string, options: { closeSheet?: boolean 
   turnOutcome = null;
   turnStats = null;
   liveText = '';
-  liveThinking = '';
   wireSession(restored);
   activeThreadId = threadId;
   setStoredActiveThreadId(threadId);
@@ -597,7 +608,6 @@ async function startTurn(text: string): Promise<void> {
   stopRequested = false;
   errorText = null;
   liveText = '';
-  liveThinking = '';
   optionsOpen = false;
   turnOutcome = null;
   turnStats = null;
@@ -614,19 +624,15 @@ async function startTurn(text: string): Promise<void> {
       systemPrompt: preset.systemPrompt,
       allowedTools: preset.tools,
       maxSteps: preset.maxSteps,
-      sessionId: 'theia-agent',
+      sessionId: theiaSessionIdForThread(activeThreadId),
       signal: controller.signal,
       onTextDelta: (delta) => {
         liveText += delta;
-      },
-      onThinkingDelta: (delta) => {
-        liveThinking += delta;
       },
       onEvent: (event) => {
         refreshEvents();
         if (event.type === 'assistant/message') {
           liveText = '';
-          liveThinking = '';
         }
       },
     });
@@ -656,7 +662,6 @@ async function startTurn(text: string): Promise<void> {
   } finally {
     running = false;
     liveText = '';
-    liveThinking = '';
     abortController = null;
     refreshEvents();
     const wasStopped = stopRequested;
@@ -753,7 +758,7 @@ onDestroy(() => {
       onDismiss={() => (updatesDismissed = true)}
     />
   {/if}
-  <TheiaChatTranscript entries={transcript} {liveText} thinkingText={liveThinking} {running} />
+  <TheiaChatTranscript entries={transcript} {liveText} {running} />
   {#if turnStats}
     <div class="theia-turn-stats" role="status" aria-live="polite">
       {$translate('theia.stats_speed', { speed: turnStats.speed ?? '—' })} · {$translate(
@@ -787,6 +792,7 @@ onDestroy(() => {
           {credentialId}
           {credential}
           model={effectiveModel}
+          sessionId={theiaSessionIdForThread(activeThreadId)}
           {ticketProvider}
           disabled={running}
           onSelect={selectModel}

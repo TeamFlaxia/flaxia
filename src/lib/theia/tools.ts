@@ -6,12 +6,12 @@
 // in tool results. Every execution attempt is logged to the session events.
 import { ApprovalGate, isApprovalAllowed } from './approvals.ts';
 import { SessionLog } from './events.ts';
-import { boundOutput, boundText, canonicalJson, hashArgs, validateArgs } from './tool-utils.ts';
+import { boundOutput, boundText, canonicalJson, hashArgs, jsonSafeMeta, validateArgs } from './tool-utils.ts';
 import type {
   TheiaActionKind,
   TheiaApprovalDecision,
   TheiaApprovalRequest,
-  TheiaJsonSchema,
+  TheiaSubagentRunner,
   TheiaToolDefinition,
   TheiaToolPresentation,
 } from './types.ts';
@@ -67,6 +67,8 @@ export interface TheiaToolCallRequest {
   callId?: string;
   signal?: AbortSignal;
   sessionId?: string;
+  /** Child-agent runner forwarded to the tool context (subagent tool). */
+  runSubagent?: TheiaSubagentRunner;
 }
 
 export type TheiaReceiptStatus = 'running' | 'succeeded' | 'failed' | 'timed_out' | 'interrupted';
@@ -153,6 +155,10 @@ export class TheiaToolRuntime {
 
   listTools(): TheiaToolDefinition[] {
     return [...this.#tools.values()];
+  }
+
+  get autoApprove(): boolean {
+    return this.#autoApprove;
   }
 
   /** Register a monotonic guard. Any deny wins; later guards cannot re-allow. */
@@ -365,10 +371,20 @@ export class TheiaToolRuntime {
         );
       });
       const execution = Promise.resolve().then(() =>
-        tool.execute({ signal: controller.signal, operationId, tool: tool.name, sessionId }, argsRecord),
+        tool.execute(
+          {
+            signal: controller.signal,
+            operationId,
+            tool: tool.name,
+            sessionId,
+            runSubagent: call.runSubagent,
+          },
+          argsRecord,
+        ),
       );
       void execution.catch(() => {});
       const raw = await Promise.race([execution, aborted]);
+      const toolMeta = jsonSafeMeta(raw.meta);
 
       const bounded = boundOutput(raw.output, this.#maxOutputChars);
       let presentation = raw.presentation;
@@ -406,7 +422,7 @@ export class TheiaToolRuntime {
         callId,
         tool: tool.name,
         output: bounded.output,
-        meta: { ...result.meta, durationMs: this.#now() - startedAt },
+        meta: { ...(toolMeta ?? {}), ...result.meta, durationMs: this.#now() - startedAt },
       });
       return result;
     } catch (error) {

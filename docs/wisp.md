@@ -265,19 +265,27 @@ gated behind the experimental flag and is separate from the Wisp TCP proxy.
   missing/invalid/expired ticket → 401 `{ error: 'wisp_unauthorized' }`;
   disallowed/missing origin → 403 `{ error: 'origin_forbidden' }`. The `userId`
   from the ticket is available for rate limits. No anonymous use.
+- Session ID: every model and `/models` catalog request from the client carries a
+  non-empty **`X-Flaxia-Session`** header (stable per Theia thread, e.g.
+  `theia-agent:<threadId>`; a stable per-tab fallback otherwise). The worker
+  never forwards `X-Flaxia-*` headers upstream and never logs session IDs; it
+  maps them (or a per-user fallback derived from the verified ticket) into the
+  provider-specific session header.
 - Key handling: the client sends the vault-decrypted provider key per request
   (e.g. upstream `Authorization: Bearer <user key>`). The worker forwards it and
   never stores or logs keys, bodies, or responses; Flaxia-specific headers are
   stripped before forwarding; no response caching.
 - Presets / allowlisted upstreams (first path segment after `/llm/`):
   - **`opencode-go`** → `https://opencode.ai/inference/go/...` (e.g.
-    `/openai/v1/chat/completions`, `/anthropic/v1/messages`); maps
-    `X-Flaxia-Session` (or preserves a provided `x-opencode-session`) to
-    `x-opencode-session` and sets `User-Agent: Flaxia-Theia/0.1`.
+    `/openai/v1/chat/completions`, `/anthropic/v1/messages`); always forwards
+    `x-opencode-session` (precedence: explicit client `x-opencode-session` >
+    `X-Flaxia-Session` > verified-ticket user fallback `flaxia-user-<userId>`)
+    and sets `User-Agent: Flaxia-Theia/0.1`.
   - **`commandcode`** → `https://api.commandcode.ai/provider/v1/...`
-    (`/chat/completions`, `/responses`, `/messages`); maps `X-Flaxia-Session`
-    (or preserves a provided `CommandCode-Session-Id`) to
-    `CommandCode-Session-Id`.
+    (`/chat/completions`, `/responses`, `/messages`); always forwards
+    `CommandCode-Session-Id` (precedence: explicit client
+    `CommandCode-Session-Id` > `X-Flaxia-Session` > verified-ticket user
+    fallback `flaxia-user-<userId>`).
   - **`openrouter`** → `https://openrouter.ai/api/v1/...` (`/chat/completions`,
     `/responses`, `/models`); sets `HTTP-Referer` to the allowed request origin
     (fallback `https://flaxia.app`) and `X-OpenRouter-Title: Flaxia Theia`.

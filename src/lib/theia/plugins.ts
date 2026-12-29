@@ -9,7 +9,7 @@ export const THEIA_DEV_PLUGIN: TheiaPluginManifest = {
   title: 'Dev',
   description: 'Shell, files and preview inside the Alpine workspace.',
   status: 'active',
-  tools: ['run_command'],
+  tools: ['run_command', 'spawn_subagent'],
   panels: [
     { id: 'dev-console', title: 'Dev console' },
     { id: 'terminal', title: 'Terminal' },

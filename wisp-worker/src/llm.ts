@@ -150,15 +150,18 @@ export async function handleLlmRequest(request: Request, env: WispWorkerEnv, dep
   if (contentType) upstreamHeaders.set('Content-Type', contentType);
   const accept = request.headers.get('Accept');
   if (accept) upstreamHeaders.set('Accept', accept);
-  const sessionId = request.headers.get('X-Flaxia-Session');
+  const clientSessionId = request.headers.get('X-Flaxia-Session')?.trim() ?? '';
+  // Provider session headers are mandatory for opencode-go/commandcode. Fall
+  // back to a stable per-user ID from the verified ticket; never log it.
+  const fallbackSessionId = `flaxia-user-${verified.userId}`;
 
   if (provider === 'opencode-go') {
-    const sessionHeader = request.headers.get('x-opencode-session') ?? sessionId;
-    if (sessionHeader) upstreamHeaders.set('x-opencode-session', sessionHeader);
+    const sessionHeader = request.headers.get('x-opencode-session')?.trim() || clientSessionId || fallbackSessionId;
+    upstreamHeaders.set('x-opencode-session', sessionHeader);
     upstreamHeaders.set('User-Agent', THEIA_USER_AGENT);
   } else if (provider === 'commandcode') {
-    const sessionHeader = request.headers.get('CommandCode-Session-Id') ?? sessionId;
-    if (sessionHeader) upstreamHeaders.set('CommandCode-Session-Id', sessionHeader);
+    const sessionHeader = request.headers.get('CommandCode-Session-Id')?.trim() || clientSessionId || fallbackSessionId;
+    upstreamHeaders.set('CommandCode-Session-Id', sessionHeader);
   } else if (provider === 'openrouter') {
     upstreamHeaders.set('HTTP-Referer', allowedOrigin || 'https://flaxia.app');
     upstreamHeaders.set('X-OpenRouter-Title', OPENROUTER_TITLE);

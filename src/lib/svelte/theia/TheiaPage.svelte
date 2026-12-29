@@ -339,9 +339,10 @@ onMount(() => {
   }
   .theia-agent-head {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    gap: 8px;
     min-width: 0;
   }
   .theia-avatar {
@@ -396,6 +397,7 @@ onMount(() => {
     font-size: 0.92rem;
     font-weight: 600;
     line-height: 1.2;
+    white-space: nowrap;
   }
   .theia-pill-action {
     justify-self: end;
@@ -408,6 +410,7 @@ onMount(() => {
     font: inherit;
     font-size: 0.82rem;
     font-weight: 600;
+    white-space: nowrap;
     box-shadow: var(--shadow-xs);
     cursor: pointer;
   }

@@ -4,6 +4,8 @@
 // event-sourced: every model-visible message comes from SessionLog events and
 // every tool execution goes through the host tool runtime (approvals, receipts,
 // bounded output). Tool outputs are untrusted data.
+
+import { buildTheiaModelMessages } from './agent-messages.ts';
 import {
   buildCompactionPrompt,
   COMPACTION_SYSTEM_PROMPT,
@@ -23,8 +25,17 @@ import {
   type TheiaModelRequest,
   type TheiaModelStreamEvent,
 } from './model-client.ts';
+import { runSubagentTurn, type TheiaSubagentOptions } from './subagent-runner.ts';
 import { TheiaToolError, type TheiaToolRuntime } from './tools.ts';
-import type { TheiaProviderCredential, TheiaToolCall, TheiaUsage } from './types.ts';
+import type {
+  TheiaProviderCredential,
+  TheiaSubagentRequest,
+  TheiaSubagentResult,
+  TheiaToolCall,
+  TheiaUsage,
+} from './types.ts';
+
+export type { TheiaSubagentOptions };
 
 export const DEFAULT_THEIA_MAX_STEPS = 8;
 
@@ -49,6 +60,10 @@ export interface TheiaAgentOptions {
   /** Optional memory loader; defaults to vault memories when unlocked. */
   loadMemories?: (query: string) => Promise<readonly TheiaMemory[]>;
   now?: () => number;
+  /** Nesting depth of this agent (root 0; child agents inherit depth + 1). */
+  depth?: number;
+  /** Subagent runner configuration; absent disables spawn_subagent execution. */
+  subagent?: TheiaSubagentOptions;
 }
 
 export interface TheiaAgentTurnRequest {
@@ -79,26 +94,6 @@ export interface TheiaAgentTurnResult {
   modelMs?: number;
 }
 
-function stringifyArgs(args: unknown): string {
-  try {
-    const json = JSON.stringify(args ?? {});
-    if (typeof json === 'string') return json;
-  } catch {
-    // Fall through to the empty object the model can still understand.
-  }
-  return '{}';
-}
-
-function stringifyOutput(output: unknown): string {
-  try {
-    const json = JSON.stringify(output ?? null);
-    if (typeof json === 'string') return json;
-  } catch {
-    // A circular or otherwise unserializable output is reported as an error.
-  }
-  return JSON.stringify({ error: 'Unserializable tool output' });
-}
-
 export class TheiaAgent {
   readonly tools: TheiaToolRuntime;
   readonly sessionLog: SessionLog;
@@ -110,6 +105,8 @@ export class TheiaAgent {
   readonly #memoryBudgetChars: number;
   readonly #loadMemories: (query: string) => Promise<readonly TheiaMemory[]>;
   readonly #now: () => number;
+  readonly #depth: number;
+  readonly #subagent: TheiaSubagentOptions | undefined;
   #turnCounter = 0;
 
   constructor(options: TheiaAgentOptions) {
@@ -126,38 +123,8 @@ export class TheiaAgent {
     this.#memoryBudgetChars = Math.max(1, Math.floor(options.memoryBudgetChars ?? DEFAULT_MEMORY_PROMPT_BUDGET_CHARS));
     this.#loadMemories = options.loadMemories ?? (() => loadUnlockedTheiaMemories());
     this.#now = options.now ?? Date.now;
-  }
-
-  #buildModelMessages(): TheiaChatMessage[] {
-    const messages: TheiaChatMessage[] = [];
-    for (const message of this.sessionLog.deriveMessages()) {
-      if (message.role === 'system') {
-        messages.push({ role: 'system', content: message.content });
-        continue;
-      }
-      if (message.role === 'user') {
-        messages.push({ role: 'user', content: message.content });
-        continue;
-      }
-      if (message.role === 'assistant') {
-        const assistant: TheiaChatMessage = { role: 'assistant', content: message.content || null };
-        if (message.toolCalls?.length) {
-          assistant.tool_calls = message.toolCalls.map((call) => ({
-            id: call.callId,
-            type: 'function' as const,
-            function: { name: call.tool, arguments: stringifyArgs(call.args) },
-          }));
-        }
-        messages.push(assistant);
-        continue;
-      }
-      messages.push({
-        role: 'tool',
-        tool_call_id: message.callId,
-        content: stringifyOutput(message.output),
-      });
-    }
-    return messages;
+    this.#depth = Math.max(0, Math.floor(options.depth ?? 0));
+    this.#subagent = options.subagent;
   }
 
   async #summarizeHistory(messages: readonly TheiaDerivedMessage[], request: TheiaAgentTurnRequest): Promise<string> {
@@ -179,9 +146,32 @@ export class TheiaAgent {
     return summary.trim();
   }
 
+  async #runSubagent(
+    subRequest: TheiaSubagentRequest,
+    request: TheiaAgentTurnRequest,
+    spawnCount: { value: number },
+  ): Promise<TheiaSubagentResult> {
+    return runSubagentTurn(
+      {
+        depth: this.#depth,
+        subagent: this.#subagent,
+        tools: this.tools,
+        sessionId: this.#sessionId,
+        now: this.#now,
+        stream: this.#stream,
+        defaultSystemPrompt: DEFAULT_THEIA_SYSTEM_PROMPT,
+        createChild: (options) => new TheiaAgent(options),
+      },
+      subRequest,
+      request,
+      spawnCount,
+    );
+  }
+
   async runTurn(request: TheiaAgentTurnRequest): Promise<TheiaAgentTurnResult> {
     this.#turnCounter += 1;
     const turnId = `turn-${this.#now()}-${this.#turnCounter}`;
+    const spawnCount = { value: 0 };
     const turnStartSeq = this.sessionLog.seq;
     const priorMessages = this.sessionLog.deriveMessages();
     let notifiedSeq = this.sessionLog.seq;
@@ -315,7 +305,10 @@ export class TheiaAgent {
         }
       }
 
-      const messages: TheiaChatMessage[] = [{ role: 'system', content: systemPrompt }, ...this.#buildModelMessages()];
+      const messages: TheiaChatMessage[] = [
+        { role: 'system', content: systemPrompt },
+        ...buildTheiaModelMessages(this.sessionLog),
+      ];
       let stepText = '';
       let done: Extract<TheiaModelStreamEvent, { type: 'done' }> | null = null;
       const stepStartedAt = this.#now();
@@ -435,6 +428,7 @@ export class TheiaAgent {
             callId: call.callId,
             signal: request.signal,
             sessionId: request.sessionId ?? this.#sessionId,
+            runSubagent: (subRequest) => this.#runSubagent(subRequest, request, spawnCount),
           });
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);

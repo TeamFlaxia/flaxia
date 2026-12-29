@@ -103,3 +103,15 @@ export function boundOutput(output: unknown, maxChars: number): { output: unknow
   if (json.length <= maxChars) return { output, truncated: false };
   return { output: boundText(json, maxChars).text, truncated: true };
 }
+
+/** JSON round-trip metadata so only JSON-safe values reach session events. */
+export function jsonSafeMeta(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(JSON.stringify(raw));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+}

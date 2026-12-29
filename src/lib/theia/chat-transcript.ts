@@ -1,13 +1,22 @@
 // Flaxia Theia chat transcript: turns the session event log into compact
 // role-labelled entries for the chat view. Tool calls pair with their result
-// into one rounded card; approvals pair the request with its decision.
+// into one entry; approvals pair the request with its decision. Turn start/end
+// timestamps annotate assistant entries with the turn's elapsed time.
 
 import type { TheiaSessionEvent } from './events.ts';
-import type { TheiaApprovalDecision } from './types.ts';
+import type { TheiaApprovalDecision, TheiaSubagentStep } from './types.ts';
+
+export const THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS = 32;
 
 export type TheiaTranscriptRole = 'user' | 'assistant' | 'tool' | 'approval';
 
 export type TheiaTranscriptStatus = 'pending' | 'ok' | 'error';
+
+export interface TheiaTranscriptSubagent {
+  depth: number;
+  status: string;
+  steps: TheiaSubagentStep[];
+}
 
 export interface TheiaTranscriptEntry {
   key: string;
@@ -20,6 +29,44 @@ export interface TheiaTranscriptEntry {
   decision?: TheiaApprovalDecision;
   cached?: boolean;
   isError?: boolean;
+  /** Milliseconds from this entry's turn/start to its turn/end, when logged. */
+  elapsedMs?: number;
+  /** Bounded child summary attached to a spawn_subagent tool result. */
+  subagent?: TheiaTranscriptSubagent;
+}
+
+/**
+ * Safely extract the bounded `meta.subagent` summary from a tool/result event.
+ * Malformed shapes are ignored (returns undefined); invalid steps are skipped
+ * and at most 32 valid steps are kept.
+ */
+export function parseSubagentMeta(meta: Record<string, unknown> | undefined): TheiaTranscriptSubagent | undefined {
+  try {
+    if (!meta || typeof meta !== 'object') return undefined;
+    const raw = meta.subagent;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const record = raw as Record<string, unknown>;
+    const depth = record.depth;
+    if (typeof depth !== 'number' || !Number.isFinite(depth) || depth < 0) return undefined;
+    const status = record.status;
+    if (typeof status !== 'string' || !status.trim()) return undefined;
+    const rawSteps = record.steps;
+    if (!Array.isArray(rawSteps)) return undefined;
+    const steps: TheiaSubagentStep[] = [];
+    for (const rawStep of rawSteps) {
+      if (steps.length >= THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS) break;
+      if (!rawStep || typeof rawStep !== 'object' || Array.isArray(rawStep)) continue;
+      const step = rawStep as Record<string, unknown>;
+      const tool = typeof step.tool === 'string' ? step.tool.trim() : '';
+      if (!tool) continue;
+      const stepStatus = step.status;
+      if (stepStatus !== 'ok' && stepStatus !== 'error') continue;
+      steps.push({ tool, status: stepStatus });
+    }
+    return { depth: Math.floor(depth), status, steps };
+  } catch {
+    return undefined;
+  }
 }
 
 function safeJson(value: unknown): string {
@@ -36,14 +83,37 @@ export function buildTheiaTranscript(events: readonly TheiaSessionEvent[]): Thei
   const entries: TheiaTranscriptEntry[] = [];
   const toolEntries = new Map<string, TheiaTranscriptEntry>();
   const approvalEntries = new Map<string, TheiaTranscriptEntry>();
+  let turnStartedAt: number | null = null;
+  let turnAssistantEntries: TheiaTranscriptEntry[] = [];
   for (const event of events) {
     switch (event.type) {
+      case 'turn/start':
+        turnStartedAt = event.at;
+        turnAssistantEntries = [];
+        break;
+      case 'turn/end':
+        if (turnStartedAt !== null) {
+          const elapsed = Math.max(0, event.at - turnStartedAt);
+          if (Number.isFinite(elapsed)) {
+            for (const entry of turnAssistantEntries) entry.elapsedMs = elapsed;
+          }
+          turnStartedAt = null;
+          turnAssistantEntries = [];
+        }
+        break;
       case 'user/message':
         entries.push({ key: `${event.seq}`, role: 'user', labelKey: 'theia.you', text: event.text });
         break;
       case 'assistant/message':
         if (event.text) {
-          entries.push({ key: `${event.seq}`, role: 'assistant', labelKey: 'theia.assistant', text: event.text });
+          const entry: TheiaTranscriptEntry = {
+            key: `${event.seq}`,
+            role: 'assistant',
+            labelKey: 'theia.assistant',
+            text: event.text,
+          };
+          entries.push(entry);
+          if (turnStartedAt !== null) turnAssistantEntries.push(entry);
         }
         break;
       case 'tool/call': {
@@ -62,10 +132,12 @@ export function buildTheiaTranscript(events: readonly TheiaSessionEvent[]): Thei
       case 'tool/result': {
         const pending = toolEntries.get(event.callId);
         const isError = Boolean(event.isError);
+        const subagent = parseSubagentMeta(event.meta);
         if (pending) {
           pending.status = isError ? 'error' : 'ok';
           pending.detail = safeJson(event.output);
           if (isError) pending.isError = true;
+          if (subagent) pending.subagent = subagent;
         } else {
           entries.push({
             key: `${event.seq}`,
@@ -75,6 +147,7 @@ export function buildTheiaTranscript(events: readonly TheiaSessionEvent[]): Thei
             detail: safeJson(event.output),
             status: isError ? 'error' : 'ok',
             ...(isError ? { isError: true } : {}),
+            ...(subagent ? { subagent } : {}),
           });
         }
         break;

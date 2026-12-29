@@ -13,6 +13,7 @@ import {
   type TheiaWispTicket,
   toOpenAiTools,
 } from '../src/lib/theia/model-client.ts';
+import { resolveTheiaSessionId, THEIA_SESSION_HEADER, theiaSessionIdForThread } from '../src/lib/theia/session.ts';
 import type { TheiaProviderCredential, TheiaToolDefinition } from '../src/lib/theia/types.ts';
 
 const API_KEY = 'sk-secret-12345';
@@ -277,6 +278,26 @@ describe('forwarder URL and request shape', () => {
     }
   });
 
+  it('always sends a trimmed, stable X-Flaxia-Session header', async () => {
+    const { fetchImpl, calls } = captureFetch(() => sseResponse('data: [DONE]\n\n'));
+    const credential: TheiaProviderCredential = { provider: 'commandcode', apiKey: API_KEY, defaultModel: 'm' };
+    const extras: Array<Partial<TheiaModelRequest>> = [{ sessionId: '   ' }, {}];
+    for (const extra of extras) {
+      await collect(streamTheiaChatCompletion(baseRequest(credential, fetchImpl, extra)));
+    }
+    const first = calls[0].headers.get(THEIA_SESSION_HEADER);
+    const second = calls[1].headers.get(THEIA_SESSION_HEADER);
+    assert.ok(first && first.length > 0);
+    assert.equal(first.trim(), first);
+    assert.equal(first, second);
+
+    const trimmed = captureFetch(() => sseResponse('data: [DONE]\n\n'));
+    await collect(
+      streamTheiaChatCompletion(baseRequest(credential, trimmed.fetchImpl, { sessionId: '  session-9  ' })),
+    );
+    assert.equal(trimmed.calls[0].headers.get(THEIA_SESSION_HEADER), 'session-9');
+  });
+
   it('normalizes a pasted Authorization/Bearer prefix before sending', async () => {
     const { fetchImpl, calls } = captureFetch(() =>
       sseResponse('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
@@ -372,6 +393,33 @@ describe('forwarder URL and request shape', () => {
       (error: unknown) => error instanceof TheiaModelError && error.code === 'model_required',
     );
     assert.equal(calls.length, 0);
+  });
+});
+
+describe('theia session helper', () => {
+  it('exposes the header name and trims explicit IDs', () => {
+    assert.equal(THEIA_SESSION_HEADER, 'X-Flaxia-Session');
+    assert.equal(resolveTheiaSessionId('session-1'), 'session-1');
+    assert.equal(resolveTheiaSessionId('  session-2  '), 'session-2');
+  });
+
+  it('returns a stable non-empty fallback for missing or blank IDs', () => {
+    const fallback = resolveTheiaSessionId();
+    assert.ok(fallback.length > 0);
+    assert.equal(fallback.trim(), fallback);
+    assert.match(fallback, /^theia-/);
+    assert.equal(resolveTheiaSessionId(undefined), fallback);
+    assert.equal(resolveTheiaSessionId(null), fallback);
+    assert.equal(resolveTheiaSessionId('   '), fallback);
+  });
+
+  it('builds thread-scoped IDs and falls back without a thread', () => {
+    assert.equal(theiaSessionIdForThread('thread-1'), 'theia-agent:thread-1');
+    assert.equal(theiaSessionIdForThread('  thread-1  '), 'theia-agent:thread-1');
+    assert.notEqual(theiaSessionIdForThread('thread-1'), theiaSessionIdForThread('thread-2'));
+    assert.equal(theiaSessionIdForThread(null), resolveTheiaSessionId());
+    assert.equal(theiaSessionIdForThread(undefined), resolveTheiaSessionId());
+    assert.equal(theiaSessionIdForThread('   '), resolveTheiaSessionId());
   });
 });
 

@@ -17,7 +17,7 @@ describe('builtin Theia plugins', () => {
     );
     const dev = THEIA_BUILTIN_PLUGINS.find((plugin) => plugin.id === 'dev');
     assert.equal(dev?.status, 'active');
-    assert.deepEqual(dev?.tools, ['run_command']);
+    assert.deepEqual(dev?.tools, ['run_command', 'spawn_subagent']);
     for (const plugin of THEIA_BUILTIN_PLUGINS.filter((entry) => entry.id !== 'dev')) {
       assert.equal(plugin.status, 'planned');
     }

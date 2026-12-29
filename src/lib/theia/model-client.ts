@@ -18,6 +18,7 @@ import {
 } from './model-ticket.ts';
 import { extractUsage } from './model-usage.ts';
 import { buildTheiaLlmUrl, normalizeTheiaApiKey, validateTheiaCredential } from './models.ts';
+import { resolveTheiaSessionId, THEIA_SESSION_HEADER } from './session.ts';
 import { createTheiaThinkFilter } from './think-filter.ts';
 import type {
   TheiaJsonSchema,
@@ -262,7 +263,7 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
     Authorization: `Bearer ${apiKey}`,
     'X-Flaxia-Ticket': ticket.ticket.trim(),
   });
-  if (request.sessionId) headers.set('X-Flaxia-Session', request.sessionId);
+  headers.set(THEIA_SESSION_HEADER, resolveTheiaSessionId(request.sessionId));
   if (credential.provider === 'byom') {
     const upstreamBase = credential.baseUrl?.trim();
     if (upstreamBase) headers.set('X-Flaxia-Upstream-Base', upstreamBase);

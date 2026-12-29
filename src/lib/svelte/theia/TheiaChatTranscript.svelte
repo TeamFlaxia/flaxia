@@ -1,38 +1,24 @@
 <script lang="ts">
-// Theia chat transcript: calm Muse-like bubbles for user/assistant messages
-// with soft attached cards for tool runs and approvals. No role labels or
-// heavy borders; tool/approval details stay available in a collapsible row.
+// Theia chat transcript: calm Muse-like bubbles for user/assistant messages.
+// Tool and approval logs fold into a single compact, collapsible thinking
+// timeline per assistant turn; full logs stay in the Activity tab.
 import { onDestroy } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
 import { groupTheiaTranscriptEntries, type TheiaTranscriptEntry } from '../../theia/chat-transcript.ts';
-import { resolveThinkingPhases } from '../../theia/thinking-phases.ts';
-import type { TheiaApprovalDecision } from '../../theia/types.ts';
+import { buildTheiaThinkingItems } from '../../theia/thinking-timeline.ts';
 import TheiaFrostCloud from './TheiaFrostCloud.svelte';
-import TheiaThinkingLoader from './TheiaThinkingLoader.svelte';
+import TheiaThinkingPanel from './TheiaThinkingPanel.svelte';
 
 let {
   entries,
   liveText,
   running,
-  thinkingText = '',
 }: {
   entries: TheiaTranscriptEntry[];
   liveText: string;
   running: boolean;
-  thinkingText?: string;
 } = $props();
-
-const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
-  'allow-once': 'theia.activity_decision_allow_once',
-  'allow-conversation': 'theia.activity_decision_allow_conversation',
-  'allow-always': 'theia.activity_decision_allow_always',
-  deny: 'theia.activity_decision_deny',
-};
-
-const thinkingPhases = $derived.by(() =>
-  resolveThinkingPhases(entries).map((spec) => $translate(spec.key, spec.params)),
-);
 
 const liveLogs = $derived.by(() => {
   let split = entries.length;
@@ -120,7 +106,7 @@ $effect(() => {
   }
 });
 
-// Content grows while streaming / tool cards / the loader change; follow only when the user is at the bottom.
+// Content grows while streaming / the thinking timeline / the loader change; follow only when the user is at the bottom.
 $effect(() => {
   const el = content;
   if (!el || typeof ResizeObserver === 'undefined') return;
@@ -134,69 +120,6 @@ onDestroy(() => {
   if (jumpTimer) clearTimeout(jumpTimer);
 });
 </script>
-
-{#snippet logCard(entry: TheiaTranscriptEntry)}
-  {#if entry.role === 'tool'}
-    <div class="theia-tool-card" class:is-error={entry.isError}>
-      <div class="theia-card-head">
-        <span class="theia-card-glyph" aria-hidden="true">{@html iconMarkup('wrench', { width: '16', height: '16' })}</span>
-        <div class="theia-card-meta">
-          <span class="theia-tool-name">{entry.text}</span>
-          {#if entry.argsDetail}
-            <span class="theia-card-sub">{entry.argsDetail}</span>
-          {/if}
-        </div>
-        <span
-          class="theia-pill"
-          data-tone={entry.status === 'error' ? 'danger' : entry.status === 'pending' ? 'accent' : 'success'}
-        >
-          {entry.status === 'error'
-            ? $translate('theia.tool_error')
-            : entry.status === 'pending'
-              ? $translate('theia.running')
-              : $translate('theia.tool_ok')}
-        </span>
-      </div>
-      {#if entry.argsDetail || entry.detail}
-        <details class="theia-card-details">
-          <summary>{$translate('theia.details')}</summary>
-          {#if entry.argsDetail}
-            <pre class="theia-tool-detail theia-tool-args">{entry.argsDetail}</pre>
-          {/if}
-          {#if entry.detail}
-            <pre class="theia-tool-detail">{entry.detail}</pre>
-          {/if}
-        </details>
-      {/if}
-    </div>
-  {:else if entry.role === 'approval'}
-    <div class="theia-approval-inline" class:is-error={entry.decision === 'deny'}>
-      <div class="theia-card-head">
-        <span class="theia-card-glyph" aria-hidden="true">{@html iconMarkup('shield', { width: '16', height: '16' })}</span>
-        <div class="theia-card-meta">
-          <span class="theia-tool-name">{$translate(entry.labelKey)}</span>
-        </div>
-        {#if entry.decision}
-          <span class="theia-pill" data-tone={entry.decision === 'deny' ? 'danger' : 'success'}>
-            {$translate(DECISION_KEYS[entry.decision])}
-          </span>
-        {/if}
-      </div>
-      <p class="theia-approval-summary">{entry.text}</p>
-      {#if entry.detail || entry.cached}
-        <details class="theia-card-details">
-          <summary>{$translate('theia.details')}</summary>
-          {#if entry.detail}
-            <pre class="theia-tool-detail">{entry.detail}</pre>
-          {/if}
-          {#if entry.cached}
-            <span class="theia-cached">{$translate('theia.activity_cached')}</span>
-          {/if}
-        </details>
-      {/if}
-    </div>
-  {/if}
-{/snippet}
 
 <div class="theia-transcript-shell">
   <div
@@ -214,6 +137,12 @@ onDestroy(() => {
     </div>
   {/if}
   {#each groupedTranscript as group (group.key)}
+    {#if group.logs.length > 0}
+      <TheiaThinkingPanel
+        items={buildTheiaThinkingItems(group.logs)}
+        durationMs={group.entry?.role === 'assistant' ? (group.entry.elapsedMs ?? null) : null}
+      />
+    {/if}
     {#if group.entry && group.entry.role === 'user'}
       <div class="theia-row theia-row--user">
         <div class="theia-user-bubble">
@@ -230,17 +159,16 @@ onDestroy(() => {
         </div>
       </div>
     {/if}
-    {#if group.logs.length > 0}
-      <details class="theia-card-details theia-thinking-card">
-        <summary>{$translate('theia.thinking_tools')}</summary>
-        <div class="theia-thinking-logs">
-          {#each group.logs as log (log.key)}
-            {@render logCard(log)}
-          {/each}
-        </div>
-      </details>
-    {/if}
   {/each}
+  {#if running && (!liveText || liveLogs.length > 0)}
+    <div class="theia-thinking-slot">
+      <TheiaThinkingPanel
+        items={buildTheiaThinkingItems(liveLogs, { running: true, thinking: liveLogs.length === 0 })}
+        running={true}
+        defaultOpen={true}
+      />
+    </div>
+  {/if}
   {#if liveText}
     <div class="theia-row theia-row--assistant">
       <span class="theia-assistant-avatar" aria-hidden="true">
@@ -249,26 +177,6 @@ onDestroy(() => {
       <div class="theia-assistant-bubble">
         <p class="theia-assistant-text">{liveText}</p>
       </div>
-    </div>
-  {/if}
-  {#if running && (!liveText || thinkingText || liveLogs.length > 0)}
-    <div class="theia-thinking-slot">
-      <TheiaThinkingLoader phases={thinkingPhases} />
-      {#if thinkingText || liveLogs.length > 0}
-        <details class="theia-card-details theia-thinking-card" open>
-          <summary>{$translate('theia.thinking')}</summary>
-          {#if thinkingText}
-            <pre class="theia-tool-detail theia-thinking-detail">{thinkingText}</pre>
-          {/if}
-          {#if liveLogs.length > 0}
-            <div class="theia-thinking-logs">
-              {#each liveLogs as log (log.key)}
-                {@render logCard(log)}
-              {/each}
-            </div>
-          {/if}
-        </details>
-      {/if}
     </div>
   {/if}
   <div class="theia-sentinel" aria-hidden="true"></div>
@@ -370,145 +278,13 @@ onDestroy(() => {
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .theia-tool-card,
-  .theia-approval-inline {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    width: min(94%, 540px);
-    box-sizing: border-box;
-    border-radius: 24px;
-    background: var(--bg-tertiary);
-    padding: 12px 14px;
-  }
-  .theia-tool-card.is-error,
-  .theia-approval-inline.is-error {
-    background: var(--danger-soft);
-  }
-  .theia-card-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-  .theia-card-glyph {
-    flex-shrink: 0;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 12px;
-    background: var(--bg-elevated);
-    color: var(--text-secondary);
-    line-height: 0;
-  }
-  .theia-card-meta {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .theia-tool-name {
-    color: var(--text-primary);
-    font-size: 0.9rem;
-    font-weight: 600;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-  }
-  .theia-card-sub {
-    color: var(--text-muted);
-    font-size: 0.78rem;
-    line-height: 1.35;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .theia-pill {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    border-radius: var(--radius-pill);
-    padding: 2px 9px;
-    font-size: 0.7rem;
-    font-weight: 600;
-    white-space: nowrap;
-    background: var(--bg-elevated);
-    color: var(--text-secondary);
-  }
-  .theia-pill[data-tone='accent'],
-  .theia-pill[data-tone='success'] {
-    background: var(--accent-soft);
-    color: var(--accent-text);
-  }
-  .theia-pill[data-tone='danger'] {
-    background: var(--danger-soft);
-    color: var(--danger-text);
-  }
-  .theia-card-details {
-    min-width: 0;
-  }
-  .theia-approval-summary {
-    margin: 0;
-    color: var(--text-primary);
-    font-size: 0.88rem;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-  }
-  .theia-card-details summary {
-    cursor: pointer;
-    color: var(--text-secondary);
-    font-size: 0.78rem;
-    font-weight: 600;
-  }
-  .theia-tool-detail {
-    margin: 6px 0 0;
-    max-height: 140px;
-    overflow: auto;
-    border-radius: 14px;
-    background: var(--bg-elevated);
-    padding: 8px 10px;
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    line-height: 1.45;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-  .theia-tool-args {
-    max-height: 80px;
-    color: var(--text-muted);
-  }
-  .theia-cached {
-    display: block;
-    margin-top: 6px;
-    color: var(--text-muted);
-    font-size: 0.72rem;
-  }
   .theia-thinking-slot {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    align-self: flex-start;
-    gap: 8px;
-    min-height: 34px;
-  }
-  .theia-thinking-card {
-    min-width: 0;
-    max-width: min(100%, 540px);
-  }
-  .theia-thinking-logs {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 6px;
-  }
-  .theia-thinking-logs .theia-tool-card,
-  .theia-thinking-logs .theia-approval-inline {
     width: 100%;
-  }
-  .theia-thinking-detail {
-    max-height: 180px;
+    max-width: 540px;
+    min-width: 0;
   }
   .theia-jump {
     position: absolute;

@@ -14,6 +14,7 @@ let {
   credentialId,
   credential,
   model,
+  sessionId = null,
   ticketProvider,
   autoLoad = true,
   placement = 'top',
@@ -24,6 +25,7 @@ let {
   credentialId: string | null;
   credential: TheiaProviderCredential;
   model: string;
+  sessionId?: string | null;
   ticketProvider: TheiaTicketProvider;
   autoLoad?: boolean;
   placement?: 'top' | 'bottom';
@@ -87,7 +89,7 @@ async function loadCatalog(): Promise<void> {
   try {
     const next = await fetchTheiaModelCatalog({
       credential,
-      sessionId: 'theia-agent',
+      ...(sessionId ? { sessionId } : {}),
       signal: current.signal,
       ticketProvider,
     });

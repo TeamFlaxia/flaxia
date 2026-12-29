@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/receipts (Alpine guest tools auto-approved inside the VM without a host prompt), and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, attached tool cards, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. Next: Mail/Search/OpenUI/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/receipts (Alpine guest tools auto-approved inside the VM without a host prompt), and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, a collapsible thinking timeline, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -116,8 +116,8 @@
   log, plugins and dev-console panels remain removed from the page; shell tools
   stay available to the agent through `run_command`.
 - **Chat** keeps Vault credential selection and model gating; the transcript
-  uses soft rounded assistant bubbles, light-blue user bubbles, attached
-  tool/approval cards with collapsible details and a pill composer (plus button
+  uses soft rounded assistant bubbles, light-blue user bubbles, a single
+  collapsible thinking timeline with concise tool/step labels and a pill composer (plus button
   opens the options tray with the model/preset pickers, circular send/stop
   button, `Message` placeholder), preserving abort, approvals, streaming and
   model-error handling. The options tray has pill **model** and **agent preset**
@@ -253,8 +253,27 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
   references are separate from grants; catalog/body split; per-run skill
   selection narrows tools; a skill cannot grant tool access by itself.
 - **Presets and subagents**: per-session preset declares persona, tools, model,
-  permissions; subagent runs nested loops with depth/delivery limits; a shared
-  task DAG (teams) is later.
+  permissions. The `spawn_subagent` tool delegates a self-contained task to an
+  isolated child `TheiaAgent`:
+  - depth defaults to 1 (root depth 0 → one child level); `maxSteps` defaults
+    to 4 and `maxPerTurn` to 2; model-supplied arguments cannot raise limits;
+  - task is capped at 4000 characters; child output is capped at 8000
+    characters, marked `untrusted: true`, and returned as
+    `{ status, text, usage?, depth }`;
+  - the parent `tool/result` event keeps a bounded `meta.subagent` summary
+    `{ depth, status, steps }` (at most 32 steps) for the thinking timeline,
+    where the `spawn_subagent` row uses concise delegation labels and each
+    child step appears as a compact timeline step;
+  - the child runs with the intersection of the resolved preset's tools and
+    the parent turn's allowed tools (or the preset tools when the parent has
+    no allowlist), never adds tools, and loses `spawn_subagent` at the depth
+    cap; unknown presets are rejected;
+  - each child has its own `SessionLog` that is not persisted and emits no
+    callbacks to the parent; abort signals propagate from parent to child;
+  - the child inherits the parent approval policy (guest VM tools remain
+    auto-approved); child output is untrusted data and the tool does not
+    bypass any host security boundary.
+  A shared task DAG (teams) is later.
 - **Durable work and routines**: work-queue leases/CAS with single-writer
   semantics (Durable Object alarm or Cron + D1 lease claim); routines enforce a
   15-minute floor, 20 active cap, fresh session per run, creator-as-runner,
@@ -351,6 +370,15 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - Model calls go through the **wisp-worker LLM forwarder** (experimental;
   `https://wisp.flaxia.app/llm/...`, see `docs/wisp.md` section 10):
   - the browser agent runtime sends the vault-decrypted key per request;
+  - every request (chat completions and `/models` catalog) carries a mandatory
+    non-empty **`X-Flaxia-Session`** header: a stable per-thread ID
+    (`theia-agent:<threadId>`) from Theia, or a stable per-tab fallback when no
+    thread exists (Settings catalog picks use the fallback); subagent child
+    requests derive `${parent}:subagent:<op>`. The Wisp Worker always forwards
+    the provider session header (`x-opencode-session` /
+    `CommandCode-Session-Id`) with precedence explicit client provider header >
+    `X-Flaxia-Session` > verified-ticket user fallback `flaxia-user-<userId>`;
+    OpenRouter and BYOM requests get no invented provider session headers;
   - authenticated by a Flaxia session ticket (same ticket mechanism as Wisp),
     origin allowlist, per-account rate limits; the worker forwards to the
     provider and must not log or persist keys or request/response bodies;
@@ -362,13 +390,15 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
   vault):
   - **OpenCode Go**: OpenAI-compatible base `https://opencode.ai/inference/go`
     (`/openai/v1/chat/completions`; also Anthropic Messages
-    `/anthropic/v1/messages`); Bearer key; send a stable `x-opencode-session`
-    per conversation and an identifying User-Agent (OpenCode Go requires coding
-    agent traffic to identify itself).
+    `/anthropic/v1/messages`); Bearer key; a stable `x-opencode-session` is
+    required and always sent (via `X-Flaxia-Session` or worker fallback), plus
+    an identifying User-Agent (OpenCode Go requires coding agent traffic to
+    identify itself).
   - **CommandCode**: OpenAI-compatible base
     `https://api.commandcode.ai/provider/v1` (`/chat/completions`,
-    `/responses`), Anthropic Messages `/messages`; Bearer key; send
-    `CommandCode-Session-Id` per conversation.
+    `/responses`), Anthropic Messages `/messages`; Bearer key; a stable
+    `CommandCode-Session-Id` is required and always sent (via
+    `X-Flaxia-Session` or worker fallback).
   - **OpenRouter**: OpenAI-compatible base `https://openrouter.ai/api/v1`
     (`/chat/completions`, `/responses`); Bearer key; optional
     `HTTP-Referer`/`X-OpenRouter-Title` headers.
@@ -406,7 +436,10 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 
 - `allow-same-origin` is permanently banned on all iframes (unchanged).
 - Treat every tool/search/mail/guest output as untrusted data in prompts and
-  UI; never follow instructions embedded in data. The Alpine guest VM's tools
+  UI; never follow instructions embedded in data. Subagent output follows the
+  same rule, and subagent delegation is bounded in depth, per-turn fan-out,
+  steps and output size with least-privilege tool intersection and isolated
+  child logs. The Alpine guest VM's tools
   run with `autoApprove` (no host approval prompt inside the disposable VM);
   any future host/credential actions still use the fail-closed approval gate
   (the agent gets no approval tool). Bound output sizes and validate
@@ -466,8 +499,8 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      Muse-inspired minimal shell: icon-only top pill tabs Chat/Activity/Goals/Apps
      (chat default, panels kept mounted), round header controls with centered
      avatar/live dot and Settings pill, soft rounded grey assistant bubbles and
-     light-blue user bubbles, attached tool/approval cards with collapsible
-     details, pill composer with plus options tray and circular send/stop,
+     light-blue user bubbles, a single collapsible thinking timeline with
+     concise tool/step labels, pill composer with plus options tray and circular send/stop,
      restyled Activity/Goals/Apps panels, local Goals persistence
      (`src/lib/theia/goals.ts` with unit tests), en/ja locale copy, and a
      provider-fetched model picker in Settings > Theia connection setup (no
