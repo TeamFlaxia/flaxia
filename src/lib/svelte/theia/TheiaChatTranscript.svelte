@@ -130,7 +130,7 @@ onDestroy(() => {
     <div class="theia-transcript-content" bind:this={content}>
   {#if entries.length === 0 && !liveText && !running}
     <div class="theia-chat-welcome">
-      <TheiaFrostCloud size={112} />
+      <TheiaFrostCloud size={112} background={false} />
       <p class="theia-chat-empty">{$translate('theia.chat_greeting')}</p>
     </div>
   {/if}
