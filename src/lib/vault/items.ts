@@ -8,7 +8,7 @@ import {
   encryptVaultItem,
   type VaultItemCiphertext,
 } from '../../../shared/vault/primitives.ts';
-import { getVaultKey, getVaultKeyVersion } from './session.ts';
+import { getVaultKey, getVaultKeySource, getVaultKeyVersion, recoverFromStaleDeviceKey } from './session.ts';
 
 export type VaultItemKind =
   | 'post_autosave'
@@ -51,8 +51,21 @@ export function newVaultItemId(): string {
     .replace(/=+$/, '');
 }
 
-/** Fetch and decrypt one kind of item. A damaged item fails closed. */
-export async function listVaultItems<T>(kind: VaultItemKind): Promise<Array<{ id: string; value: T }>> {
+export interface ListVaultItemsOptions {
+  skipUnreadable?: boolean;
+  onUnreadable?: (id: string) => void;
+}
+
+/**
+ * Fetch and decrypt one kind of item. A damaged item fails closed unless
+ * `skipUnreadable` is set, in which case it is reported via `onUnreadable`.
+ * A device/paired key that decrypts nothing at all is treated as stale: the
+ * local wrapped copy is dropped and the session locks so the unlock form shows.
+ */
+export async function listVaultItems<T>(
+  kind: VaultItemKind,
+  options: ListVaultItemsOptions = {},
+): Promise<Array<{ id: string; value: T }>> {
   const { key, version } = currentKey();
   const res = await fetch(`/api/vault/items?kind=${encodeURIComponent(kind)}`, { credentials: 'include' });
   if (!res.ok) throw new Error('Failed to load encrypted vault items');
@@ -60,22 +73,57 @@ export async function listVaultItems<T>(kind: VaultItemKind): Promise<Array<{ id
   if (!Array.isArray(data.items)) throw new Error('Invalid encrypted vault item response');
 
   const result: Array<{ id: string; value: T }> = [];
+  const failedIds: string[] = [];
+  let firstFailure: unknown;
+
   for (const item of data.items) {
     if (item.kind !== kind || item.vk_version !== version || typeof item.id !== 'string') {
       throw new Error('Vault item version or type mismatch');
     }
-    const plaintext = await decryptVaultItem(key, item.id, item.item_key_wrapped, item.payload);
     try {
-      const stored = JSON.parse(new TextDecoder().decode(plaintext)) as StoredItemEnvelope<T>;
-      if (stored.format !== 1 || stored.kind !== kind || !('value' in stored)) {
-        throw new Error('Vault item type mismatch');
+      const plaintext = await decryptVaultItem(key, item.id, item.item_key_wrapped, item.payload);
+      try {
+        const stored = JSON.parse(new TextDecoder().decode(plaintext)) as StoredItemEnvelope<T>;
+        if (stored.format !== 1 || stored.kind !== kind || !('value' in stored)) {
+          throw new Error('Vault item type mismatch');
+        }
+        result.push({ id: item.id, value: stored.value });
+      } finally {
+        plaintext.fill(0);
       }
-      result.push({ id: item.id, value: stored.value });
-    } finally {
-      plaintext.fill(0);
+    } catch (error) {
+      if (failedIds.length === 0) firstFailure = error;
+      failedIds.push(item.id);
     }
   }
+
+  if (failedIds.length > 0) {
+    const source = getVaultKeySource();
+    if ((source === 'device' || source === 'paired') && result.length === 0 && data.items.length > 0) {
+      await recoverFromStaleDeviceKey();
+      throw new Error('Vault key on this device is out of date — unlock again with your account password');
+    }
+    if (options.skipUnreadable) {
+      for (const id of failedIds) options.onUnreadable?.(id);
+      return result;
+    }
+    throw firstFailure;
+  }
   return result;
+}
+
+/** Tolerant list: readable items plus the ids of rows that could not decrypt. */
+export async function listVaultItemsSafe<T>(
+  kind: VaultItemKind,
+): Promise<{ items: Array<{ id: string; value: T }>; unreadableIds: string[] }> {
+  const unreadableIds: string[] = [];
+  const items = await listVaultItems<T>(kind, {
+    skipUnreadable: true,
+    onUnreadable: (id) => {
+      unreadableIds.push(id);
+    },
+  });
+  return { items, unreadableIds };
 }
 
 /** Encrypt locally and create or replace an item on the server. */
