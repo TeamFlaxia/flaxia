@@ -4,6 +4,7 @@
 // (no backend yet), SSR-safe and failure-safe.
 import { DEFAULT_THEIA_SYSTEM_PROMPT } from './agent.ts';
 import { THEIA_RUN_COMMAND_TOOL_NAME } from './dev-tools.ts';
+import { THEIA_SPAWN_SUBAGENT_TOOL_NAME } from './subagent.ts';
 import type { TheiaAgentPreset } from './types.ts';
 
 export const THEIA_PRESET_MAX_STEPS_LIMIT = 24;
@@ -14,16 +15,19 @@ export const THEIA_PRESET_MODEL_MAX_CHARS = 200;
 export const THEIA_PRESETS_KEY_PREFIX = 'flaxia_theia_presets:';
 export const THEIA_PRESETS_EVENT = 'flaxia:theia-presets-change';
 
-/** Tools a custom preset can enable today (dev plugin's shell tool). */
-export const THEIA_PRESET_TOOL_OPTIONS: readonly string[] = Object.freeze([THEIA_RUN_COMMAND_TOOL_NAME]);
+/** Tools a custom preset can enable today (dev plugin's shell and subagent tools). */
+export const THEIA_PRESET_TOOL_OPTIONS: readonly string[] = Object.freeze([
+  THEIA_RUN_COMMAND_TOOL_NAME,
+  THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+]);
 
 export const THEIA_BUILTIN_AGENT_PRESETS: readonly TheiaAgentPreset[] = Object.freeze([
   {
     id: 'standard',
     name: 'Standard',
-    description: 'Full workspace assistant with shell tools.',
+    description: 'Full workspace assistant with shell and subagent delegation tools.',
     systemPrompt: DEFAULT_THEIA_SYSTEM_PROMPT,
-    tools: [THEIA_RUN_COMMAND_TOOL_NAME],
+    tools: [THEIA_RUN_COMMAND_TOOL_NAME, THEIA_SPAWN_SUBAGENT_TOOL_NAME],
     maxSteps: 8,
     builtin: true,
   },

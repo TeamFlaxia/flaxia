@@ -20,6 +20,7 @@ import {
   updateTheiaCustomPreset,
   validateTheiaAgentPreset,
 } from '../src/lib/theia/presets.ts';
+import { THEIA_SPAWN_SUBAGENT_TOOL_NAME } from '../src/lib/theia/subagent.ts';
 
 class MemoryStorage {
   private readonly values = new Map<string, string>();
@@ -82,7 +83,7 @@ describe('built-in agent presets', () => {
     }
     const standard = THEIA_BUILTIN_AGENT_PRESETS[0];
     assert.equal(standard.systemPrompt, DEFAULT_THEIA_SYSTEM_PROMPT);
-    assert.deepEqual(standard.tools, [THEIA_RUN_COMMAND_TOOL_NAME]);
+    assert.deepEqual(standard.tools, [THEIA_RUN_COMMAND_TOOL_NAME, THEIA_SPAWN_SUBAGENT_TOOL_NAME]);
     assert.equal(standard.maxSteps, 8);
     for (const id of ['plan', 'chat']) {
       const preset = THEIA_BUILTIN_AGENT_PRESETS.find((entry) => entry.id === id);

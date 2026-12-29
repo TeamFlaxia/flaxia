@@ -178,6 +178,18 @@ function buildAgent(log: SessionLog, tools: TheiaToolRuntime): TheiaAgent {
     sessionLog: log,
     sessionId: SESSION_ID,
     stream: (request) => streamTheiaChatCompletion({ ...request, ticketProvider }),
+    subagent: {
+      maxDepth: 1,
+      maxSteps: 4,
+      maxPerTurn: 2,
+      resolvePreset: (presetId) => {
+        const id = presetId?.trim();
+        if (!id) return THEIA_BUILTIN_AGENT_PRESETS.find((preset) => preset.id === 'standard') ?? null;
+        const builtin = THEIA_BUILTIN_AGENT_PRESETS.find((preset) => preset.id === id);
+        if (builtin) return builtin;
+        return customPresets.find((preset) => preset.id === id) ?? null;
+      },
+    },
   });
 }
 

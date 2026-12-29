@@ -117,6 +117,7 @@ const groups = {
     'theia-approvals',
     'theia-tools',
     'theia-skills',
+    'theia-subagent',
     'theia-plugins',
     'theia-models',
     'theia-dev-tools',

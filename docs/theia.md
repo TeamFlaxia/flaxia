@@ -253,8 +253,25 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
   references are separate from grants; catalog/body split; per-run skill
   selection narrows tools; a skill cannot grant tool access by itself.
 - **Presets and subagents**: per-session preset declares persona, tools, model,
-  permissions; subagent runs nested loops with depth/delivery limits; a shared
-  task DAG (teams) is later.
+  permissions. The `spawn_subagent` tool delegates a self-contained task to an
+  isolated child `TheiaAgent`:
+  - depth defaults to 1 (root depth 0 → one child level); `maxSteps` defaults
+    to 4 and `maxPerTurn` to 2; model-supplied arguments cannot raise limits;
+  - task is capped at 4000 characters; child output is capped at 8000
+    characters, marked `untrusted: true`, and returned as
+    `{ status, text, usage?, depth }`;
+  - the parent `tool/result` event keeps a bounded `meta.subagent` summary
+    `{ depth, status, steps }` (at most 32 steps) for the thinking timeline;
+  - the child runs with the intersection of the resolved preset's tools and
+    the parent turn's allowed tools (or the preset tools when the parent has
+    no allowlist), never adds tools, and loses `spawn_subagent` at the depth
+    cap; unknown presets are rejected;
+  - each child has its own `SessionLog` that is not persisted and emits no
+    callbacks to the parent; abort signals propagate from parent to child;
+  - the child inherits the parent approval policy (guest VM tools remain
+    auto-approved); child output is untrusted data and the tool does not
+    bypass any host security boundary.
+  A shared task DAG (teams) is later.
 - **Durable work and routines**: work-queue leases/CAS with single-writer
   semantics (Durable Object alarm or Cron + D1 lease claim); routines enforce a
   15-minute floor, 20 active cap, fresh session per run, creator-as-runner,
@@ -406,7 +423,10 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 
 - `allow-same-origin` is permanently banned on all iframes (unchanged).
 - Treat every tool/search/mail/guest output as untrusted data in prompts and
-  UI; never follow instructions embedded in data. The Alpine guest VM's tools
+  UI; never follow instructions embedded in data. Subagent output follows the
+  same rule, and subagent delegation is bounded in depth, per-turn fan-out,
+  steps and output size with least-privilege tool intersection and isolated
+  child logs. The Alpine guest VM's tools
   run with `autoApprove` (no host approval prompt inside the disposable VM);
   any future host/credential actions still use the fail-closed approval gate
   (the agent gets no approval tool). Bound output sizes and validate

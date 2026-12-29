@@ -6,12 +6,13 @@ import { createRunCommandTool } from './dev-tools.ts';
 import { createTheiaGuestExec } from './guest-exec.ts';
 import type { TheiaTicketProvider } from './model-client.ts';
 import { createTheiaTicketProvider } from './model-client.ts';
+import { createSpawnSubagentTool } from './subagent.ts';
 import type { TheiaToolDefinition } from './types.ts';
 import type { TheiaCredentialStore } from './vault-credentials.ts';
 import { createTheiaCredentialStore } from './vault-credentials.ts';
 
 export function theiaGuestTools(getKernel: () => KernelHandle | null): TheiaToolDefinition[] {
-  return [createRunCommandTool(createTheiaGuestExec(getKernel))];
+  return [createRunCommandTool(createTheiaGuestExec(getKernel)), createSpawnSubagentTool()];
 }
 
 export function theiaTicketProvider(): TheiaTicketProvider {

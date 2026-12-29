@@ -57,12 +57,38 @@ export interface TheiaToolContext {
   operationId: string;
   tool: string;
   sessionId?: string;
+  /** Child-agent runner injected by TheiaAgent when subagents are configured. */
+  runSubagent?: TheiaSubagentRunner;
 }
 
 export interface TheiaToolOutput {
   output: unknown;
   presentation?: TheiaToolPresentation;
+  /** Optional JSON-safe metadata merged into the `tool/result` session event. */
+  meta?: Record<string, unknown>;
 }
+
+export interface TheiaSubagentStep {
+  tool: string;
+  status: 'ok' | 'error';
+}
+
+export interface TheiaSubagentResult {
+  status: 'completed' | 'aborted' | 'max-steps';
+  text: string;
+  usage?: TheiaUsage;
+  depth: number;
+  steps: TheiaSubagentStep[];
+}
+
+export interface TheiaSubagentRequest {
+  task: string;
+  presetId?: string;
+  operationId: string;
+  signal: AbortSignal;
+}
+
+export type TheiaSubagentRunner = (request: TheiaSubagentRequest) => Promise<TheiaSubagentResult>;
 
 export interface TheiaToolDefinition {
   name: string;
