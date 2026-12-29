@@ -128,12 +128,6 @@ const PNG_1X1 = Buffer.from(
 const PERF_INIT_SCRIPT = () => {
   // render-diagnostics.ts checks this flag at boot (or ?render-debug=1).
   window.__FLXIA_RENDER_DEBUG__ = true;
-  // The reply tree (rather than the flat 2ch list) renders `.reply-node`.
-  try {
-    localStorage.setItem('flaxia_reply_style', 'twitter');
-  } catch {
-    // Opaque origins can reject localStorage; the harness still runs.
-  }
 
   const marks = Object.create(null);
   const mark = (name) => {

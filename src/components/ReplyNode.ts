@@ -16,7 +16,6 @@ export interface ReplyNodeProps {
     avatar_key?: string;
     badge_type?: string | null;
   } | null;
-  postIndexMap?: Map<string, number>;
 }
 
 export class ReplyNode {

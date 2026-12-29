@@ -51,8 +51,6 @@ interface Props {
   } | null;
   initialMode?: PostCardMode;
   depth?: number;
-  postIndex?: number;
-  enablePostRefs?: boolean;
   disableReply?: boolean;
   disableReplyComposer?: boolean;
   disableNavigation?: boolean;
@@ -64,8 +62,6 @@ interface Props {
   onReplyCreated?: (reply: Post) => void;
   /** Notified when the reply action is toggled (shells own their composer). */
   onReplyToggle?: (postId: string) => void;
-  /** Reply views hide the leading `>>N` reference from the body. */
-  stripLeadingPostRef?: boolean;
 }
 let props: Props = $props();
 
@@ -139,9 +135,7 @@ let currentMentions = $state(props.post.mentions);
 const hashtags = $derived(currentHashtags);
 const isNsfw = $derived(hashtags.some((tag) => tag.toLowerCase() === 'nsfw' || tag.toLowerCase() === 'r18'));
 const hideNsfw = $derived(isNsfw && !getShowNsfw() && !showNsfw);
-const displayText = $derived(
-  props.stripLeadingPostRef ? currentText.replace(/^\s*>>\d+\s*/g, '').trimStart() : currentText,
-);
+const displayText = $derived(currentText);
 const plainText = $derived(
   canUsePostColors({ badge_type: props.post.badge_type }) ? stripPostColors(displayText) : stripMediaCues(displayText),
 );
@@ -313,7 +307,6 @@ function ensureReplyComposer(): void {
     sandboxOrigin: props.sandboxOrigin,
     onReplyCreated: handleReplyCreated,
     onCancel: () => (replyOpen = false),
-    prefillText: props.postIndex !== undefined ? `>>${props.postIndex} ` : undefined,
     currentUser: props.currentUser ?? undefined,
   });
 }
@@ -557,7 +550,6 @@ export function updatePost(next: Partial<Post>): void {
       void mountPostText(textHost, {
         text: displayText,
         mentions: currentMentions,
-        enablePostRefs: props.enablePostRefs,
         badgeType: props.post.badge_type,
       });
       if (props.currentUser) {
@@ -593,7 +585,6 @@ onMount(() => {
   void mountPostText(textHost, {
     text: displayText,
     mentions: props.post.mentions,
-    enablePostRefs: props.enablePostRefs,
     badgeType: props.post.badge_type,
   });
   if (props.post.poll) {
@@ -696,13 +687,11 @@ onDestroy(() => {
   bind:this={root}
   class="post-card {hasMedia ? 'post-card--media' : 'post-card--text'}{isLongText ? ' post-card--long' : ''}{props.disableNavigation ? ' post-card--static' : ''}{hideNsfw ? ' post-card--nsfw-blur' : ''}"
   data-post-id={props.post.id}
-  data-post-index={props.postIndex}
   onclick={onPostClick}
   onpointerenter={() => { if (!props.disableNavigation) prefetchThread(`/thread/${props.post.id}`); }}
   onfocus={() => { if (!props.disableNavigation) prefetchThread(`/thread/${props.post.id}`); }}
 >
   <div class="post-card-header">
-    {#if props.postIndex !== undefined}<span class="post-index">{props.postIndex}</span>{/if}
     <div bind:this={headerSlot} class="post-header-slot">
       <PostHeader
         username={props.post.username}

@@ -31,7 +31,6 @@ export function mountUserPostCard(host: HTMLElement, post: Post, options: UserPo
     sandboxOrigin: options.sandboxOrigin,
     currentUser: options.currentUser,
     depth: post.depth,
-    enablePostRefs: true,
     showPinOption: options.showPinOption,
     pinned: options.showPinOption ? post.id === (options.pinnedPostId ?? '') : undefined,
     onTogglePin: options.onTogglePin,

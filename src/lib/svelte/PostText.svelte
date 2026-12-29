@@ -8,7 +8,7 @@ import { stripMediaCues } from '../../../shared/post-cues.ts';
 import type { PostTextProps } from '../../../shared/types/post.ts';
 import { applyPostText } from '../../components/PostText.ts';
 
-let { text, mentions, enablePostRefs = false, authorId, badgeType = null }: PostTextProps = $props();
+let { text, mentions, authorId, badgeType = null }: PostTextProps = $props();
 
 let host: HTMLDivElement;
 let rich = $state(false);
@@ -19,7 +19,6 @@ const enableColors = $derived(canUsePostColors({ badge_type: badgeType }));
 $effect(() => {
   const value = text;
   const mentionData = mentions;
-  const refs = enablePostRefs;
   const author = authorId;
   const colors = enableColors;
   const node = host;
@@ -37,7 +36,6 @@ $effect(() => {
       text: value,
       mentions: mentionData,
       enableColors: colors,
-      enablePostRefs: refs,
       authorId: author,
     },
     () => gen === generation,

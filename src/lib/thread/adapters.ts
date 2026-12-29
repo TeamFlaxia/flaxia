@@ -13,7 +13,6 @@ export function mountReplyNode(
     node: PostNode;
     sandboxOrigin: string;
     currentUser?: Record<string, unknown> | null;
-    postIndexMap?: Map<string, number>;
     onReplyCreated: (reply: Post) => void;
   },
 ): { destroy: () => void } {
@@ -28,9 +27,8 @@ export function mountThreadPostCard(
     post: Post;
     sandboxOrigin: string;
     currentUser?: Record<string, unknown> | null;
-    index?: number;
     onDelete?: (id: string) => void;
-    /** Flat reply lists must not navigate away on card click. */
+    /** Cards that must not navigate away on click. */
     disableNavigation?: boolean;
     disableReplyComposer?: boolean;
     onReplyCreated?: (reply: Post) => void;
@@ -42,8 +40,6 @@ export function mountThreadPostCard(
     currentUser: options.currentUser as never,
     disableReplyComposer: options.disableReplyComposer ?? false,
     disableNavigation: options.disableNavigation ?? false,
-    postIndex: options.index,
-    enablePostRefs: true,
     onReplyCreated: options.onReplyCreated,
     onDelete: options.onDelete ?? (() => {}),
   });

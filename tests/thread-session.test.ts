@@ -12,8 +12,8 @@ test('ThreadPage passes the synchronous session snapshot to imperative mounts', 
   assert.match(source, /currentUser \?\? getSessionUser\(\)/);
   assert.equal(
     (source.match(/currentUser: activeUser\(\)/g) ?? []).length,
-    4,
-    'root card, reply composer and replies must use the snapshot',
+    3,
+    'root card, reply composer and nested replies must use the snapshot',
   );
   const markup = source.slice(source.indexOf('</script>'));
   assert.doesNotMatch(markup, /activeUser\(\)/, 'markup must not read the client-only session during render');

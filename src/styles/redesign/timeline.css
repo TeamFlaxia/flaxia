@@ -87,16 +87,6 @@
   flex-shrink: 0;
 }
 
-.post-index {
-  flex-shrink: 0;
-  align-self: center;
-  margin-right: 4px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-}
-
 /* ------------------------------------------------------------
    2. Header — small avatar, quiet meta, ghost kebab
    ------------------------------------------------------------ */

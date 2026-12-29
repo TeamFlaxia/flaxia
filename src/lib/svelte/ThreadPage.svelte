@@ -4,7 +4,6 @@ import type { Post } from '../../../shared/types/post.ts';
 import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
 import { navigate } from '../navigation.ts';
-import { getReplyStyle } from '../settings.ts';
 import { signalSsrHandover } from '../ssr-handover.ts';
 import {
   buildTree,
@@ -47,7 +46,7 @@ function activeUser() {
   return currentUser ?? getSessionUser() ?? null;
 }
 
-type Entry = { key: string; kind: 'tree'; node: PostNode } | { key: string; kind: 'flat'; post: Post; index?: number };
+type Entry = { key: string; node: PostNode };
 
 let rootHost: HTMLDivElement;
 let composerHost: HTMLDivElement;
@@ -56,26 +55,15 @@ let rootCard: { update: (p: Partial<Post>) => void; destroy: () => void } | null
 let rootPost: Post | null = null;
 let rootComposer: { focus: () => void; destroy: () => void } | null = null;
 let nodeHandles: Array<{ destroy: () => void }> = [];
-let cardHandles: Array<{ destroy: () => void }> = [];
 let replies = $state<Post[]>([]);
 let entries = $state<Entry[]>([]);
 let loading = $state(true);
 let errorMessage = $state('');
 let composerOpen = $state(false);
-let indexMap = new Map<string, number>();
 let replyToggleHandler: ((event: Event) => void) | null = null;
 
 function renderEntries(): void {
-  const style = getReplyStyle();
-  const next: Entry[] = [];
-  if (style === 'twitter') {
-    for (const node of buildTree(replies)) next.push({ key: node.post.id, kind: 'tree', node });
-  } else {
-    replies.forEach((post) => {
-      next.push({ key: post.id, kind: 'flat', post, index: indexMap.get(post.id) });
-    });
-  }
-  entries = next;
+  entries = buildTree(replies).map((node) => ({ key: node.post.id, node }));
   queueMicrotask(mountEntries);
 }
 
@@ -84,44 +72,25 @@ function mountEntries(): void {
   nodeHandles.forEach((h) => {
     h.destroy();
   });
-  cardHandles.forEach((h) => {
-    h.destroy();
-  });
   nodeHandles = [];
-  cardHandles = [];
   repliesHost.replaceChildren();
   for (const entry of entries) {
     const host = document['createElement']('div');
     repliesHost.appendChild(host);
-    if (entry.kind === 'tree') {
-      nodeHandles.push(
-        mountReplyNode(host, {
-          node: entry.node,
-          sandboxOrigin,
-          currentUser: activeUser(),
-          postIndexMap: indexMap,
-          onReplyCreated: (reply) => addReply(reply),
-        }),
-      );
-    } else {
-      cardHandles.push(
-        mountThreadPostCard(host, {
-          post: entry.post,
-          sandboxOrigin,
-          currentUser: activeUser(),
-          index: entry.index,
-          disableNavigation: true,
-          onReplyCreated: (reply) => addReply(reply),
-        }),
-      );
-    }
+    nodeHandles.push(
+      mountReplyNode(host, {
+        node: entry.node,
+        sandboxOrigin,
+        currentUser: activeUser(),
+        onReplyCreated: (reply) => addReply(reply),
+      }),
+    );
   }
 }
 
 function addReply(reply: Post): void {
   if (replies.some((r) => r.id === reply.id)) return;
   replies = [...replies, reply];
-  indexMap = new Map(replies.map((p, i) => [p.id, i + 1]));
   renderEntries();
 }
 
@@ -194,7 +163,6 @@ async function loadThread(): Promise<void> {
     rootCard?.update({ reply_count: threadReplies.length });
     if (!rootCard) mountRoot(root, threadReplies.length);
 
-    indexMap = new Map(threadReplies.map((p, i) => [p.id, i + 1]));
     updateThreadMeta(root);
     replies = threadReplies;
     renderEntries();
@@ -216,9 +184,6 @@ onDestroy(() => {
   rootCard?.destroy();
   rootComposer?.destroy();
   nodeHandles.forEach((h) => {
-    h.destroy();
-  });
-  cardHandles.forEach((h) => {
     h.destroy();
   });
 });
