@@ -221,6 +221,7 @@ const groups = {
     'stamp-entitlement',
     'web-index',
     'tags',
+    'tag-posts',
     'title-icon',
     'trust-score',
     'titles',
