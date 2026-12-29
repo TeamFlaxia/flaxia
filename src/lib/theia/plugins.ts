@@ -2,6 +2,7 @@
 //
 // Built-ins are registered through the same manifest path third-party
 // plugins will use. Planned plugins carry metadata only (no fake endpoints).
+import { THEIA_OPENUI_ACTIONS, THEIA_OPENUI_COMPONENTS, THEIA_OPENUI_FUNCTIONS } from './openui/manifest.ts';
 import type { TheiaPluginManifest } from './types.ts';
 
 export const THEIA_DEV_PLUGIN: TheiaPluginManifest = {
@@ -14,6 +15,17 @@ export const THEIA_DEV_PLUGIN: TheiaPluginManifest = {
     { id: 'dev-console', title: 'Dev console' },
     { id: 'terminal', title: 'Terminal' },
   ],
+};
+
+export const THEIA_UI_PLUGIN: TheiaPluginManifest = {
+  id: 'ui',
+  title: 'Interactive UI',
+  description: 'Render interactive UI cards with the OpenUI Lang subset.',
+  status: 'active',
+  tools: [],
+  uiComponents: THEIA_OPENUI_COMPONENTS,
+  uiFunctions: THEIA_OPENUI_FUNCTIONS,
+  uiActions: THEIA_OPENUI_ACTIONS,
 };
 
 export const THEIA_MAIL_PLUGIN: TheiaPluginManifest = {
@@ -42,6 +54,7 @@ export const THEIA_VIDEO_PLUGIN: TheiaPluginManifest = {
 /** Built-in plugin catalog in display order. */
 export const THEIA_BUILTIN_PLUGINS: readonly TheiaPluginManifest[] = Object.freeze([
   THEIA_DEV_PLUGIN,
+  THEIA_UI_PLUGIN,
   THEIA_MAIL_PLUGIN,
   THEIA_SEARCH_PLUGIN,
   THEIA_VIDEO_PLUGIN,

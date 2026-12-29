@@ -44,6 +44,20 @@ test('no workflow publishes to npm', () => {
   assert.deepEqual(hits, [], 'npm publishing was reintroduced in CI workflows');
 });
 
+test('root package is private and refuses npm publish even with ignore-scripts', () => {
+  const root = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+    private?: boolean;
+    scripts?: Record<string, string>;
+  };
+  assert.equal(root.private, true, 'root package must be private so npm publish refuses regardless of ignore-scripts');
+  assert.match(root.scripts?.prepublishOnly ?? '', /npm publishing is disabled/);
+  assert.match(
+    root.scripts?.setup ?? '',
+    /npm install --ignore-scripts/,
+    'setup must skip dependency lifecycle scripts (install telemetry)',
+  );
+});
+
 test('no package.json declares publishConfig', () => {
   const manifests = walk(ROOT).filter((file) => file.endsWith('package.json'));
   assert.ok(manifests.length > 0, 'found no package.json files');

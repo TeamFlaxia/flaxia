@@ -9,8 +9,8 @@
 ## Quick Start
 
 ```bash
-# Install dependencies
-npm install
+# Install dependencies (skip lifecycle scripts; `npm run setup` does the same)
+npm install --ignore-scripts
 
 # Run local migrations (creates local D1 database)
 npm run migrate:local
@@ -27,11 +27,16 @@ Scripts run with **npm** (see AGENTS.md); the `packageManager` field is legacy.
 
 ```bash
 # Add a dependency
-npm install <package>
+npm install --ignore-scripts <package>
 
 # Add a dev dependency
-npm install -D <package>
+npm install --ignore-scripts -D <package>
 ```
+
+`--ignore-scripts` skips dependency lifecycle scripts (CI and `npm run setup`
+do the same) so third-party install telemetry such as
+`@openuidev/lang-core`'s `postinstall` does not run; setting
+`OPENUI_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` also disables it.
 
 Do NOT use `yarn add`.
 

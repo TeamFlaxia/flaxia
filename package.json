@@ -1,6 +1,7 @@
 {
   "name": "flaxia",
   "version": "0.1.0",
+  "private": true,
   "description": "SNS where posts are living, interactive applications",
   "type": "module",
   "scripts": {
@@ -35,7 +36,7 @@
     "dev:do": "wrangler dev --config do-worker/wrangler.toml --port 8789 --inspector-port 9232",
     "dev:multiplayer": "wrangler dev --config multiplayer-worker/wrangler.toml --port 8790 --inspector-port 9233",
     "dev:wisp": "wrangler dev --config wisp-worker/wrangler.toml --port 8791 --inspector-port 9234",
-    "setup": "npm install && npm run migrate:local",
+    "setup": "npm install --ignore-scripts && npm run migrate:local",
     "migrate:local": "wrangler d1 migrations apply flaxia --local",
     "migrate:prod": "wrangler d1 migrations apply flaxia --remote",
     "test": "node --test --experimental-strip-types --test-concurrency=1 \"tests/*.test.ts\" \"tests/!(federation)/**/*.test.ts\"",
@@ -108,6 +109,7 @@
     "@flaxia/sdk": "file:vendor/flaxia-sdk-0.9.1.tgz",
     "@noble/curves": "^2.3.0",
     "@noble/hashes": "^2.4.0",
+    "@openuidev/lang-core": "1.1.1",
     "@scure/bip39": "^2.4.0",
     "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-deep-link": "^2.6.3",
@@ -132,7 +134,8 @@
     "qrcode": "^1.5.4",
     "stripe": "^23.2.0",
     "unkernel": "github:TeamFlaxia/unkernel#v0.3.0-261208-5116922",
-    "web-push": "^4.0.0"
+    "web-push": "^4.0.0",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

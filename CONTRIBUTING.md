@@ -25,8 +25,8 @@ Issue は GitHub の [Issues](https://github.com/TeamFlaxia/flaxia/issues) か�
 - npm（Node.js に同梱）
 
 ```bash
-# 1. 依存関係のインストール
-npm install
+# 1. 依存関係のインストール（インストールスクリプトを無効化）
+npm install --ignore-scripts
 
 # 2. 環境変数の設定（最低限 CLOUDFLARE_ACCOUNT_ID）
 cp .env.example .env

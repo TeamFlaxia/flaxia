@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/receipts (Alpine guest tools auto-approved inside the VM without a host prompt), and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, a collapsible thinking timeline, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. Next: Mail/Search/OpenUI/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/receipts (Alpine guest tools auto-approved inside the VM without a host prompt), and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, a collapsible thinking timeline, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. OpenUI generative UI (Phase 2) is implemented: pinned `@openuidev/lang-core@1.1.1` + `zod@4.6.6`, a tight Flaxia component/function/action library and versioned prompt (`src/lib/theia/openui/`), fenced/bare `openui-lang` detection, the built-in **Interactive** preset (`ui: true`, lazy prompt delivery to the agent), the `ui` plugin manifest, and a lazy-loaded Svelte 5 renderer/runtime for the 16-component subset with safe actions and fallback. Next: Mail/Search/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -120,8 +120,11 @@
   collapsible thinking timeline with concise tool/step labels and a pill composer (plus button
   opens the options tray with the model/preset pickers, circular send/stop
   button, `Message` placeholder), preserving abort, approvals, streaming and
-  model-error handling. The options tray has pill **model** and **agent preset**
-  pickers:
+  model-error handling. Assistant and live messages that contain ChatML markers
+  (`<|im_start|>role … <|im_end|>`) render as calm role-labelled escaped blocks
+  with the raw tokens hidden and streaming-incomplete turns supported; plain
+  text without markers keeps the ordinary bubble markup. The options tray has
+  pill **model** and **agent preset** pickers:
   - the model picker fetches the active connection's provider model list
     through the Wisp forwarder (`/models` family: OpenCode Go
     `openai/v1/models`, CommandCode/OpenRouter/BYOM `models`), supports
@@ -176,6 +179,53 @@
 
 ### Generative UI (OpenUI Lang subset)
 
+- **Status: Phase 2 implemented (2026-12-29).** Pinned
+  `@openuidev/lang-core@1.1.1` (MIT) plus explicit `zod@4.6.6`. The package
+  ships a `postinstall.cjs` telemetry hook; install flows skip lifecycle
+  scripts (`npm install --ignore-scripts` / `npm ci --ignore-scripts` as used
+  by `npm run setup`, CI and deploy/release workflows), and manual installs can
+  pass `--ignore-scripts` or set `OPENUI_TELEMETRY_DISABLED=1` /
+  `DO_NOT_TRACK=1`. Vite puts `@openuidev/lang-core` in its own
+  `openui` chunk. Pure modules in `src/lib/theia/openui/`: `manifest.ts`
+  (string lists only, no lang-core), `library.ts` (memoized Flaxia library
+  `flaxia-openui-1`, root `Card`, JSON Schema/spec exports), `prompt.ts`
+  (`flaxia-openui-1` system prompt via `generateSystemPrompt`, inline mode,
+  bindings, builtin functions, bounded <= 16k chars), `detect.ts`
+  (`splitOpenUiSegments` / `hasOpenUiProgram` for fenced `openui-lang`,
+  tildes, streaming-unclosed fences and bare `root = Card(...)` responses), and
+  `runtime.ts` (lazy-loaded pure session: streaming parser, store
+  initialization from `stateDeclarations`, evaluated tree with reactive
+  `StateField` bindings, bounded errors, no throws on malformed/partial input,
+  and safe action processing). The built-in **Interactive** preset (`ui: true`,
+  `run_command` + `spawn_subagent`, max 8 steps) dynamically imports the prompt
+  in `TheiaAgentChat.svelte` and passes `uiPrompt` to the agent, which appends
+  it (truncated to 20k chars) after memories; `agent.ts` never statically
+  imports lang-core/zod. The `ui` plugin manifest publishes the
+  component/function/action lists.
+- **Renderer (Svelte 5):** flat components in `src/lib/svelte/theia/`:
+  `TheiaOpenUiMessage.svelte` lazily imports `runtime.ts` in an effect (so
+  Standard chat never loads lang-core) and recursively renders the 16-component
+  subset with design-token CSS; `TheiaMessageContent.svelte` splits fenced or
+  bare programs via `splitOpenUiSegments`, and `TheiaChatTranscript.svelte`
+  renders assistant history and live streaming bubbles through it while keeping
+  ChatML/plain-text rendering for text segments. Partial trees render while
+  streaming with a compact muted loader; malformed programs or runtime load
+  failures fall back to escaped `<pre class="theia-openui-fallback">` source.
+  Interactive controls bind reactive fields (`Input`/`TextArea`/`Checkbox`/
+  `Select`) and run `@Set`, `@Reset`, `@ToAssistant` (routed into the normal
+  agent send/queue path), `@OpenUrl` and `@CopyToClipboard`. URL actions and
+  `Link` render/execute only `http:`/`https:` URLs; everything else is dropped
+  or rendered as an inert label. The renderer never uses `eval`, dynamic
+  `innerHTML`, `{@html}` or `allow-same-origin`. `tests/theia-openui.test.ts`
+  (Phase 1) and `tests/theia-openui-runtime.test.ts` (Phase 2 runtime,
+  actions, streaming/malformed input, subscriptions/dispose and lazy-import
+  guardrails) cover the pipeline.
+- MVP subset (16 components): `Card`, `Col`, `Row`, `Title`, `Text`, `Caption`,
+  `Badge`, `List`, `Table`, `Button`, `Input`, `TextArea`, `Checkbox`,
+  `Select`, `Divider`, `Link`; functions `Clamp`, `Percent`, `Default`
+  (alongside lang-core built-ins); custom action `CopyToClipboard` (alongside
+  `@Set`, `@Reset`, `@ToAssistant`, `@OpenUrl`). No `HtmlView`, `Svg`, maps,
+  charts, iframes, `Query`/`Mutation` or `@Run` support yet.
 - Agent responses may stream as declarative **OpenUI Lang** programs instead of
   pure Markdown, rendered as interactive Flaxia components ("intelligent UI").
 - Use the framework-agnostic `@openuidev/lang-core` parser / streaming parser /
@@ -511,10 +561,11 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      conversation compaction (`compaction/summary`, pure budget/prompt helpers,
      budget-triggered summarization in the agent loop, transcript ignores it).
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
-   writes, skills/grants and per-run tool narrowing, OpenUI generative UI subset
-   (`@openuidev/lang-core` + Svelte renderer), page-artifact sandbox protocol,
-   token usage and route policy. Evaluate prompt budget and model compliance
-   before enabling generative UI by default.
+   writes, skills/grants and per-run tool narrowing, OpenUI generative UI
+   (implemented: `@openuidev/lang-core` parser/prompt/detect/runtime and the
+   Svelte 5 renderer), page-artifact sandbox protocol, token usage and route
+   policy. Evaluate prompt budget and model compliance before enabling
+   generative UI by default.
 5. **Later**: durable routines (DO alarm/Cron + D1 leases), video plugin (reuse
    `src/lib/editor/*`), snapshots/rewind, cross-device VM/plugin sync (chat
    thread sync is implemented, see §10), additional plugins, external

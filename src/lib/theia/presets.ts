@@ -32,6 +32,16 @@ export const THEIA_BUILTIN_AGENT_PRESETS: readonly TheiaAgentPreset[] = Object.f
     builtin: true,
   },
   {
+    id: 'interactive',
+    name: 'Interactive',
+    description: 'Full workspace assistant with interactive UI cards.',
+    systemPrompt: DEFAULT_THEIA_SYSTEM_PROMPT,
+    tools: [THEIA_RUN_COMMAND_TOOL_NAME, THEIA_SPAWN_SUBAGENT_TOOL_NAME],
+    maxSteps: 8,
+    ui: true,
+    builtin: true,
+  },
+  {
     id: 'plan',
     name: 'Plan',
     description: 'Plan the work first without running workspace commands.',
@@ -71,6 +81,7 @@ export interface TheiaAgentPresetInput {
   tools: readonly string[];
   maxSteps: number;
   model?: string;
+  ui?: boolean;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -121,6 +132,7 @@ export function normalizeTheiaAgentPreset(raw: unknown): TheiaAgentPreset | null
   };
   if (systemPrompt) preset.systemPrompt = systemPrompt;
   if (model) preset.model = model;
+  if (record.ui === true) preset.ui = true;
   if (record.builtin === true) preset.builtin = true;
   return preset;
 }
@@ -167,6 +179,9 @@ export function validateTheiaAgentPreset(preset: Partial<TheiaAgentPreset> | unk
     record.maxSteps > THEIA_PRESET_MAX_STEPS_LIMIT
   ) {
     errors.push(`Preset maxSteps must be an integer between 1 and ${THEIA_PRESET_MAX_STEPS_LIMIT}`);
+  }
+  if (record.ui !== undefined && typeof record.ui !== 'boolean') {
+    errors.push('Preset ui flag must be a boolean');
   }
   if (
     record.model !== undefined &&
@@ -229,6 +244,7 @@ function buildCustomPreset(id: string, input: TheiaAgentPresetInput): TheiaAgent
     tools: [...input.tools],
     maxSteps: input.maxSteps,
     ...(model ? { model } : {}),
+    ...(input.ui === true ? { ui: true } : {}),
   };
   const errors = validateTheiaAgentPreset(candidate);
   if (errors.length) throw new Error(errors.join('; '));

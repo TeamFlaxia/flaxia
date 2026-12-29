@@ -133,6 +133,8 @@ export interface TheiaAgentPreset {
   maxSteps: number;
   model?: string;
   builtin?: boolean;
+  /** Enables the OpenUI generative-UI prompt/rendering path for this preset. */
+  ui?: boolean;
 }
 
 export interface TheiaSkill {
