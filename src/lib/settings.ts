@@ -1,4 +1,4 @@
-export type ReplyStyle = 'twitter' | '2ch';
+export type ReplyStyle = 'twitter';
 
 const REPLY_STYLE_KEY = 'flaxia_reply_style';
 const NSFW_KEY = 'flaxia_show_nsfw';
@@ -11,14 +11,20 @@ export const EXPERIMENTAL_FEATURES_CHANGE_EVENT = 'flaxia:experimental-features-
 export function getReplyStyle(): ReplyStyle {
   try {
     const stored = localStorage.getItem(REPLY_STYLE_KEY);
-    if (stored === 'twitter' || stored === '2ch') return stored;
+    // Replies are always a nested Twitter-style tree now; rewrite any legacy
+    // stored preference ('2ch' or otherwise) so it does not linger.
+    if (stored !== null && stored !== 'twitter') {
+      try {
+        localStorage.setItem(REPLY_STYLE_KEY, 'twitter');
+      } catch {}
+    }
   } catch {}
-  return '2ch';
+  return 'twitter';
 }
 
-export function setReplyStyle(style: ReplyStyle): void {
+export function setReplyStyle(_style?: ReplyStyle): void {
   try {
-    localStorage.setItem(REPLY_STYLE_KEY, style);
+    localStorage.setItem(REPLY_STYLE_KEY, 'twitter');
   } catch {}
 }
 
