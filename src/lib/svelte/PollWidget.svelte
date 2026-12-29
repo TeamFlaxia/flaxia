@@ -13,6 +13,7 @@ export interface PollData {
   expired?: boolean;
   multipleChoice: boolean;
   endsAt?: string | null;
+  imageKey?: string | null;
   options: Array<{ id: string; label: string; votes_count: number }>;
 }
 

@@ -140,6 +140,7 @@ export type PostRow = {
   /** Set when `text` was hydrated into the full Note for this response only. */
   remote_text_complete?: boolean;
   created_at: string;
+  scheduled_at?: string | null;
   quoted_post_id?: string | null;
   quoted_post?: Record<string, unknown> | null;
   is_freshed?: boolean;
@@ -152,6 +153,7 @@ export type PostRow = {
     question: string;
     multipleChoice: boolean;
     endsAt?: string | null;
+    imageKey?: string | null;
     ended_notified?: number;
     expired: boolean;
     options: Array<{ id: string; label: string; votes_count: number }>;
@@ -166,6 +168,7 @@ export type PollRow = {
   multiple_choice: number;
   ends_at: string | null;
   ended_notified: number;
+  image_key: string | null;
 };
 
 export type PollOptionRow = {

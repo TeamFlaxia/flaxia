@@ -100,6 +100,7 @@ export async function enrichPostsWithPolls(
         question: poll.question,
         multipleChoice: !!poll.multiple_choice,
         endsAt,
+        imageKey: poll.image_key ?? null,
         options: optsByPoll.get(poll.id) || [],
         userVote: userVotes.get(poll.id) || null,
         expired,
