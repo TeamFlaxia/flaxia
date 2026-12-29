@@ -246,6 +246,26 @@ describe('forwarder URL and request shape', () => {
     }
   });
 
+  it('normalizes a pasted Authorization/Bearer prefix before sending', async () => {
+    const { fetchImpl, calls } = captureFetch(() =>
+      sseResponse('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
+    );
+    const events = await collect(
+      streamTheiaChatCompletion(
+        baseRequest(
+          { provider: 'commandcode', apiKey: ' Authorization: Bearer "user_abc123" ', defaultModel: 'm' },
+          fetchImpl,
+        ),
+      ),
+    );
+    assert.equal(
+      events.some((event) => event.type === 'done'),
+      true,
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].headers.get('Authorization'), 'Bearer user_abc123');
+  });
+
   it('uses an explicit origin base and request model over the default model', async () => {
     const { fetchImpl, calls } = captureFetch(() => sseResponse('data: [DONE]\n\n'));
     await collect(

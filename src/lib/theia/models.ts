@@ -38,6 +38,27 @@ export function normalizeTheiaBaseUrl(base: string): string {
   return trimmed;
 }
 
+/**
+ * Normalize a pasted API key: strip zero-width characters, whitespace, one
+ * layer of wrapping quotes, and an accidentally pasted "Authorization: Bearer …"
+ * header prefix. The header builder adds the Bearer scheme exactly once.
+ */
+export function normalizeTheiaApiKey(value: string): string {
+  let key = value.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  const unquote = (input: string): string => {
+    if (input.length < 2) return input;
+    const first = input[0];
+    if ((first === '"' || first === "'" || first === '`') && input.endsWith(first)) {
+      return input.slice(1, -1).trim();
+    }
+    return input;
+  };
+  key = unquote(key);
+  key = key.replace(/^authorization\s*:\s*/i, '').trim();
+  key = key.replace(/^bearer(?:\s+|$)/i, '').trim();
+  return unquote(key);
+}
+
 function providePreset(preset: Omit<TheiaProviderPreset, 'llmBaseUrl' | 'experimental'>): TheiaProviderPreset {
   return {
     ...preset,
@@ -127,7 +148,7 @@ export function validateTheiaCredential(credential: Partial<TheiaProviderCredent
   if (typeof provider !== 'string' || !isTheiaProviderId(provider)) {
     errors.push(`Unknown Theia provider: ${String(provider)}`);
   }
-  if (typeof record.apiKey !== 'string' || !record.apiKey.trim()) {
+  if (typeof record.apiKey !== 'string' || !normalizeTheiaApiKey(record.apiKey)) {
     errors.push('Theia provider credential requires an apiKey');
   }
   const baseUrl = record.baseUrl;
