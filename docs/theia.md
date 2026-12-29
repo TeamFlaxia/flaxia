@@ -261,7 +261,9 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
     characters, marked `untrusted: true`, and returned as
     `{ status, text, usage?, depth }`;
   - the parent `tool/result` event keeps a bounded `meta.subagent` summary
-    `{ depth, status, steps }` (at most 32 steps) for the thinking timeline;
+    `{ depth, status, steps }` (at most 32 steps) for the thinking timeline,
+    where the `spawn_subagent` row uses concise delegation labels and each
+    child step appears as a compact timeline step;
   - the child runs with the intersection of the resolved preset's tools and
     the parent turn's allowed tools (or the preset tools when the parent has
     no allowlist), never adds tools, and loses `spawn_subagent` at the depth
@@ -368,6 +370,15 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - Model calls go through the **wisp-worker LLM forwarder** (experimental;
   `https://wisp.flaxia.app/llm/...`, see `docs/wisp.md` section 10):
   - the browser agent runtime sends the vault-decrypted key per request;
+  - every request (chat completions and `/models` catalog) carries a mandatory
+    non-empty **`X-Flaxia-Session`** header: a stable per-thread ID
+    (`theia-agent:<threadId>`) from Theia, or a stable per-tab fallback when no
+    thread exists (Settings catalog picks use the fallback); subagent child
+    requests derive `${parent}:subagent:<op>`. The Wisp Worker always forwards
+    the provider session header (`x-opencode-session` /
+    `CommandCode-Session-Id`) with precedence explicit client provider header >
+    `X-Flaxia-Session` > verified-ticket user fallback `flaxia-user-<userId>`;
+    OpenRouter and BYOM requests get no invented provider session headers;
   - authenticated by a Flaxia session ticket (same ticket mechanism as Wisp),
     origin allowlist, per-account rate limits; the worker forwards to the
     provider and must not log or persist keys or request/response bodies;
@@ -379,13 +390,15 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
   vault):
   - **OpenCode Go**: OpenAI-compatible base `https://opencode.ai/inference/go`
     (`/openai/v1/chat/completions`; also Anthropic Messages
-    `/anthropic/v1/messages`); Bearer key; send a stable `x-opencode-session`
-    per conversation and an identifying User-Agent (OpenCode Go requires coding
-    agent traffic to identify itself).
+    `/anthropic/v1/messages`); Bearer key; a stable `x-opencode-session` is
+    required and always sent (via `X-Flaxia-Session` or worker fallback), plus
+    an identifying User-Agent (OpenCode Go requires coding agent traffic to
+    identify itself).
   - **CommandCode**: OpenAI-compatible base
     `https://api.commandcode.ai/provider/v1` (`/chat/completions`,
-    `/responses`), Anthropic Messages `/messages`; Bearer key; send
-    `CommandCode-Session-Id` per conversation.
+    `/responses`), Anthropic Messages `/messages`; Bearer key; a stable
+    `CommandCode-Session-Id` is required and always sent (via
+    `X-Flaxia-Session` or worker fallback).
   - **OpenRouter**: OpenAI-compatible base `https://openrouter.ai/api/v1`
     (`/chat/completions`, `/responses`); Bearer key; optional
     `HTTP-Referer`/`X-OpenRouter-Title` headers.
