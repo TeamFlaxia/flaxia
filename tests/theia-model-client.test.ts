@@ -345,6 +345,25 @@ describe('forwarder URL and request shape', () => {
 });
 
 describe('SSE streaming', () => {
+  it('strips inline <think> blocks from streamed deltas and done text', async () => {
+    const { fetchImpl } = captureFetch(() =>
+      sseResponse(
+        'data: {"choices":[{"delta":{"content":"<think>secret reasoning</think>Hello"}}]}\n\n' +
+          'data: {"choices":[{"delta":{"content":" world"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      ),
+    );
+    const events = await collect(
+      streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl)),
+    );
+    const text = events
+      .filter((event): event is { type: 'text-delta'; text: string } => event.type === 'text-delta')
+      .map((event) => event.text)
+      .join('');
+    assert.equal(text, 'Hello world');
+    const done = events.find((event) => event.type === 'done');
+    assert.equal(done?.type === 'done' ? done.content : null, 'Hello world');
+  });
+
   it('parses chunks split across boundaries, multiline data, tool deltas, usage, finish and DONE', async () => {
     const sse = [
       ': keep-alive\r\n',

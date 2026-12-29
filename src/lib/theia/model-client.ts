@@ -17,6 +17,7 @@ import {
   type TheiaWispTicket,
 } from './model-ticket.ts';
 import { buildTheiaLlmUrl, normalizeTheiaApiKey, validateTheiaCredential } from './models.ts';
+import { createTheiaThinkFilter } from './think-filter.ts';
 import type {
   TheiaJsonSchema,
   TheiaProviderCredential,
@@ -316,6 +317,7 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
   }
 
   const content = { text: '' };
+  const thinkFilter = createTheiaThinkFilter();
   const toolCalls = new Map<number, ToolCallAccumulator>();
   const state: { usage?: TheiaUsage; finishReason?: string } = {};
 
@@ -337,8 +339,11 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
     if (!delta) return [];
     const deltas: string[] = [];
     if (typeof delta.content === 'string' && delta.content) {
-      content.text += delta.content;
-      deltas.push(delta.content);
+      const visible = thinkFilter.push(delta.content);
+      if (visible) {
+        content.text += visible;
+        deltas.push(visible);
+      }
     }
     mergeToolCallDeltas(toolCalls, delta.tool_calls);
     return deltas;
@@ -376,6 +381,11 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
     }
     const deltas = applyChatChunk(payload);
     for (const delta of deltas) yield { type: 'text-delta', text: delta };
+    const tail = thinkFilter.flush();
+    if (tail) {
+      content.text += tail;
+      yield { type: 'text-delta', text: tail };
+    }
     yield doneEvent(content.text, finalizeToolCalls(toolCalls.values()), state.usage, state.finishReason);
     return;
   }
@@ -473,5 +483,10 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
   }
 
   if (signal?.aborted) throw abortedError();
+  const tail = thinkFilter.flush();
+  if (tail) {
+    content.text += tail;
+    yield { type: 'text-delta', text: tail };
+  }
   yield doneEvent(content.text, finalizeToolCalls(toolCalls.values()), state.usage, state.finishReason);
 }

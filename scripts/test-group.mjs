@@ -134,6 +134,7 @@ const groups = {
     'theia-memory',
     'theia-session-store',
     'theia-thinking-phases',
+    'theia-think-filter',
     'theia-thread-export',
     'theia-thread-sync',
     'vault-device',
