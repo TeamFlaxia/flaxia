@@ -54,6 +54,7 @@ function fixture(authenticated = true) {
       ap_object_id TEXT,
       visibility TEXT NOT NULL DEFAULT 'public',
       visibility_root_author_id TEXT,
+      scheduled_at TEXT,
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
     -- Recommendation queries LEFT JOIN the federated popularity pool (migration 0151).
@@ -94,7 +95,7 @@ function fixture(authenticated = true) {
     CREATE TABLE bookmarks (user_id TEXT, post_id TEXT, created_at TEXT);
     CREATE TABLE shares (user_id TEXT, post_id TEXT, created_at TEXT);
     CREATE TABLE user_post_impressions (user_id TEXT, post_id TEXT, last_seen_at TEXT);
-    CREATE TABLE polls (id TEXT, post_id TEXT);
+    CREATE TABLE polls (id TEXT, post_id TEXT, question TEXT, multiple_choice INTEGER, ends_at TEXT, image_key TEXT, ended_notified INTEGER DEFAULT 0);
   `);
   const validationQueries: SQLInputValue[][] = [];
   const validationIdBinds: SQLInputValue[][] = [];
