@@ -5,7 +5,12 @@
 // model-id text input).
 import { translate } from '../../i18n-svelte.ts';
 import { theiaTicketProvider } from '../../theia/agent-wiring.ts';
-import { getTheiaProvider, isTheiaProviderId, THEIA_PROVIDER_PRESETS } from '../../theia/models.ts';
+import {
+  getTheiaProvider,
+  isTheiaProviderId,
+  normalizeTheiaApiKey,
+  THEIA_PROVIDER_PRESETS,
+} from '../../theia/models.ts';
 import type { TheiaProviderCredential } from '../../theia/types.ts';
 import type { TheiaCredentialEntry, TheiaCredentialStore } from '../../theia/vault-credentials.ts';
 import TheiaModelPicker from './TheiaModelPicker.svelte';
@@ -41,7 +46,7 @@ const ticketProvider = theiaTicketProvider();
 
 const draftCredential = $derived.by((): TheiaProviderCredential | null => {
   if (!isTheiaProviderId(provider)) return null;
-  const key = apiKey.trim();
+  const key = normalizeTheiaApiKey(apiKey);
   if (!key) return null;
   if (provider === 'byom') {
     const base = baseUrl.trim();
@@ -74,7 +79,7 @@ async function saveConnection(): Promise<void> {
     errorText = $translate('theia.provider_required');
     return;
   }
-  const key = apiKey.trim();
+  const key = normalizeTheiaApiKey(apiKey);
   if (!key) {
     errorText = $translate('theia.api_key_required');
     return;
@@ -99,13 +104,14 @@ async function saveConnection(): Promise<void> {
   }
   saving = true;
   try {
-    await store.save(null, credential);
+    const savedId = await store.save(null, credential);
     apiKey = '';
     defaultModel = '';
     baseUrl = '';
     draftRevision += 1;
     message = $translate('theia.connection_saved');
     await onChanged();
+    onSelect(savedId);
   } catch (error) {
     errorText = error instanceof Error ? error.message : String(error);
   } finally {
