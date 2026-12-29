@@ -185,6 +185,7 @@ const groups = {
     'game-upload-e2e',
     'game-upload-execution-e2e',
     'composer-logic',
+    'gif-attach',
     'ai-tags',
     'ai-tags-e2e',
     'duplicate-posts',
