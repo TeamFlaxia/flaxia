@@ -148,7 +148,7 @@ async function seedPost(post: SeedPost): Promise<void> {
       author.username,
       post.text,
       JSON.stringify(post.hashtags ?? []),
-      post.aiTags === undefined || post.aiTags === null ? null : JSON.stringify(post.aiTags),
+      post.aiTags === undefined || post.aiTags === null ? '[]' : JSON.stringify(post.aiTags),
       JSON.stringify(post.mentions ?? []),
       post.visibility ?? 'public',
       post.parentId ?? null,
@@ -245,9 +245,9 @@ describe('GET /api/tags/:tag/posts', () => {
     });
 
     assert.deepEqual(ids((await getTagPosts(null, '/tags/vis/posts')).body), ['pub']);
-    assert.deepEqual(ids((await getTagPosts(BOB, '/tags/vis/posts')).body), ['direct', 'pub']);
-    assert.deepEqual(ids((await getTagPosts(CAROL, '/tags/vis/posts')).body), ['priv', 'pub']);
-    assert.deepEqual(ids((await getTagPosts(ALICE, '/tags/vis/posts')).body), ['direct', 'priv', 'pub']);
+    assert.deepEqual(ids((await getTagPosts(BOB, '/tags/vis/posts')).body), ['pub', 'direct']);
+    assert.deepEqual(ids((await getTagPosts(CAROL, '/tags/vis/posts')).body), ['pub', 'priv']);
+    assert.deepEqual(ids((await getTagPosts(ALICE, '/tags/vis/posts')).body), ['pub', 'priv', 'direct']);
   });
 
   it('excludes authors blocked by the signed-in viewer', async () => {
@@ -260,9 +260,9 @@ describe('GET /api/tags/:tag/posts', () => {
   });
 
   it('paginates with a created_at cursor without duplicates', async () => {
-    await seedPost({ id: 'p1', text: '#page', hashtags: ['page'], createdAt: '2026-11-26T00:00:01.000Z' });
-    await seedPost({ id: 'p2', text: '#page', hashtags: ['page'], createdAt: '2026-11-26T00:00:02.000Z' });
-    await seedPost({ id: 'p3', text: '#page', hashtags: ['page'], createdAt: '2026-11-26T00:00:03.000Z' });
+    await seedPost({ id: 'p1', text: '#page one', hashtags: ['page'], createdAt: '2026-11-26T00:00:01.000Z' });
+    await seedPost({ id: 'p2', text: '#page two', hashtags: ['page'], createdAt: '2026-11-26T00:00:02.000Z' });
+    await seedPost({ id: 'p3', text: '#page three', hashtags: ['page'], createdAt: '2026-11-26T00:00:03.000Z' });
 
     const first = await getTagPosts(null, '/tags/page/posts?limit=2');
     assert.equal(first.status, 200);
