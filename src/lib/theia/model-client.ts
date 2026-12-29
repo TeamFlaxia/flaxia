@@ -7,6 +7,7 @@
 // bodies are bounded and have the api key redacted.
 
 import { errorMessageFromPayload, readHttpErrorDetail } from './model-errors.ts';
+import { abortedError, isAborted, openTheiaModelBody, readTheiaSsePayloads } from './model-stream.ts';
 import {
   asRecord,
   createTheiaTicketProvider,
@@ -168,46 +169,6 @@ function finalizeToolCalls(accumulators: Iterable<ToolCallAccumulator>): TheiaTo
   });
 }
 
-function isAborted(signal: AbortSignal | undefined, error?: unknown): boolean {
-  if (signal?.aborted) return true;
-  if (!error || typeof error !== 'object' || !('name' in error)) return false;
-  const name = (error as { name?: unknown }).name;
-  return name === 'AbortError' || name === 'TimeoutError';
-}
-
-function abortedError(cause?: unknown): TheiaModelError {
-  return new TheiaModelError('aborted', 'Theia model request was aborted', cause === undefined ? undefined : { cause });
-}
-
-async function readStreamChunk(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  signal?: AbortSignal,
-): Promise<ReadableStreamReadResult<Uint8Array>> {
-  if (!signal) return reader.read();
-  if (signal.aborted) {
-    await reader.cancel().catch(() => {});
-    throw abortedError();
-  }
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      void reader.cancel().catch(() => {});
-      reject(abortedError());
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    reader.read().then(
-      (result) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(result);
-      },
-      (error: unknown) => {
-        signal.removeEventListener('abort', onAbort);
-        if (isAborted(signal, error)) reject(abortedError(error));
-        else reject(new TheiaModelError('stream_error', 'Failed to read the model stream', { cause: error }));
-      },
-    );
-  });
-}
-
 function doneEvent(
   content: string,
   toolCalls: TheiaToolCall[],
@@ -358,21 +319,12 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
     return applyChatChunk(parsed);
   }
 
-  const contentType = response.headers.get('content-type') ?? '';
-  const isSse = contentType.toLowerCase().includes('text/event-stream');
-
-  if (!isSse) {
-    let rawText: string;
-    try {
-      rawText = await response.text();
-    } catch (error) {
-      if (isAborted(request.signal, error)) throw abortedError(error);
-      throw new TheiaModelError('stream_error', 'Failed to read the model response', { cause: error });
-    }
-    if (request.signal?.aborted) throw abortedError();
+  const opened = await openTheiaModelBody(response, request.signal);
+  if (request.signal?.aborted) throw abortedError();
+  if (opened.kind === 'json') {
     let payload: unknown;
     try {
-      payload = JSON.parse(rawText);
+      payload = JSON.parse(opened.text);
     } catch {
       throw new TheiaModelError('stream_error', 'Invalid JSON from the model');
     }
@@ -387,99 +339,12 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
     yield doneEvent(content.text, finalizeToolCalls(toolCalls.values()), state.usage, state.finishReason);
     return;
   }
-
-  if (!response.body) throw new TheiaModelError('stream_error', 'The model stream has no body');
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
   const signal = request.signal;
-  const dataLines: string[] = [];
-  const payloadQueue: string[] = [];
-  let buffer = '';
-  let doneReceived = false;
-  let closed = false;
-
-  function handleLine(rawLine: string): void {
-    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-    if (line === '') {
-      if (dataLines.length) {
-        payloadQueue.push(dataLines.join('\n'));
-        dataLines.length = 0;
-      }
-      return;
-    }
-    if (line.startsWith(':')) return;
-    const colon = line.indexOf(':');
-    const field = colon === -1 ? line : line.slice(0, colon);
-    if (field !== 'data') return;
-    let value = colon === -1 ? '' : line.slice(colon + 1);
-    if (value.startsWith(' ')) value = value.slice(1);
-    dataLines.push(value);
+  for await (const payload of readTheiaSsePayloads(opened)) {
+    const parsed = parseSsePayload(payload);
+    if (parsed === 'done') break;
+    for (const event of parsed) yield event;
   }
-
-  function collectLines(): void {
-    let newline = buffer.indexOf('\n');
-    while (newline >= 0) {
-      const line = buffer.slice(0, newline);
-      buffer = buffer.slice(newline + 1);
-      handleLine(line);
-      newline = buffer.indexOf('\n');
-    }
-  }
-
-  try {
-    while (!doneReceived) {
-      const result = await readStreamChunk(reader, signal);
-      if (signal?.aborted) throw abortedError();
-      if (result.done) {
-        closed = true;
-        break;
-      }
-      if (!result.value) continue;
-      buffer += decoder.decode(result.value, { stream: true });
-      collectLines();
-      for (const payload of payloadQueue.splice(0)) {
-        const parsed = parseSsePayload(payload);
-        if (parsed === 'done') {
-          doneReceived = true;
-          break;
-        }
-        for (const event of parsed) yield event;
-      }
-      if (doneReceived) {
-        await reader.cancel().catch(() => {});
-        closed = true;
-        break;
-      }
-    }
-
-    if (!doneReceived) {
-      buffer += decoder.decode();
-      if (buffer) {
-        for (const line of buffer.split('\n')) handleLine(line);
-        buffer = '';
-      }
-      if (dataLines.length) {
-        payloadQueue.push(dataLines.join('\n'));
-        dataLines.length = 0;
-      }
-      for (const payload of payloadQueue.splice(0)) {
-        const parsed = parseSsePayload(payload);
-        if (parsed === 'done') {
-          doneReceived = true;
-          break;
-        }
-        for (const event of parsed) yield event;
-      }
-    }
-  } finally {
-    if (!closed) await reader.cancel().catch(() => {});
-    try {
-      reader.releaseLock();
-    } catch {
-      // The reader was already released or cancelled.
-    }
-  }
-
   if (signal?.aborted) throw abortedError();
   const tail = thinkFilter.flush();
   for (const event of drainThinking()) yield event;

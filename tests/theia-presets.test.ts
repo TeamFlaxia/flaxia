@@ -76,6 +76,7 @@ describe('built-in agent presets', () => {
     );
     for (const preset of THEIA_BUILTIN_AGENT_PRESETS) {
       assert.equal(preset.builtin, true);
+      assert.equal(preset.ui, true);
       assert.ok(preset.name.length > 0);
       assert.ok(preset.description.length > 0);
       assert.ok(preset.maxSteps >= 1);
@@ -85,6 +86,8 @@ describe('built-in agent presets', () => {
     assert.equal(standard.systemPrompt, DEFAULT_THEIA_SYSTEM_PROMPT);
     assert.deepEqual(standard.tools, [THEIA_RUN_COMMAND_TOOL_NAME, THEIA_SPAWN_SUBAGENT_TOOL_NAME]);
     assert.equal(standard.maxSteps, 8);
+    assert.equal(standard.ui, true);
+    assert.match(DEFAULT_THEIA_SYSTEM_PROMPT, /openui-lang/);
     const interactive = THEIA_BUILTIN_AGENT_PRESETS.find((entry) => entry.id === 'interactive');
     assert.ok(interactive);
     assert.equal(interactive.ui, true);
@@ -153,6 +156,7 @@ describe('preset validation and normalization', () => {
       tools: ['run_command'],
       maxSteps: THEIA_PRESET_MAX_STEPS_LIMIT,
       model: 'model-a',
+      ui: true,
       builtin: true,
     });
     const defaults = normalizeTheiaAgentPreset({ id: 'custom-2', name: 'Defaults' });
@@ -162,7 +166,10 @@ describe('preset validation and normalization', () => {
       description: '',
       tools: [],
       maxSteps: 8,
+      ui: true,
     });
+    const uiDisabled = normalizeTheiaAgentPreset({ id: 'custom-3', name: 'No UI', ui: false });
+    assert.equal(uiDisabled?.ui, false);
   });
 });
 
@@ -244,7 +251,7 @@ describe('custom preset storage', () => {
       }),
     );
     assert.deepEqual(loadTheiaCustomPresets('user-1'), [
-      { id: 'custom-ok', name: 'Valid', description: 'ok', tools: ['run_command'], maxSteps: 3 },
+      { id: 'custom-ok', name: 'Valid', description: 'ok', tools: ['run_command'], maxSteps: 3, ui: true },
     ]);
   });
 

@@ -21,6 +21,7 @@ export const THEIA_OPENUI_COMPONENTS: readonly string[] = Object.freeze([
   'Select',
   'Divider',
   'Link',
+  'HtmlView',
 ]);
 
 export const THEIA_OPENUI_FUNCTIONS: readonly string[] = Object.freeze(['Clamp', 'Percent', 'Default']);

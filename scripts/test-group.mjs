@@ -79,6 +79,7 @@ const groups = {
     'first-click',
     'follow-optimistic',
     'overlay-click-through',
+    'reply-expand-touch',
     'shell-boot',
     'ssr-data-cache',
     'text-links-navigation',

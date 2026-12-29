@@ -1,7 +1,9 @@
 // Pure, safe Markdown AST parser for Theia assistant messages. `markdown-it`
-// parses with raw HTML disabled; its token stream is converted into a small AST
-// rendered by TheiaMarkdown.svelte through Svelte interpolation only (no HTML
-// injection). Links are restricted to http:, https: and mailto:.
+// parses raw HTML into tokens that are never rendered as HTML strings: block
+// HTML becomes an `html` AST block for the sandboxed TheiaHtmlPreview iframe
+// and inline HTML stays escaped text. The AST is rendered by TheiaMarkdown.svelte
+// through Svelte interpolation only (no HTML injection). Links are restricted
+// to http:, https: and mailto:.
 import MarkdownIt from 'markdown-it';
 
 export type TheiaMarkdownInline =
@@ -24,10 +26,11 @@ export type TheiaMarkdownBlock =
   | { type: 'blockquote'; children: TheiaMarkdownBlock[] }
   | { type: 'list'; ordered: boolean; start: number; items: TheiaMarkdownListItem[] }
   | { type: 'hr' }
+  | { type: 'html'; text: string }
   | { type: 'table'; header: TheiaMarkdownInline[][]; rows: TheiaMarkdownInline[][][] };
 
 const md = new MarkdownIt({
-  html: false,
+  html: true,
   breaks: true,
   linkify: false,
   typographer: false,
@@ -187,9 +190,16 @@ function parseBlocks(tokens: MdToken[], cursor: BlockCursor, stopType: string | 
         break;
       }
       case 'html_block': {
-        const text = token.content.replace(/\r?\n$/, '');
-        if (text) blocks.push({ type: 'paragraph', children: [{ type: 'text', text }] });
-        cursor.index += 1;
+        const parts: string[] = [];
+        while (cursor.index < tokens.length && tokens[cursor.index]?.type === 'html_block') {
+          const htmlToken = tokens[cursor.index];
+          if (!htmlToken) break;
+          const part = htmlToken.content.replace(/\r?\n$/, '');
+          if (part) parts.push(part);
+          cursor.index += 1;
+        }
+        const text = parts.join('\n');
+        if (text.trim()) blocks.push({ type: 'html', text });
         break;
       }
       case 'inline': {

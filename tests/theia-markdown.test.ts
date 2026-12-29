@@ -1,10 +1,15 @@
 // Safe Markdown AST parser for Theia assistant messages: block/inline structure,
-// single-newline breaks, raw HTML kept as text, strict link schemes, and
-// non-throwing behavior on malformed input. The Svelte renderer stays free of
-// raw HTML primitives.
+// single-newline breaks, raw HTML blocks as sandboxed preview blocks, inline
+// HTML kept as text, strict link schemes, and non-throwing behavior on
+// malformed input. The Svelte renderer stays free of raw HTML primitives.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import {
+  canPreviewTheiaHtml,
+  THEIA_HTML_PREVIEW_MAX_BYTES,
+  THEIA_HTML_PREVIEW_SANDBOX,
+} from '../src/lib/theia/html-preview.ts';
 import {
   parseTheiaMarkdown,
   safeTheiaHref,
@@ -63,23 +68,43 @@ describe('parseTheiaMarkdown', () => {
     assert.equal(inlineText(children), 'bold italic gone code');
   });
 
-  it('keeps raw HTML as escaped text instead of tags', () => {
+  it('turns raw HTML blocks into preview blocks and keeps inline HTML as escaped text', () => {
     const blocks = parseTheiaMarkdown('<script>alert(1)</script>\n\n**<b>bold</b>**');
-    const text = blocks.map((block) => (block.type === 'paragraph' ? inlineText(block.children) : '')).join('\n');
-    assert.match(text, /<script>alert\(1\)<\/script>/);
-    assert.match(text, /<b>bold<\/b>/);
-    for (const block of blocks) {
-      assert.equal(block.type, 'paragraph');
-      if (block.type !== 'paragraph') continue;
-      for (const node of block.children) {
-        assert.ok(['text', 'break', 'strong'].includes(node.type), `unexpected node ${node.type}`);
-      }
+    assert.deepEqual(blocks[0], { type: 'html', text: '<script>alert(1)</script>' });
+    const paragraph = blocks[1];
+    assert.ok(paragraph && paragraph.type === 'paragraph');
+    if (!paragraph || paragraph.type !== 'paragraph') return;
+    assert.equal(inlineText(paragraph.children), '<b>bold</b>');
+    for (const node of paragraph.children) {
+      assert.ok(['text', 'break', 'strong', 'em', 'strike', 'code', 'link'].includes(node.type));
     }
+  });
+
+  it('coalesces consecutive raw HTML blocks into one preview block', () => {
+    const blocks = parseTheiaMarkdown('<div>\n<p>One</p>\n</div>\n\n<section>\n<p>Two</p>\n</section>');
+    assert.equal(blocks.length, 1);
+    const block = blocks[0];
+    assert.ok(block && block.type === 'html');
+    if (!block || block.type !== 'html') return;
+    assert.match(block.text, /<div>[\s\S]*<p>One<\/p>[\s\S]*<\/div>\n<section>[\s\S]*<p>Two<\/p>[\s\S]*<\/section>/);
+  });
+
+  it('keeps inline HTML as text inside paragraphs', () => {
+    const blocks = parseTheiaMarkdown('Hello <span data-x="1">inline</span> world');
+    assert.equal(blocks.length, 1);
+    const block = blocks[0];
+    assert.ok(block && block.type === 'paragraph');
+    if (!block || block.type !== 'paragraph') return;
+    assert.equal(inlineText(block.children), 'Hello <span data-x="1">inline</span> world');
   });
 
   it('parses fenced and indented code blocks with language', () => {
     const fenced = parseTheiaMarkdown('```ts\nconst x = 1;\n```');
     assert.deepEqual(fenced, [{ type: 'code_block', language: 'ts', text: 'const x = 1;' }]);
+    const htmlFence = parseTheiaMarkdown('```html\n<div>Hi</div>\n```');
+    assert.deepEqual(htmlFence, [{ type: 'code_block', language: 'html', text: '<div>Hi</div>' }]);
+    const upperFence = parseTheiaMarkdown('```HTM\n<span>x</span>\n```');
+    assert.deepEqual(upperFence, [{ type: 'code_block', language: 'HTM', text: '<span>x</span>' }]);
     const indented = parseTheiaMarkdown('    const y = 2;');
     assert.deepEqual(indented, [{ type: 'code_block', language: '', text: 'const y = 2;' }]);
   });
@@ -223,5 +248,47 @@ describe('Theia Markdown renderer guardrails', () => {
     }
     assert.match(component, /parseTheiaMarkdown/);
     assert.match(component, /rel="noopener noreferrer"/);
+  });
+});
+
+describe('Theia HTML preview guardrails', () => {
+  it('uses the ZIP-equivalent sandbox without same-origin and caps preview size', () => {
+    assert.equal(THEIA_HTML_PREVIEW_SANDBOX, 'allow-scripts allow-pointer-lock allow-forms allow-popups');
+    assert.match(THEIA_HTML_PREVIEW_SANDBOX, /allow-scripts/);
+    assert.doesNotMatch(THEIA_HTML_PREVIEW_SANDBOX, /allow-same-origin/);
+    assert.equal(canPreviewTheiaHtml(''), false);
+    assert.equal(canPreviewTheiaHtml('   \n\t '), false);
+    assert.equal(canPreviewTheiaHtml('<p>Hello</p>'), true);
+    assert.equal(canPreviewTheiaHtml('x'.repeat(THEIA_HTML_PREVIEW_MAX_BYTES)), true);
+    assert.equal(canPreviewTheiaHtml('x'.repeat(THEIA_HTML_PREVIEW_MAX_BYTES + 1)), false);
+  });
+
+  it('keeps the preview component sandboxed and free of unsafe HTML primitives', () => {
+    const component = readFileSync(new URL('../src/lib/svelte/theia/TheiaHtmlPreview.svelte', import.meta.url), 'utf8');
+    const helper = readFileSync(new URL('../src/lib/theia/html-preview.ts', import.meta.url), 'utf8');
+    for (const source of [component, helper]) {
+      assert.doesNotMatch(source, /\{@html\b/);
+      assert.doesNotMatch(source, /\binnerHTML\b/);
+      assert.doesNotMatch(source, /\beval\s*\(/);
+      assert.doesNotMatch(source, /allow-same-origin/);
+    }
+    assert.match(component, /sandbox=\{THEIA_HTML_PREVIEW_SANDBOX\}/);
+    assert.match(component, /referrerpolicy="no-referrer"/);
+    assert.match(component, /allow="fullscreen"/);
+    assert.match(component, /createObjectURL/);
+    assert.match(component, /revokeObjectURL/);
+    assert.doesNotMatch(component, /<button/);
+    assert.match(helper, /allow-scripts/);
+  });
+
+  it('renders raw HTML blocks and html/htm fenced code through the preview component', () => {
+    const component = readFileSync(new URL('../src/lib/svelte/theia/TheiaMarkdown.svelte', import.meta.url), 'utf8');
+    assert.match(component, /import TheiaHtmlPreview/);
+    assert.match(component, /block\.type === 'html'/);
+    assert.match(component, /isHtmlLanguage/);
+    assert.match(component, /'html'/);
+    assert.match(component, /'htm'/);
+    assert.match(component, /toLowerCase/);
+    assert.doesNotMatch(component, /allow-same-origin/);
   });
 });
