@@ -31,9 +31,11 @@ import {
   rewrapItemKeyForVaultKey,
 } from './client.ts';
 import {
+  clearStoredDeviceVaultKey,
   createDevice,
   detectDeviceLabel,
   getCurrentDeviceId,
+  getDevice,
   getOrCreateCurrentDevice,
   newDeviceId,
   type StoredDevice,
@@ -43,6 +45,7 @@ import {
 import { unwrapVaultKeyForPairing } from './pairing.ts';
 
 export type VaultStatus = 'loading' | 'disabled' | 'locked' | 'unlocked';
+export type VaultKeySource = 'password' | 'device' | 'paired' | 'enable' | 'rotation';
 
 export type EnableResult =
   | { ok: true }
@@ -58,6 +61,7 @@ export type UnlockResult = 'ok' | 'wrong' | 'network' | 'malformed';
 
 let sessionVk: Uint8Array | null = null;
 let sessionVkVersion: number | null = null;
+let sessionVkSource: VaultKeySource | null = null;
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -86,9 +90,19 @@ export function isVaultUnlocked(): boolean {
   return sessionVk !== null;
 }
 
-export function setVaultKey(vk: Uint8Array | null, version: number | null = null): void {
+/** How the in-memory VK was obtained (null while locked). */
+export function getVaultKeySource(): VaultKeySource | null {
+  return sessionVkSource;
+}
+
+export function setVaultKey(
+  vk: Uint8Array | null,
+  version: number | null = null,
+  source: VaultKeySource | null = null,
+): void {
   sessionVk = vk;
   sessionVkVersion = vk ? version : null;
+  sessionVkSource = vk ? source : null;
   notify();
 }
 
@@ -99,16 +113,52 @@ export function setVaultKey(vk: Uint8Array | null, version: number | null = null
  * the next reload. Locked tabs fetch the fresh version when they unlock.
  */
 export async function syncVaultVersionAfterRewrap(): Promise<void> {
-  if (!sessionVk) return;
+  const vk = sessionVk;
+  if (!vk) return;
+  const initialSource = sessionVkSource;
   const keys = await fetchVaultKeys();
+  // A lock (or re-unlock with another key) while the fetch was in flight must
+  // win: never resurrect a locked session or save the old VK under a new state.
+  if (sessionVk !== vk) return;
   if (!keys?.enabled || !Number.isSafeInteger(keys.vk_version) || (keys.vk_version ?? 0) < 1) return;
-  setVaultKey(sessionVk, keys.vk_version);
+  const version = keys.vk_version as number;
+  setVaultKey(vk, version, initialSource);
+  // Keep the local device record on the new version while holding the same VK,
+  // so the next reload still auto-unlocks instead of failing the version check.
+  const deviceId = getCurrentDeviceId();
+  if (!deviceId) return;
+  try {
+    const device = await getDevice(deviceId);
+    if (sessionVk !== vk) return;
+    if (device) await saveVaultKeyForDevice(device, vk, version);
+  } catch {
+    // Absent/blocked IndexedDB: best-effort only, the session still works.
+  }
+}
+
+/**
+ * A device-held VK that cannot decrypt any current item is stale (for example
+ * adopted from a pairing with a stale approver, or saved under a current
+ * version by older code). Drop the local wrapped copy and lock this tab; the
+ * next write is a password unlock. Only local cache is touched.
+ */
+export async function recoverFromStaleDeviceKey(): Promise<void> {
+  const deviceId = getCurrentDeviceId();
+  if (deviceId) {
+    try {
+      await clearStoredDeviceVaultKey(deviceId);
+    } catch {
+      // Best-effort cleanup before locking the session.
+    }
+  }
+  lockVault();
 }
 
 /** Drop VK from memory only — the device's wrapped copy survives a reload. */
 export function lockVault(): void {
   sessionVk = null;
   sessionVkVersion = null;
+  sessionVkSource = null;
   notify();
 }
 
@@ -180,7 +230,7 @@ export async function enableVault(password: string, recoveryPhrase: string): Pro
   if (!res.ok) return { ok: false, error: 'failed' };
 
   await rememberOnThisDevice(vk, 1, deviceId);
-  setVaultKey(vk, 1);
+  setVaultKey(vk, 1, 'enable');
   return { ok: true };
 }
 
@@ -220,7 +270,7 @@ export async function unlockVault(password: string): Promise<UnlockResult> {
     if (device && !keys.devices?.some((entry) => entry.id === device.id && entry.state === 'active')) {
       await registerSelfDevice(device.id, device.label);
     }
-    setVaultKey(vk, version);
+    setVaultKey(vk, version, 'password');
     return 'ok';
   } catch (error) {
     return isEnvelopeShapeError(error) ? 'malformed' : 'wrong';
@@ -242,7 +292,7 @@ export async function tryDeviceUnlock(): Promise<boolean> {
       return false;
     const vk = await unlockWithDevice(deviceId, keys.vk_version);
     if (!vk) return false;
-    setVaultKey(vk, keys.vk_version as number);
+    setVaultKey(vk, keys.vk_version as number, 'device');
     return true;
   } catch {
     return false;
@@ -279,7 +329,7 @@ export async function adoptPairedVaultKey(
       return false;
     const version = keys.vk_version as number;
     await rememberOnThisDevice(vk, version, pairingId);
-    setVaultKey(vk, version);
+    setVaultKey(vk, version, 'paired');
     return true;
   } catch {
     return false;
@@ -371,7 +421,7 @@ export async function revokeDeviceWithRotation(
   if (!ok) return false;
 
   const nextVersion = keys.vk_version + 1;
-  setVaultKey(newVk, nextVersion);
+  setVaultKey(newVk, nextVersion, 'rotation');
   const device = await getOrCreateCurrentDevice();
   await saveVaultKeyForDevice(device, newVk, nextVersion);
   return true;

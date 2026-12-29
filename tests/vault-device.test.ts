@@ -8,7 +8,13 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { encodeB64, generateVaultKey } from '../shared/vault/primitives.ts';
-import { createDevice, getDevice, saveVaultKeyForDevice, unlockWithDevice } from '../src/lib/vault/device.ts';
+import {
+  clearStoredDeviceVaultKey,
+  createDevice,
+  getDevice,
+  saveVaultKeyForDevice,
+  unlockWithDevice,
+} from '../src/lib/vault/device.ts';
 import { getVaultKey, getVaultKeyVersion, lockVault, tryDeviceUnlock } from '../src/lib/vault/session.ts';
 
 const CURRENT_DEVICE_KEY = 'flaxia.current_device_id';
@@ -113,6 +119,25 @@ test('saveVaultKeyForDevice records vkVersion with the wrapped VK', async () => 
   assert.equal(stored?.vkVersion, 3);
   assert.equal(stored?.wrappedVk, saved.wrappedVk);
   assert.deepEqual(await unlockWithDevice(device.id, 3), vk, 'matching version unwraps the VK');
+});
+
+test('clearStoredDeviceVaultKey drops the wrapped VK and version but keeps device identity', async () => {
+  const device = await createDevice('Test browser');
+  const vk = generateVaultKey();
+  const saved = await saveVaultKeyForDevice(device, vk, 2);
+
+  assert.equal(await clearStoredDeviceVaultKey(device.id), true);
+  const stored = await getDevice(device.id);
+  assert.ok(stored);
+  assert.equal(stored.id, saved.id);
+  assert.equal(stored.label, saved.label);
+  assert.equal(stored.createdAt, saved.createdAt);
+  assert.equal(stored.key, saved.key);
+  assert.equal(stored.wrappedVk, undefined);
+  assert.equal(stored.vkVersion, undefined);
+
+  assert.equal(await clearStoredDeviceVaultKey(device.id), false, 'clearing an empty record is a no-op');
+  assert.equal(await clearStoredDeviceVaultKey('missing-device-id'), false);
 });
 
 test('unlockWithDevice refuses a version mismatch and drops the stale wrap', async () => {
