@@ -154,9 +154,6 @@ onDestroy(() => {
       </div>
     {:else if group.entry && group.entry.role === 'assistant'}
       <div class="theia-row theia-row--assistant">
-        <span class="theia-assistant-avatar" aria-hidden="true">
-          <TheiaFrostCloud size={26} />
-        </span>
         <div class="theia-assistant-bubble">
           <TheiaMessageContent
             text={group.entry.text}
@@ -175,13 +172,15 @@ onDestroy(() => {
         running={true}
         defaultOpen={true}
       />
+      {#if !liveText}
+        <div class="theia-generation-tail theia-generation-tail--thinking" aria-hidden="true">
+          <TheiaFrostCloud size={22} background={false} />
+        </div>
+      {/if}
     </div>
   {/if}
   {#if liveText}
     <div class="theia-row theia-row--assistant">
-      <span class="theia-assistant-avatar" aria-hidden="true">
-        <TheiaFrostCloud size={26} />
-      </span>
       <div class="theia-assistant-bubble">
         <TheiaMessageContent
           text={liveText}
@@ -189,6 +188,11 @@ onDestroy(() => {
           streaming={running}
           onAssistant={onUiAssistant}
         />
+        {#if running}
+          <div class="theia-generation-tail" aria-hidden="true">
+            <TheiaFrostCloud size={22} background={false} />
+          </div>
+        {/if}
       </div>
     </div>
   {/if}
@@ -260,15 +264,7 @@ onDestroy(() => {
     align-items: flex-end;
   }
   .theia-row--assistant {
-    flex-direction: row;
-    align-items: flex-end;
-    gap: 8px;
-  }
-  .theia-assistant-avatar {
-    flex-shrink: 0;
-    display: block;
-    margin-bottom: 2px;
-    line-height: 0;
+    align-items: flex-start;
   }
   .theia-user-bubble {
     max-width: min(78%, 420px);
@@ -277,10 +273,22 @@ onDestroy(() => {
     padding: 10px 15px;
   }
   .theia-assistant-bubble {
-    max-width: min(calc(100% - 34px), 540px);
+    max-width: min(94%, 540px);
     border-radius: 22px 22px 22px 8px;
     background: var(--bg-tertiary);
     padding: 12px 16px;
+  }
+  .theia-generation-tail {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 6px;
+    line-height: 0;
+    pointer-events: none;
+  }
+  .theia-generation-tail--thinking {
+    justify-content: flex-start;
+    margin-top: 2px;
+    padding-left: 4px;
   }
   .theia-user-text {
     margin: 0;
