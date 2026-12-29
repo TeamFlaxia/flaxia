@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/approvals, and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, attached tool/approval cards, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. Next: Mail/Search/OpenUI/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/receipts (Alpine guest tools auto-approved inside the VM without a host prompt), and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, attached tool cards, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. Next: Mail/Search/OpenUI/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -82,6 +82,9 @@
     bridge (workspace-only, symlink refusal, atomic replace, bounded bytes and
     entry counts) rather than shell-stitched file access;
   - networking: Wisp v1 through `wss://wisp.flaxia.app/` (see `docs/wisp.md`).
+    The runtime requests a short-lived ticket from `POST /api/theia/wisp-ticket`
+    at boot and appends `?ticket=…` to each Wisp server URL (browsers cannot
+    add custom headers to WebSocket upgrades).
     UDP streams are unavailable on Cloudflare Workers and are refused by the
     proxy; no Wisp DNS (the guest uses the 198.18.0.0/15 placeholder range and
     the proxy resolves hostnames).
@@ -222,7 +225,9 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
   `forwardedProps` namespace; signed run assertion and short-lived model pass
   (future). The same contract lets external harnesses plug in later.
 - **Tool pipeline**: schema validation → monotonic guards → approval
-  (`allowed-once`, fail-closed) → `execute(args, { signal })` → idempotent
+  (`allowed-once`, fail-closed; the Theia workspace passes `autoApprove: true`
+  for its Alpine guest VM tools, so guest commands run without a host prompt)
+  → `execute(args, { signal })` → idempotent
   receipt → post-process → event log. Tool results are bounded, canonical JSON
   for the model plus separate UI presenters; outputs are always treated as
   untrusted data.
@@ -398,8 +403,10 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 
 - `allow-same-origin` is permanently banned on all iframes (unchanged).
 - Treat every tool/search/mail/guest output as untrusted data in prompts and
-  UI; never follow instructions embedded in data. Approvals are enforced
-  host-side (the agent gets no approval tool); bound output sizes and validate
+  UI; never follow instructions embedded in data. The Alpine guest VM's tools
+  run with `autoApprove` (no host approval prompt inside the disposable VM);
+  any future host/credential actions still use the fail-closed approval gate
+  (the agent gets no approval tool). Bound output sizes and validate
   plugin/tool results.
 - HTML/page embeds use sandboxed iframes with `sandbox="allow-scripts"`
   (opaque origin, restricted CSP/`connect-src`) or the existing sandbox origin
