@@ -22,10 +22,9 @@ interface Props {
   sandboxOrigin: string;
   onReplyCreated: (newReply: Post) => void;
   currentUser?: CurrentUser | null;
-  postIndexMap?: Map<string, number>;
 }
 
-let { node, sandboxOrigin, onReplyCreated, currentUser = null, postIndexMap }: Props = $props();
+let { node, sandboxOrigin, onReplyCreated, currentUser = null }: Props = $props();
 
 interface CardHandle {
   updatePost: (post: Partial<Post>) => void;
@@ -39,8 +38,6 @@ let expanded = $state(false);
 const isNested = $derived(node.post.depth > 0);
 const expandable = $derived(children.length > 0 && isNested);
 const childrenVisible = $derived(children.length > 0 && (expanded || !isNested));
-const nodeIndex = $derived(postIndexMap?.get(node.post.id));
-const prefill = $derived(nodeIndex !== undefined ? `>>${nodeIndex} ` : undefined);
 
 function toggleExpanded(): void {
   expanded = !expanded;
@@ -109,9 +106,6 @@ $effect(() => {
       {sandboxOrigin}
       {currentUser}
       depth={node.post.depth}
-      postIndex={nodeIndex}
-      enablePostRefs={true}
-      stripLeadingPostRef={true}
       disableReplyComposer={true}
       onDelete={() => {}}
       onReplyToggle={toggleComposer}
@@ -123,7 +117,6 @@ $effect(() => {
       postId={node.post.id}
       {sandboxOrigin}
       {currentUser}
-      {prefill}
       onReplyCreated={handleReplyCreated}
       onCancel={() => (composerOpen = false)}
     />
@@ -132,7 +125,7 @@ $effect(() => {
   {#if children.length > 0}
     <div class="reply-children" style="display: {childrenVisible ? 'block' : 'none'};">
       {#each children as child (child.post.id)}
-        <Self node={child} {sandboxOrigin} {currentUser} {postIndexMap} onReplyCreated={bubbleReply} />
+        <Self node={child} {sandboxOrigin} {currentUser} onReplyCreated={bubbleReply} />
       {/each}
     </div>
   {/if}

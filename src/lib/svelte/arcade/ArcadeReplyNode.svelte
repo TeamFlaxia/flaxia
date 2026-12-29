@@ -10,11 +10,10 @@ interface Props {
   node: PostNode;
   sandboxOrigin: string;
   currentUser: { username: string; id: string; display_name?: string; avatar_key?: string } | null;
-  indexMap: Map<string, number>;
   onThreadChanged: () => void;
 }
 
-let { node, sandboxOrigin, currentUser, indexMap, onThreadChanged }: Props = $props();
+let { node, sandboxOrigin, currentUser, onThreadChanged }: Props = $props();
 
 function handleReplyCreated(_reply: Post): void {
   onThreadChanged();
@@ -27,8 +26,6 @@ function handleReplyCreated(_reply: Post): void {
     {sandboxOrigin}
     {currentUser}
     depth={node.post.depth}
-    postIndex={indexMap.get(node.post.id)}
-    enablePostRefs
     disableNavigation
     onReplyCreated={handleReplyCreated}
   />
@@ -38,7 +35,6 @@ function handleReplyCreated(_reply: Post): void {
         node={child}
         {sandboxOrigin}
         {currentUser}
-        {indexMap}
         {onThreadChanged}
       />
     </div>

@@ -2,13 +2,7 @@ import type { MarkdownIt } from 'markdown-it';
 import { parsePostColors } from '../../shared/post-colors.ts';
 import { stripMediaCues } from '../../shared/post-cues.ts';
 import type { PostTextProps } from '../../shared/types/post.ts';
-import {
-  linkifyCustomEmoji,
-  linkifyHashtags,
-  linkifyMentions,
-  linkifyPostRefs,
-  linkifyUrls,
-} from '../lib/post/text-links.ts';
+import { linkifyCustomEmoji, linkifyHashtags, linkifyMentions, linkifyUrls } from '../lib/post/text-links.ts';
 import {
   type ColorPlaceholderEntry,
   insertColorPlaceholders,
@@ -78,7 +72,7 @@ interface MathPlaceholder {
   displayMode: boolean;
 }
 
-export interface ApplyPostTextOptions extends Pick<PostTextProps, 'text' | 'mentions' | 'enablePostRefs' | 'authorId'> {
+export interface ApplyPostTextOptions extends Pick<PostTextProps, 'text' | 'mentions' | 'authorId'> {
   /** Post colors are an author-side Flaxia+ entitlement. */
   enableColors?: boolean;
 }
@@ -109,9 +103,6 @@ export async function applyPostText(
   linkifyUrls(container);
   linkifyHashtags(container);
   linkifyMentions(container, options.mentions);
-  if (options.enablePostRefs) {
-    linkifyPostRefs(container);
-  }
 
   await linkifyCustomEmoji(container, options.authorId, shouldApply);
 }
@@ -142,7 +133,6 @@ export {
   linkifyCustomEmoji,
   linkifyHashtags,
   linkifyMentions,
-  linkifyPostRefs,
   linkifyUrls,
   parseMentions,
 } from '../lib/post/text-links.ts';
@@ -153,11 +143,11 @@ export {
  *    part of the visible body
  * 1. Escape math notation → placeholders
  * 2. Escape color markers → placeholders (Flaxia+ authors only)
- * 3. Escape post references → placeholders
+ * 3. Escape `>>N` so Markdown keeps it literal instead of a blockquote
  * 4. Parse Markdown
  * 5. Sanitize HTML
  * 6. Expand KaTeX placeholders
- * 7. Restore post references as literal text (linkified by applyPostText)
+ * 7. Restore literal `>>N`
  * 8. Restore color placeholders (in the DOM, see applyPostText)
  */
 async function processTextInternal(
@@ -170,9 +160,9 @@ async function processTextInternal(
   // Step 1: Escape math notation with placeholders
   const { textWithPlaceholders, mathPlaceholders } = escapeMathNotation(text);
 
-  // Step 2: Color markers. Parse before the `>>N` substitution so a line that
-  // starts with a post reference is treated as a block boundary here, matching
-  // the API/SSR parser (which sees the raw body).
+  // Step 2: Color markers. Parse before the `>>N` neutralization so a line
+  // that starts with `>>` is treated as a block boundary here, matching the
+  // API/SSR parser (which sees the raw body).
   let textForMarkdown = textWithPlaceholders;
   let colorEntries: ColorPlaceholderEntry[] = [];
   if (enableColors) {
@@ -182,7 +172,7 @@ async function processTextInternal(
     colorEntries = inserted.entries;
   }
 
-  // Step 3: Escape post references (>>N) to prevent markdown blockquote parsing
+  // Step 3: Neutralize `>>N` so markdown-it does not parse it as a blockquote.
   const refPlaceholders: { id: string; index: string }[] = [];
   textForMarkdown = textForMarkdown.replace(/>>(\d+)/g, (_match, index) => {
     const id = `ref-${refPlaceholders.length}`;
@@ -231,7 +221,6 @@ async function processTextInternal(
       'class',
       'data-math-content',
       'data-math-display',
-      'data-post-index',
       'colspan',
       'rowspan',
       'src',
@@ -241,8 +230,7 @@ async function processTextInternal(
     ALLOW_DATA_ATTR: true,
   });
 
-  // Step 7: Restore post references as plain text. applyPostText() linkifies
-  // them later, which keeps `>>N` inside code blocks literal.
+  // Step 7: Restore `>>N` as plain text.
   for (const ref of refPlaceholders) {
     const placeholderRegex = new RegExp(`⚡${ref.id}⚡`, 'g');
     // Escape the angle brackets: this string is inserted as HTML.

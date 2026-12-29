@@ -142,10 +142,7 @@ export interface PostCardProps {
   disableReply?: boolean;
   disableReplyComposer?: boolean;
   depth?: number;
-  postIndex?: number;
-  enablePostRefs?: boolean;
   disableNavigation?: boolean;
-  stripLeadingPostRef?: boolean;
   showPinOption?: boolean;
   pinned?: boolean;
   onTogglePin?: (postId: string) => void;
@@ -173,7 +170,6 @@ export interface PostHeaderProps {
 export interface PostTextProps {
   text: string;
   mentions?: string;
-  enablePostRefs?: boolean;
   authorId?: string;
   /** Author's current badge; text colors are a Flaxia+ entitlement. */
   badgeType?: string | null;
