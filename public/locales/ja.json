@@ -1503,6 +1503,7 @@
   "theia.booting": "起動中…",
   "theia.builtin_presets": "組み込み",
   "theia.cancel": "キャンセル",
+  "theia.chat_greeting": "はじめまして、Theiaです",
   "theia.chat_needs_connection": "モデル接続がまだありません。チャットを始めるには設定でプロバイダーのキーを追加してください。",
   "theia.chat_vault_locked": "モデル接続を使うには設定でパーソナルボルトを解除してください。",
   "theia.choose_model": "モデルを選択",
