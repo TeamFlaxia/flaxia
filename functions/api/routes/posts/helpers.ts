@@ -1,6 +1,7 @@
 import { type Context } from 'hono';
 import { canUsePostColors } from '../../../../shared/entitlements.ts';
 import { hasPostColors } from '../../../../shared/post-colors.ts';
+import type { PostVisibility } from '../../../../shared/types/post.ts';
 import type { FederationEnv } from '../../../lib/activitypub/fetch.ts';
 import {
   enrichPostsWithAttachments,
@@ -9,13 +10,24 @@ import {
   parseAttachmentKey,
 } from '../../../lib/attachments';
 import { getUserPlan } from '../../../lib/billing';
+import { visibilityFilter } from '../../../lib/post-visibility-filter.ts';
 import { enrichPostsWithPolls, enrichPostsWithQuotes, enrichPostsWithReactions } from '../../feed-enrichment';
 import { batchGetFreshAndBookmarkStatus } from '../../helpers';
 import type { Bindings, PostRow, Variables } from '../../types';
 
+export { visibilityFilter };
+
 export const POST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export function isValidPostId(value: unknown): value is string {
   return typeof value === 'string' && POST_ID_PATTERN.test(value);
+}
+
+const VISIBILITIES = new Set<PostVisibility>(['public', 'unlisted', 'private', 'direct']);
+
+/** Reject unknown values instead of silently falling back to public. */
+export function parseVisibility(value: unknown): PostVisibility | null {
+  if (value === undefined || value === null || value === '') return 'public';
+  return typeof value === 'string' && VISIBILITIES.has(value as PostVisibility) ? (value as PostVisibility) : null;
 }
 
 export const LEGACY_MEDIA_KEY_RE =
@@ -82,51 +94,6 @@ export async function ensureReactionsTable(db: D1Database): Promise<void> {
 export const RECOMMENDED_SELECT = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count,
   COALESCE(p.reply_count, 0) as reply_count, 
   COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.visibility`;
-
-/**
- * SQL predicate that limits rows of `posts p` to what a local viewer may see.
- *
- * - `public` / `unlisted` are visible to everyone.
- * - `private` (Followers only) is visible to the post's author, to the thread's
- *   original author (`visibility_root_author_id`) and to local followers of the
- *   original author (falling back to the poster for legacy rows), so a private
- *   reply keeps its parent audience and its parent author can read it.
- * - `direct` is visible to the author and local users in `mentions.user_id`.
- *
- * Append `sql` at the very end of the WHERE clause and `params` immediately
- * before the trailing `LIMIT ?` bind (or after any other binds when there is no
- * LIMIT). A missing/legacy value defaults to `public`.
- */
-export function visibilityFilter(currentUserId: string | null | undefined): {
-  sql: string;
-  params: string[];
-} {
-  if (!currentUserId) {
-    return {
-      sql: `AND COALESCE(p.visibility, 'public') IN ('public', 'unlisted')`,
-      params: [],
-    };
-  }
-  return {
-    sql: `AND (
-      COALESCE(p.visibility, 'public') IN ('public', 'unlisted')
-      OR (COALESCE(p.visibility, 'public') = 'private' AND (
-        p.user_id = ? OR p.visibility_root_author_id = ? OR EXISTS (
-          SELECT 1 FROM follows
-          WHERE follower_id = ? AND followee_id = COALESCE(p.visibility_root_author_id, p.user_id)
-        )
-      ))
-      OR (COALESCE(p.visibility, 'public') = 'direct' AND (
-        p.user_id = ? OR (
-          json_valid(p.mentions) AND EXISTS (
-            SELECT 1 FROM json_each(p.mentions) WHERE json_extract(value, '$.user_id') = ?
-          )
-        )
-      ))
-    )`,
-    params: [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId],
-  };
-}
 
 /**
  * Re-apply the visibility rule to an already-fetched list of posts. Used for

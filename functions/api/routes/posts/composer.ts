@@ -6,7 +6,6 @@ import { buildCreateActivity, buildNoteObject, loadNoteAttachments } from '../..
 import { extractMentionHandles } from '../../../lib/activitypub/text.ts';
 import {
   type AttachmentInput,
-  type AttachmentKind,
   type AttachmentRecord,
   attachmentBudget,
   buildAttachmentKey,
@@ -24,6 +23,7 @@ import { quoteNotificationDecision } from '../../../lib/quote-notification';
 import { checkRateLimit } from '../../../lib/rate-limit';
 import { submitFileScans } from '../../../lib/scan/clamav';
 import { runInBackground, scanUploadSync } from '../../../lib/scan/index';
+import { normalizeScheduledAt } from '../../../lib/scheduled-time';
 import { refreshUserTrustSafe } from '../../../lib/trust';
 import { copyHtmlToWvfs, extractZipToR2 } from '../../../lib/wvfs-zip-server.ts';
 import { enrichPostsWithPolls, enrichPostsWithQuotes, enrichPostsWithReactions } from '../../feed-enrichment';
@@ -34,6 +34,7 @@ import {
   colorEntitlementError,
   isOwnedMediaKey,
   isValidPostId,
+  parseVisibility,
   resolveAttachmentLimit,
   visibilityFilter,
 } from './helpers.ts';
@@ -41,12 +42,6 @@ import {
 export const composer = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
 const VISIBILITIES = new Set<PostVisibility>(['public', 'unlisted', 'private', 'direct']);
-
-/** Reject unknown values instead of silently falling back to public. */
-function parseVisibility(value: unknown): PostVisibility | null {
-  if (value === undefined || value === null || value === '') return 'public';
-  return typeof value === 'string' && VISIBILITIES.has(value as PostVisibility) ? (value as PostVisibility) : null;
-}
 
 composer.post('/posts/:id/prepare-attachment', requireAuth, async (c) => {
   try {
@@ -209,165 +204,6 @@ composer.post('/posts/:id/prepare-media', requireAuth, async (c) => {
   }
 });
 
-// Step 1 — POST /api/posts/prepare (protected)
-composer.post('/posts/prepare', requireAuth, async (c) => {
-  try {
-    const body = (await c.req.json()) as {
-      filename?: string;
-      files?: Array<{ filename?: string; contentType?: string }>;
-      visibility?: string;
-    };
-    const { filename, files } = body;
-    const visibility = parseVisibility(body.visibility);
-    if (!visibility) return c.json({ error: 'Invalid visibility' }, 422);
-
-    // Multi-media attachments (image/audio/video only, plan-dependent max, no html/swf/zip)
-    if (Array.isArray(files)) {
-      if (!c.env.DB) return c.json({ error: 'Database not available' }, 500);
-      const maxAttachments = await resolveAttachmentLimit(c.env, c.get('user')?.id || '');
-      if (files.length === 0 || files.length > maxAttachments) {
-        return c.json({ error: `Attachments must be 1-${maxAttachments} files` }, 400);
-      }
-
-      const postId = crypto.randomUUID();
-      const uploads: Array<{ key: string; uploadUrl: string; kind: AttachmentKind }> = [];
-      for (const file of files) {
-        const name = file?.filename;
-        if (typeof name !== 'string' || !name) {
-          return c.json({ error: 'Missing filename' }, 400);
-        }
-        const kind = kindFromUpload(name, file.contentType);
-        if (!kind) {
-          return c.json({ error: 'Only image, audio, video, and PDF files are allowed' }, 400);
-        }
-        const key = buildAttachmentKey(postId, uploads.length + 1, name, file.contentType);
-        if (!key) return c.json({ error: 'Invalid filename' }, 400);
-        uploads.push({
-          key,
-          uploadUrl: `${new URL(c.req.url).origin}/api/upload/${key}`,
-          kind,
-        });
-      }
-
-      const result = await c.env.DB.prepare(
-        `INSERT INTO posts (id, user_id, username, text, hashtags, visibility, engagement_hotness, status)
-         VALUES (?, ?, ?, ?, ?, ?, 1.0, 'pending')`,
-      )
-        .bind(postId, c.get('user')?.id || '', c.get('user')?.username || 'anonymous', '', '[]', visibility)
-        .run();
-
-      if (!result.success) {
-        return c.json({ error: 'Failed to create pending post' }, 500);
-      }
-
-      return c.json({ postId, uploads });
-    }
-
-    if (!filename) {
-      return c.json({ error: 'Missing filename' }, 400);
-    }
-
-    const name = filename.toLowerCase();
-    const ext = name.match(/\.(\w+)$/)?.[1];
-    const postId = crypto.randomUUID();
-
-    let storageKey: string;
-    let keyColumn: string;
-    let responseType: 'gif' | 'zip' | 'swf';
-
-    // SWF files
-    if (name.endsWith('.swf') || ext === 'swf') {
-      storageKey = `swf/${postId}.swf`;
-      keyColumn = 'swf_key';
-      responseType = 'swf';
-    }
-    // ZIP files
-    else if (name.endsWith('.zip')) {
-      storageKey = `zip/${postId}.zip`;
-      keyColumn = 'payload_key';
-      responseType = 'zip';
-    }
-    // HTML files
-    else if (name.endsWith('.html') || name.endsWith('.htm')) {
-      storageKey = `html/${postId}.html`;
-      keyColumn = 'payload_key';
-      responseType = 'zip';
-    }
-    // Audio files by extension
-    else if (ext && ['mp3', 'wav', 'ogg', 'm4a', 'webm'].includes(ext)) {
-      const extMap: Record<string, string> = { mp3: '.mp3', wav: '.wav', ogg: '.ogg', m4a: '.m4a', webm: '.webm' };
-      storageKey = `audio/${postId}${extMap[ext]}`;
-      keyColumn = 'gif_key';
-      responseType = 'gif';
-    }
-    // Video files by extension
-    else if (ext && ['mp4', 'webm', 'mov'].includes(ext)) {
-      const extMap: Record<string, string> = { mp4: '.mp4', webm: '.webm', mov: '.mov' };
-      storageKey = `video/${postId}${extMap[ext]}`;
-      keyColumn = 'gif_key';
-      responseType = 'gif';
-    }
-    // Image files by extension
-    else if (ext && ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico'].includes(ext)) {
-      const extMap: Record<string, string> = {
-        png: '.png',
-        jpg: '.jpg',
-        jpeg: '.jpg',
-        gif: '.gif',
-        webp: '.webp',
-        svg: '.svg',
-        bmp: '.bmp',
-        ico: '.ico',
-      };
-      storageKey = `gif/${postId}${extMap[ext]}`;
-      keyColumn = 'gif_key';
-      responseType = 'gif';
-    }
-    // Fallback: store as generic payload with original extension
-    else {
-      const safeExt = ext ? `.${ext}` : '';
-      storageKey = `payload/${postId}${safeExt}`;
-      keyColumn = 'payload_key';
-      responseType = 'zip';
-    }
-
-    if (!c.env.DB) {
-      return c.json({ error: 'Database not available' }, 500);
-    }
-
-    const result = await c.env.DB.prepare(`
-      INSERT INTO posts (id, user_id, username, text, hashtags, ${keyColumn}, visibility, engagement_hotness, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1.0, 'pending')
-    `)
-      .bind(postId, c.get('user')?.id || '', c.get('user')?.username || 'anonymous', '', '[]', storageKey, visibility)
-      .run();
-
-    if (!result.success) {
-      return c.json({ error: 'Failed to create pending post' }, 500);
-    }
-
-    const origin = new URL(c.req.url).origin;
-    const uploadUrl = `${origin}/api/upload/${storageKey}`;
-    const resp: Record<string, unknown> = { postId };
-
-    if (responseType === 'zip') {
-      resp.zipUploadUrl = uploadUrl;
-      resp.zipKey = storageKey;
-    } else if (responseType === 'swf') {
-      resp.swfUploadUrl = uploadUrl;
-      resp.swfKey = storageKey;
-    } else {
-      resp.gifUploadUrl = uploadUrl;
-      resp.gifKey = storageKey;
-    }
-
-    return c.json(resp);
-  } catch (error: unknown) {
-    console.error('Prepare post error:', error);
-    return c.json({ error: 'Internal server error' }, 500);
-  }
-});
-
 // Client-chosen post/reply IDs must be a safe, bounded format: IDs end up in
 // URLs, R2 keys and HTML, so accepting arbitrary strings invites injection and
 // key confusion. UUIDs and nanoids both match this pattern.
@@ -380,8 +216,15 @@ composer.post('/posts/commit', requireAuth, async (c) => {
     let text: string;
     let requestHashtags: string[] = [];
     let pollData:
-      | { question?: string; options?: string[]; multipleChoice?: boolean; endsAt?: string | null }
+      | {
+          question?: string;
+          options?: string[];
+          multipleChoice?: boolean;
+          endsAt?: string | null;
+          imageKey?: unknown;
+        }
       | undefined;
+    let scheduledAtInput: unknown;
     let zipKey: string | undefined;
     let thumbnailKey: string | undefined;
     let quotedPostId: string | undefined;
@@ -407,6 +250,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       gifKey = (formData.get('gifKey') as string) || undefined;
       swfKey = (formData.get('swfKey') as string) || undefined;
       visibilityInput = formData.get('visibility') ?? 'public';
+      scheduledAtInput = formData.get('scheduledAt');
       zipKey = (formData.get('payloadKey') as string) || undefined;
       quotedPostId = (formData.get('quotedPostId') as string) || undefined;
       const pollStr = formData.get('poll') as string;
@@ -454,6 +298,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       gifKey = body.gifKey;
       swfKey = body.swfKey;
       visibilityInput = body.visibility ?? 'public';
+      scheduledAtInput = body.scheduledAt;
       text = body.text;
       requestHashtags = body.hashtags || [];
       pollData = body.poll;
@@ -469,6 +314,11 @@ composer.post('/posts/commit', requireAuth, async (c) => {
     const parsedVisibility = parseVisibility(visibilityInput);
     if (!parsedVisibility) return c.json({ error: 'Invalid visibility' }, 422);
     visibility = parsedVisibility;
+
+    const normalizedSchedule = normalizeScheduledAt(scheduledAtInput);
+    if (normalizedSchedule.error) return c.json({ error: normalizedSchedule.error }, 422);
+    const scheduledAt = normalizedSchedule.scheduledAt;
+    const postStatus = scheduledAt ? 'scheduled' : 'published';
 
     const payloadKey = zipKey;
     const userId = c.get('user')?.id || '';
@@ -583,12 +433,30 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       if (budgetError) return c.json({ error: budgetError }, 413);
     }
 
+    // Validate the optional poll image key before writing the post: it must be
+    // an image slot owned by this post and distinct from media attachments.
+    let pollImageKey: string | null = null;
+    if (pollData && pollData.imageKey !== undefined && pollData.imageKey !== null) {
+      const key = pollData.imageKey;
+      if (typeof key !== 'string' || key.length === 0) {
+        return c.json({ error: 'Invalid poll image key' }, 422);
+      }
+      const parsed = parseAttachmentKey(key);
+      if (!parsed || parsed.kind !== 'image' || parsed.postId !== postId) {
+        return c.json({ error: 'Poll image does not belong to this post' }, 422);
+      }
+      if (attachments.some((att) => att.r2_key === key)) {
+        return c.json({ error: 'Poll image cannot duplicate an attachment' }, 422);
+      }
+      pollImageKey = key;
+    }
+
     const result = await c.env.DB.prepare(`
-      INSERT INTO posts (id, user_id, username, text, hashtags, mentions, payload_key, gif_key, swf_key, thumbnail_key, quoted_post_id, visibility, engagement_hotness, status)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, 'published'
+      INSERT INTO posts (id, user_id, username, text, hashtags, mentions, payload_key, gif_key, swf_key, thumbnail_key, quoted_post_id, visibility, engagement_hotness, status, scheduled_at)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, ?, ?
       WHERE ? = 0 OR EXISTS (
         SELECT 1 FROM posts prepared
-        WHERE prepared.id = ? AND prepared.user_id = ? AND prepared.status IN ('pending', 'published')
+        WHERE prepared.id = ? AND prepared.user_id = ? AND prepared.status IN ('pending', 'published', 'scheduled')
       )
       ON CONFLICT(id) DO UPDATE SET
         text = excluded.text,
@@ -600,7 +468,8 @@ composer.post('/posts/commit', requireAuth, async (c) => {
         thumbnail_key = COALESCE(excluded.thumbnail_key, posts.thumbnail_key),
         quoted_post_id = COALESCE(excluded.quoted_post_id, posts.quoted_post_id),
         visibility = excluded.visibility,
-        status = 'published'
+        status = excluded.status,
+        scheduled_at = excluded.scheduled_at
       WHERE posts.status != 'reaping'
     `)
       .bind(
@@ -616,7 +485,9 @@ composer.post('/posts/commit', requireAuth, async (c) => {
         thumbnailKey || null,
         quotedPostId || null,
         visibility,
-        Number(Boolean(gifKey || swfKey || payloadKey || thumbnailKey || attachments.length)),
+        postStatus,
+        scheduledAt || null,
+        Number(Boolean(gifKey || swfKey || payloadKey || thumbnailKey || attachments.length || pollImageKey)),
         postId,
         userId,
       )
@@ -670,6 +541,9 @@ composer.post('/posts/commit', requireAuth, async (c) => {
           return c.json({ error: 'Poll options must be 1–100 characters' }, 400);
         }
       }
+      const previousPoll = await c.env.DB.prepare('SELECT image_key FROM polls WHERE post_id = ?')
+        .bind(postId)
+        .first<{ image_key: string | null }>();
       try {
         const pollId = crypto.randomUUID();
         const optionStmts = pollData.options.map((label: string) =>
@@ -682,11 +556,21 @@ composer.post('/posts/commit', requireAuth, async (c) => {
         // One batch: a poll row can never be left without its options.
         await c.env.DB.batch([
           c.env.DB.prepare(`
-            INSERT INTO polls (id, post_id, question, multiple_choice, ends_at)
-            VALUES (?, ?, ?, ?, ?)
-          `).bind(pollId, postId, pollData.question, pollData.multipleChoice ? 1 : 0, pollData.endsAt || null),
+            INSERT INTO polls (id, post_id, question, multiple_choice, ends_at, image_key)
+            VALUES (?, ?, ?, ?, ?, ?)
+          `).bind(
+            pollId,
+            postId,
+            pollData.question,
+            pollData.multipleChoice ? 1 : 0,
+            pollData.endsAt || null,
+            pollImageKey,
+          ),
           ...optionStmts,
         ]);
+        if (previousPoll?.image_key && previousPoll.image_key !== pollImageKey && c.env.BUCKET) {
+          await c.env.BUCKET.delete(previousPoll.image_key).catch(() => {});
+        }
       } catch (e) {
         console.error('Failed to create poll:', e);
         // The post itself is kept, but the client must tell the user the poll
@@ -695,191 +579,195 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       }
     }
 
-    // Create mention notifications for mentioned users (skip self-mentions, quoted author, and duplicates)
-    if (mentionedUsernames.length > 0) {
-      try {
-        const mentionData = JSON.parse(mentionsJson) as Array<{ username: string; user_id: string }>;
-        const seenMentionUserIds = new Set<string>();
-        const mentionTargets: typeof mentionData = [];
-        for (const mention of mentionData) {
-          if (mention.user_id === userId) continue;
-          // The quoted post author gets a dedicated 'quote' notification below.
-          if (mention.user_id === quotedPostAuthorId) continue;
-          if (seenMentionUserIds.has(mention.user_id)) continue;
-          seenMentionUserIds.add(mention.user_id);
-          // A mention does not grant read access to a followers-only post. Only
-          // tell users who can actually load the post, using the same predicate
-          // as GET /api/posts/:id.
-          const { sql, params } = visibilityFilter(mention.user_id);
+    // Scheduled posts must not fire publish side effects at commit time; the
+    // due publisher runs them when the scheduled instant arrives.
+    if (!scheduledAt) {
+      // Create mention notifications for mentioned users (skip self-mentions, quoted author, and duplicates)
+      if (mentionedUsernames.length > 0) {
+        try {
+          const mentionData = JSON.parse(mentionsJson) as Array<{ username: string; user_id: string }>;
+          const seenMentionUserIds = new Set<string>();
+          const mentionTargets: typeof mentionData = [];
+          for (const mention of mentionData) {
+            if (mention.user_id === userId) continue;
+            // The quoted post author gets a dedicated 'quote' notification below.
+            if (mention.user_id === quotedPostAuthorId) continue;
+            if (seenMentionUserIds.has(mention.user_id)) continue;
+            seenMentionUserIds.add(mention.user_id);
+            // A mention does not grant read access to a followers-only post. Only
+            // tell users who can actually load the post, using the same predicate
+            // as GET /api/posts/:id.
+            const { sql, params } = visibilityFilter(mention.user_id);
+            const readable = await c.env.DB.prepare(`SELECT p.id FROM posts p WHERE p.id = ? ${sql}`)
+              .bind(postId, ...params)
+              .first<{ id: string }>();
+            if (!readable) continue;
+            mentionTargets.push(mention);
+          }
+          const mentionStmts = mentionTargets.map((m) =>
+            c.env.DB.prepare(
+              'INSERT INTO notifications (id, user_id, type, post_id, actor_id) VALUES (?, ?, ?, ?, ?)',
+            ).bind(nanoid(), m.user_id, 'mention', postId, userId),
+          );
+          if (mentionStmts.length > 0) {
+            await c.env.DB.batch(mentionStmts);
+          }
+          const actor = c.get('user');
+          // Restricted posts are metadata-only: a push must not carry the body.
+          const preview = visibility === 'private' || visibility === 'direct' ? '' : text || '';
+          for (const mention of mentionTargets) {
+            waitUntil(
+              c,
+              () =>
+                sendPushToAll(c.env, mention.user_id, 'mention', actor?.username, actor?.display_name, preview, postId),
+              'Failed to send mention push',
+            );
+          }
+        } catch (e) {
+          // Don't fail the post creation if mention notifications fail
+          console.error('Failed to create mention notifications:', e);
+        }
+      }
+
+      // Create quote notification for the quoted post's author (skip self-quotes).
+      // Reuse the read-path visibility predicate: the quoted author must actually
+      // be able to load this post before we tell them about it, and restricted
+      // posts must never carry their body into a push preview.
+      if (quotedPostAuthorId && quotedPostAuthorId !== userId) {
+        try {
+          const { sql, params } = visibilityFilter(quotedPostAuthorId);
           const readable = await c.env.DB.prepare(`SELECT p.id FROM posts p WHERE p.id = ? ${sql}`)
             .bind(postId, ...params)
             .first<{ id: string }>();
-          if (!readable) continue;
-          mentionTargets.push(mention);
-        }
-        const mentionStmts = mentionTargets.map((m) =>
-          c.env.DB.prepare(
-            'INSERT INTO notifications (id, user_id, type, post_id, actor_id) VALUES (?, ?, ?, ?, ?)',
-          ).bind(nanoid(), m.user_id, 'mention', postId, userId),
-        );
-        if (mentionStmts.length > 0) {
-          await c.env.DB.batch(mentionStmts);
-        }
-        const actor = c.get('user');
-        // Restricted posts are metadata-only: a push must not carry the body.
-        const preview = visibility === 'private' || visibility === 'direct' ? '' : text || '';
-        for (const mention of mentionTargets) {
-          waitUntil(
-            c,
-            () =>
-              sendPushToAll(c.env, mention.user_id, 'mention', actor?.username, actor?.display_name, preview, postId),
-            'Failed to send mention push',
-          );
-        }
-      } catch (e) {
-        // Don't fail the post creation if mention notifications fail
-        console.error('Failed to create mention notifications:', e);
-      }
-    }
-
-    // Create quote notification for the quoted post's author (skip self-quotes).
-    // Reuse the read-path visibility predicate: the quoted author must actually
-    // be able to load this post before we tell them about it, and restricted
-    // posts must never carry their body into a push preview.
-    if (quotedPostAuthorId && quotedPostAuthorId !== userId) {
-      try {
-        const { sql, params } = visibilityFilter(quotedPostAuthorId);
-        const readable = await c.env.DB.prepare(`SELECT p.id FROM posts p WHERE p.id = ? ${sql}`)
-          .bind(postId, ...params)
-          .first<{ id: string }>();
-        const decision = quoteNotificationDecision(visibility, Boolean(readable), text || '');
-        if (decision.notify) {
-          await c.env.DB.prepare(
-            'INSERT INTO notifications (id, user_id, type, post_id, actor_id) VALUES (?, ?, ?, ?, ?)',
-          )
-            .bind(nanoid(), quotedPostAuthorId, 'quote', postId, userId)
-            .run();
-          const actor = c.get('user');
-          waitUntil(
-            c,
-            () =>
-              sendPushToAll(
-                c.env,
-                quotedPostAuthorId,
-                'quote',
-                actor?.username,
-                actor?.display_name,
-                decision.pushPreview,
-                postId,
-              ),
-            'Failed to send quote push',
-          );
-        }
-      } catch (e) {
-        console.error('Failed to create quote notification:', e);
-      }
-    }
-
-    // ActivityPub delivery for public posts
-    try {
-      const user = (await c.env.DB.prepare('SELECT id, username, display_name FROM users WHERE id = ?')
-        .bind(userId)
-        .first()) as { id: string; username: string; display_name: string } | null;
-
-      if (user) {
-        const post = (await c.env.DB.prepare(
-          'SELECT id, text, created_at, status, mentions, visibility, gif_key, payload_key, swf_key FROM posts WHERE id = ?',
-        )
-          .bind(postId)
-          .first()) as {
-          id: string;
-          text: string;
-          created_at: string;
-          status: string;
-          mentions: string | null;
-          visibility: PostVisibility | null;
-          gif_key: string | null;
-          payload_key: string | null;
-          swf_key: string | null;
-        } | null;
-        if (post && post.status === 'published') {
-          // Mentioned accounts are addressed directly; everyone else is via followers.
-          const mentions: Array<{ username: string; url?: string; domain?: string }> = [];
-          const remoteMentions: string[] = [];
-          try {
-            if (post.mentions) {
-              const mentionData = JSON.parse(post.mentions) as Array<{
-                username: string;
-                user_id?: string;
-                url?: string;
-                domain?: string;
-              }>;
-              for (const m of mentionData) {
-                if (!m?.username) continue;
-                mentions.push({
-                  username: m.username,
-                  ...(m.domain ? { domain: m.domain } : {}),
-                  ...(m.url ? { url: m.url } : { url: `${c.env.BASE_URL}/api/actors/${m.username}` }),
-                });
-                if (m.domain && m.url) remoteMentions.push(m.url);
-              }
-            }
-          } catch {}
-          const noteVisibility = VISIBILITIES.has(post.visibility as PostVisibility)
-            ? (post.visibility as PostVisibility)
-            : 'public';
-          const note = buildNoteObject(
-            {
-              id: post.id,
-              text: post.text,
-              created_at: post.created_at,
-              visibility: noteVisibility,
-              mentions,
-              attachments: await loadNoteAttachments(c.env.DB, post.id, c.env.BASE_URL, post),
-            },
-            user,
-            c.env.BASE_URL,
-            { followersUrl: `${c.env.BASE_URL}/api/actors/${user.username}/followers` },
-          );
-          const activity = buildCreateActivity(note, user, c.env.BASE_URL);
-
-          // One delivery per remote inbox (a shared inbox expects one activity).
-          // Direct posts must never fan out to all followers: only the mentioned
-          // actors receive them. Federation is not needed to answer the publish
-          // request, so keep it alive after the response.
-          if (noteVisibility === 'direct') {
+          const decision = quoteNotificationDecision(visibility, Boolean(readable), text || '');
+          if (decision.notify) {
+            await c.env.DB.prepare(
+              'INSERT INTO notifications (id, user_id, type, post_id, actor_id) VALUES (?, ?, ?, ?, ?)',
+            )
+              .bind(nanoid(), quotedPostAuthorId, 'quote', postId, userId)
+              .run();
+            const actor = c.get('user');
             waitUntil(
               c,
-              async () => {
-                for (const actorUrl of new Set(remoteMentions)) {
-                  const inbox = await resolveActorInbox(c.env, actorUrl);
-                  if (inbox) await deliverToInbox(c.env, { inboxUrl: inbox, username, activity });
-                }
-              },
-              'ActivityPub direct delivery failed',
-            );
-          } else {
-            waitUntil(
-              c,
-              () => deliverToFollowers(c.env, { userId, username, activity }),
-              'ActivityPub delivery failed',
+              () =>
+                sendPushToAll(
+                  c.env,
+                  quotedPostAuthorId,
+                  'quote',
+                  actor?.username,
+                  actor?.display_name,
+                  decision.pushPreview,
+                  postId,
+                ),
+              'Failed to send quote push',
             );
           }
+        } catch (e) {
+          console.error('Failed to create quote notification:', e);
         }
       }
-    } catch (e) {
-      // Queue not available or other error - skip delivery in development
-      console.error('ActivityPub delivery skipped:', String(e));
-    }
 
-    // Extract the game title/description from the uploaded HTML (ZIP or direct).
-    if (payloadKey && (payloadKey.endsWith('.zip') || payloadKey.endsWith('.html'))) {
-      await extractGameDescription(c.env.BUCKET, c.env.DB, payloadKey!, postId!);
+      // ActivityPub delivery for public posts
+      try {
+        const user = (await c.env.DB.prepare('SELECT id, username, display_name FROM users WHERE id = ?')
+          .bind(userId)
+          .first()) as { id: string; username: string; display_name: string } | null;
+
+        if (user) {
+          const post = (await c.env.DB.prepare(
+            'SELECT id, text, created_at, status, mentions, visibility, gif_key, payload_key, swf_key FROM posts WHERE id = ?',
+          )
+            .bind(postId)
+            .first()) as {
+            id: string;
+            text: string;
+            created_at: string;
+            status: string;
+            mentions: string | null;
+            visibility: PostVisibility | null;
+            gif_key: string | null;
+            payload_key: string | null;
+            swf_key: string | null;
+          } | null;
+          if (post && post.status === 'published') {
+            // Mentioned accounts are addressed directly; everyone else is via followers.
+            const mentions: Array<{ username: string; url?: string; domain?: string }> = [];
+            const remoteMentions: string[] = [];
+            try {
+              if (post.mentions) {
+                const mentionData = JSON.parse(post.mentions) as Array<{
+                  username: string;
+                  user_id?: string;
+                  url?: string;
+                  domain?: string;
+                }>;
+                for (const m of mentionData) {
+                  if (!m?.username) continue;
+                  mentions.push({
+                    username: m.username,
+                    ...(m.domain ? { domain: m.domain } : {}),
+                    ...(m.url ? { url: m.url } : { url: `${c.env.BASE_URL}/api/actors/${m.username}` }),
+                  });
+                  if (m.domain && m.url) remoteMentions.push(m.url);
+                }
+              }
+            } catch {}
+            const noteVisibility = VISIBILITIES.has(post.visibility as PostVisibility)
+              ? (post.visibility as PostVisibility)
+              : 'public';
+            const note = buildNoteObject(
+              {
+                id: post.id,
+                text: post.text,
+                created_at: post.created_at,
+                visibility: noteVisibility,
+                mentions,
+                attachments: await loadNoteAttachments(c.env.DB, post.id, c.env.BASE_URL, post),
+              },
+              user,
+              c.env.BASE_URL,
+              { followersUrl: `${c.env.BASE_URL}/api/actors/${user.username}/followers` },
+            );
+            const activity = buildCreateActivity(note, user, c.env.BASE_URL);
+
+            // One delivery per remote inbox (a shared inbox expects one activity).
+            // Direct posts must never fan out to all followers: only the mentioned
+            // actors receive them. Federation is not needed to answer the publish
+            // request, so keep it alive after the response.
+            if (noteVisibility === 'direct') {
+              waitUntil(
+                c,
+                async () => {
+                  for (const actorUrl of new Set(remoteMentions)) {
+                    const inbox = await resolveActorInbox(c.env, actorUrl);
+                    if (inbox) await deliverToInbox(c.env, { inboxUrl: inbox, username, activity });
+                  }
+                },
+                'ActivityPub direct delivery failed',
+              );
+            } else {
+              waitUntil(
+                c,
+                () => deliverToFollowers(c.env, { userId, username, activity }),
+                'ActivityPub delivery failed',
+              );
+            }
+          }
+        }
+      } catch (e) {
+        // Queue not available or other error - skip delivery in development
+        console.error('ActivityPub delivery skipped:', String(e));
+      }
+
+      // Extract the game title/description from the uploaded HTML (ZIP or direct).
+      if (payloadKey && (payloadKey.endsWith('.zip') || payloadKey.endsWith('.html'))) {
+        await extractGameDescription(c.env.BUCKET, c.env.DB, payloadKey!, postId!);
+      }
     }
 
     // Fetch the created post for enrichment
     const fullPost = (await c.env.DB.prepare(
-      "SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key as payloadKey, p.swf_key as swfKey, p.thumbnail_key as thumbnailKey, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.id = ?",
+      "SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key as payloadKey, p.swf_key as swfKey, p.thumbnail_key as thumbnailKey, p.game_description, p.game_title, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at, p.scheduled_at FROM posts p LEFT JOIN users u ON p.user_id = u.id LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.id = ?",
     )
       .bind(postId)
       .first()) as PostRow;
@@ -908,68 +796,74 @@ composer.post('/posts/commit', requireAuth, async (c) => {
     await enrichPostsWithAttachments([fullPost], c.env.DB);
     await enrichPostsWithReactions([fullPost], c.env.DB, c.get('user')?.id);
 
-    await refreshUserTrustSafe(c.env.DB, userId);
+    if (!scheduledAt) {
+      await refreshUserTrustSafe(c.env.DB, userId);
 
-    // Media for multimodal embed + AI tagging: game posts contribute their
-    // thumbnail, attachments contribute image/audio/video keys.
-    const media: PostMediaInput = {
-      imageKeys: [
+      // Media for multimodal embed + AI tagging: game posts contribute their
+      // thumbnail, attachments contribute image/audio/video keys.
+      const media: PostMediaInput = {
+        imageKeys: [
+          ...(isImageKey(fullPost.gif_key) ? [fullPost.gif_key] : []),
+          ...(isImageKey(fullPost.thumbnail_key) ? [fullPost.thumbnail_key] : []),
+          ...imageAttachmentKeys(fullPost.attachments),
+          ...(pollImageKey ? [pollImageKey] : []),
+        ],
+        audioKey: (fullPost.attachments as Array<AttachmentRecord> | undefined)?.find((a) => a.kind === 'audio')
+          ?.r2_key,
+        videoKey: (fullPost.attachments as Array<AttachmentRecord> | undefined)?.find((a) => a.kind === 'video')
+          ?.r2_key,
+      };
+      const hasMedia = (media.imageKeys?.length ?? 0) > 0 || Boolean(media.audioKey) || Boolean(media.videoKey);
+
+      runInBackground(
+        c,
+        () => embedPost(c.env.DB, c.env, fullPost.id, fullPost.text, hasMedia ? media : undefined),
+        'Background embed failed',
+      );
+      runInBackground(
+        c,
+        () => tagPost(c.env.DB, c.env, fullPost.id, fullPost.text, hasMedia ? media : undefined),
+        'Background AI tag failed',
+      );
+
+      // Screen every image the post carries, not just the first: reconcile the
+      // scan rows with the current key list, then submit what the throttle allows.
+      screenPostImages(c.env.DB, c.env, fullPost.id, [
         ...(isImageKey(fullPost.gif_key) ? [fullPost.gif_key] : []),
-        ...(isImageKey(fullPost.thumbnail_key) ? [fullPost.thumbnail_key] : []),
         ...imageAttachmentKeys(fullPost.attachments),
-      ],
-      audioKey: (fullPost.attachments as Array<AttachmentRecord> | undefined)?.find((a) => a.kind === 'audio')?.r2_key,
-      videoKey: (fullPost.attachments as Array<AttachmentRecord> | undefined)?.find((a) => a.kind === 'video')?.r2_key,
-    };
-    const hasMedia = (media.imageKeys?.length ?? 0) > 0 || Boolean(media.audioKey) || Boolean(media.videoKey);
+        ...(pollImageKey ? [pollImageKey] : []),
+      ]).catch((e) => console.error('Background NSFW screen failed:', e));
 
-    runInBackground(
-      c,
-      () => embedPost(c.env.DB, c.env, fullPost.id, fullPost.text, hasMedia ? media : undefined),
-      'Background embed failed',
-    );
-    runInBackground(
-      c,
-      () => tagPost(c.env.DB, c.env, fullPost.id, fullPost.text, hasMedia ? media : undefined),
-      'Background AI tag failed',
-    );
-
-    // Screen every image the post carries, not just the first: reconcile the
-    // scan rows with the current key list, then submit what the throttle allows.
-    screenPostImages(c.env.DB, c.env, fullPost.id, [
-      ...(isImageKey(fullPost.gif_key) ? [fullPost.gif_key] : []),
-      ...imageAttachmentKeys(fullPost.attachments),
-    ]).catch((e) => console.error('Background NSFW screen failed:', e));
-
-    // Pre-extract ZIP to R2 for WVFS persistent caching
-    if (payloadKey && payloadKey.endsWith('.zip')) {
-      const execCtx = (c as any).executionCtx;
-      if (execCtx?.waitUntil) {
-        execCtx.waitUntil(
-          (async () => {
-            try {
-              await extractZipToR2(c.env.BUCKET, payloadKey!, postId!);
-            } catch (e) {
-              console.error('Background ZIP extraction failed:', e);
-            }
-          })(),
-        );
+      // Pre-extract ZIP to R2 for WVFS persistent caching
+      if (payloadKey && payloadKey.endsWith('.zip')) {
+        const execCtx = (c as any).executionCtx;
+        if (execCtx?.waitUntil) {
+          execCtx.waitUntil(
+            (async () => {
+              try {
+                await extractZipToR2(c.env.BUCKET, payloadKey!, postId!);
+              } catch (e) {
+                console.error('Background ZIP extraction failed:', e);
+              }
+            })(),
+          );
+        }
       }
-    }
 
-    // Pre-copy HTML to WVFS for persistent caching
-    if (payloadKey && payloadKey.endsWith('.html')) {
-      const execCtx = (c as any).executionCtx;
-      if (execCtx?.waitUntil) {
-        execCtx.waitUntil(
-          (async () => {
-            try {
-              await copyHtmlToWvfs(c.env.BUCKET, payloadKey!, postId!);
-            } catch (e) {
-              console.error('Background HTML copy failed:', e);
-            }
-          })(),
-        );
+      // Pre-copy HTML to WVFS for persistent caching
+      if (payloadKey && payloadKey.endsWith('.html')) {
+        const execCtx = (c as any).executionCtx;
+        if (execCtx?.waitUntil) {
+          execCtx.waitUntil(
+            (async () => {
+              try {
+                await copyHtmlToWvfs(c.env.BUCKET, payloadKey!, postId!);
+              } catch (e) {
+                console.error('Background HTML copy failed:', e);
+              }
+            })(),
+          );
+        }
       }
     }
 

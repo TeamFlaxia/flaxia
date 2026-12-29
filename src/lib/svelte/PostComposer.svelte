@@ -5,6 +5,7 @@ import { stripPostColors } from '../../../shared/post-colors.ts';
 import type { Post, PostVisibility, QuotedPost } from '../../../shared/types/post.ts';
 import { maxMediaTotalBytesForUser, maxUploadBytesForUser } from '../../../shared/upload-limits.ts';
 import { openStampPicker } from '../../components/StampPicker.ts';
+import { formatDateTimeLabel, POLL_DEFAULT_DURATION_MS, presetIsoFromNow } from '../calendar.ts';
 import {
   decodeDraftVisibility,
   encodeDraftVisibility,
@@ -20,6 +21,8 @@ import {
   MIN_SHRINK_BYTES,
   POST_CHAR_LIMIT,
   shrinkBudget,
+  validatePollEndsAt,
+  validateScheduledAt,
   validateSubmission,
 } from '../composer/logic.ts';
 import { mountMediaList } from '../composer/media-list.ts';
@@ -29,12 +32,13 @@ import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import type { AttachPreviewHandle } from '../file-preview.ts';
 import { checkImageSizeLimit, detectAttachKind, renderFilePreview } from '../file-preview.ts';
 import { formatCount } from '../format.ts';
-import { t } from '../i18n.ts';
+import { getLocale, t } from '../i18n.ts';
 import { attachIcons, icon } from '../icons.ts';
 import { nativeApiHref } from '../native-api.ts';
 import { showToast } from '../toast.ts';
 import { deleteVaultItem, deleteVaultItems, listVaultItems, newVaultItemId, saveVaultItem } from '../vault/items.ts';
 import { getVaultKey, isVaultUnlocked, subscribeVault, tryDeviceUnlock } from '../vault/session.ts';
+import DateTimePicker from './ui/DateTimePicker.svelte';
 import Dropzone from './ui/Dropzone.svelte';
 
 interface CurrentUser {
@@ -50,6 +54,12 @@ interface Draft {
   text: string;
   savedAt: number;
   visibility: PostVisibility;
+}
+
+interface ScheduledPost {
+  id: string;
+  text: string;
+  scheduled_at?: string | null;
 }
 
 interface Props {
@@ -68,6 +78,7 @@ const AUTOSAVE_KEY = 'flaxia.post_autosave';
 let root: HTMLDivElement;
 let textarea: HTMLTextAreaElement;
 let fileInput: HTMLInputElement;
+let pollImageInput: HTMLInputElement;
 let thumbnailInput: HTMLInputElement;
 let filePreviewHost: HTMLDivElement;
 let mediaListHost: HTMLDivElement;
@@ -87,6 +98,16 @@ let visibility = $state<PostVisibility>('public');
 let pollQuestion = $state('');
 let pollOptions = $state<string[]>(['', '']);
 let pollDuration = $state('86400000');
+let pollEndsAt = $state<string | null>(null);
+let pollMin = $state(new Date().toISOString());
+let pollImageFile = $state<File | null>(null);
+let pollImagePreviewUrl = $state<string | null>(null);
+let scheduledAt = $state<string | null>(null);
+let schedulePanelOpen = $state(false);
+let scheduleMin = $state(new Date().toISOString());
+let scheduledPosts = $state<ScheduledPost[]>([]);
+let scheduledLoading = $state(false);
+let scheduledBusyId = $state<string | null>(null);
 let savedDrafts = $state<Draft[]>([]);
 let draftStorageMode = $state<'loading' | 'local' | 'vault' | 'locked'>('loading');
 let draftsOpen = $state(false);
@@ -125,6 +146,7 @@ onMount(() => {
     mediaHandles.forEach((h) => {
       h.destroy();
     });
+    if (pollImagePreviewUrl) URL.revokeObjectURL(pollImagePreviewUrl);
   };
 });
 
@@ -155,11 +177,14 @@ function scheduleAutosave(): void {
 }
 
 function saveAutosave(): void {
-  if (!text && !pollActive) return;
+  if (!text && !pollActive && !scheduledAt) return;
   const payload = encodeDraftVisibility({
     text,
     savedAt: Date.now(),
-    poll: pollActive ? { question: pollQuestion, options: pollOptions, duration: pollDuration } : undefined,
+    poll: pollActive
+      ? { question: pollQuestion, options: pollOptions, duration: pollDuration, endsAt: pollEndsAt ?? undefined }
+      : undefined,
+    scheduledAt: scheduledAt ?? undefined,
     visibility,
   });
   try {
@@ -177,13 +202,26 @@ function restoreAutosave(): void {
     if (typeof data.text !== 'string' || !data.text || text || quotedPost) return;
     text = data.text;
     visibility = data.visibility;
-    const poll = data.poll as { question?: unknown; options?: unknown; duration?: unknown } | undefined;
+    const poll = data.poll as
+      | { question?: unknown; options?: unknown; duration?: unknown; endsAt?: unknown }
+      | undefined;
     if (poll && Array.isArray(poll.options)) {
       pollActive = true;
       pollQuestion = typeof poll.question === 'string' ? poll.question : '';
       pollOptions = poll.options.filter((option): option is string => typeof option === 'string');
       if (pollOptions.length < 2) pollOptions = ['', ''];
       pollDuration = typeof poll.duration === 'string' ? poll.duration : '86400000';
+      if (typeof poll.endsAt === 'string' && poll.endsAt) {
+        pollEndsAt = poll.endsAt;
+      } else {
+        const duration = Number(pollDuration);
+        pollEndsAt = presetIsoFromNow(Number.isFinite(duration) && duration > 0 ? duration : POLL_DEFAULT_DURATION_MS);
+      }
+      pollMin = new Date().toISOString();
+    }
+    if (typeof data.scheduledAt === 'string' && data.scheduledAt) {
+      scheduledAt = data.scheduledAt;
+      scheduleMin = new Date().toISOString();
     }
     queueMicrotask(autosize);
   } catch {
@@ -315,7 +353,115 @@ function closeDrafts(): void {
 
 function togglePoll(): void {
   pollActive = !pollActive;
+  if (pollActive) {
+    pollMin = new Date().toISOString();
+    if (!pollEndsAt) pollEndsAt = presetIsoFromNow(POLL_DEFAULT_DURATION_MS);
+  } else {
+    pollEndsAt = null;
+    clearPollImage();
+  }
   scheduleAutosave();
+}
+
+function clearPollImage(): void {
+  if (pollImagePreviewUrl) URL.revokeObjectURL(pollImagePreviewUrl);
+  pollImagePreviewUrl = null;
+  pollImageFile = null;
+  if (pollImageInput) pollImageInput.value = '';
+}
+
+async function onPollImagePicked(file: File | undefined): Promise<void> {
+  if (!file) return;
+  if (detectAttachKind(file) !== 'image') {
+    showToast(t('poll.image_invalid_type'), true);
+    clearPollImage();
+    return;
+  }
+  const dimError = await checkImageSizeLimit(file);
+  if (dimError) {
+    showToast(dimError, true);
+    clearPollImage();
+    return;
+  }
+  if (file.size > maxFileBytes) {
+    showToast(t('poll.image_too_large'), true);
+    clearPollImage();
+    return;
+  }
+  if (pollImagePreviewUrl) URL.revokeObjectURL(pollImagePreviewUrl);
+  pollImageFile = file;
+  pollImagePreviewUrl = window.URL.createObjectURL(file);
+  scheduleAutosave();
+}
+
+async function toggleSchedulePanel(): Promise<void> {
+  schedulePanelOpen = !schedulePanelOpen;
+  if (schedulePanelOpen) {
+    scheduleMin = new Date().toISOString();
+    await loadScheduledPosts();
+  }
+}
+
+async function loadScheduledPosts(): Promise<void> {
+  scheduledLoading = true;
+  try {
+    const response = await fetch('/api/posts/scheduled', { credentials: 'include' });
+    if (!response.ok) throw new Error('Failed to load scheduled posts');
+    const data = (await response.json()) as { posts?: unknown };
+    const list = Array.isArray(data.posts) ? data.posts : [];
+    scheduledPosts = list
+      .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+      .map((item) => ({
+        id: typeof item.id === 'string' ? item.id : '',
+        text: typeof item.text === 'string' ? item.text : '',
+        scheduled_at: typeof item.scheduled_at === 'string' ? item.scheduled_at : null,
+      }))
+      .filter((item) => item.id.length > 0);
+  } catch (error) {
+    console.error('Failed to load scheduled posts:', error);
+    showToast(t('composer.scheduled_load_failed'), true);
+  } finally {
+    scheduledLoading = false;
+  }
+}
+
+async function cancelScheduledPost(id: string): Promise<void> {
+  if (scheduledBusyId) return;
+  scheduledBusyId = id;
+  try {
+    const response = await fetch(`/api/posts/${id}`, { method: 'DELETE', credentials: 'include' });
+    if (!response.ok) throw new Error('Failed to cancel scheduled post');
+    showToast(t('composer.scheduled_cancelled'));
+    await loadScheduledPosts();
+  } catch (error) {
+    console.error('Failed to cancel scheduled post:', error);
+    showToast(t('composer.scheduled_cancel_failed'), true);
+  } finally {
+    scheduledBusyId = null;
+  }
+}
+
+async function publishScheduledNow(id: string): Promise<void> {
+  if (scheduledBusyId) return;
+  scheduledBusyId = id;
+  try {
+    const response = await fetch(`/api/posts/${id}/publish-now`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!response.ok) throw new Error('Failed to publish scheduled post');
+    showToast(t('composer.scheduled_published_now'));
+    await loadScheduledPosts();
+  } catch (error) {
+    console.error('Failed to publish scheduled post:', error);
+    showToast(t('composer.scheduled_publish_failed'), true);
+  } finally {
+    scheduledBusyId = null;
+  }
+}
+
+function formatScheduledTime(value: string | null | undefined): string {
+  return value ? formatDateTimeLabel(value, getLocale()) : '';
 }
 
 function addPollOption(): void {
@@ -661,9 +807,22 @@ async function submit(): Promise<void> {
   if (submitting || shrinking) return;
   const value = text.trim();
   if (!value) return;
+  const scheduleIssue = validateScheduledAt(scheduledAt);
+  if (scheduleIssue) {
+    showToast(t(scheduleIssue.key), true);
+    return;
+  }
+  if (pollActive) {
+    const pollEndIssue = validatePollEndsAt(pollEndsAt);
+    if (pollEndIssue) {
+      showToast(t(pollEndIssue.key), true);
+      return;
+    }
+  }
   const issue = validateSubmission({
     selectedFile,
     selectedMedia,
+    pollImage: pollActive ? pollImageFile : null,
     maxMediaAttachments: maxMedia,
     maxFileBytes,
     maxTotalBytes,
@@ -679,6 +838,7 @@ async function submit(): Promise<void> {
       question: pollQuestion,
       options: pollOptions,
       durationMs: Number(pollDuration),
+      endsAt: pollEndsAt,
     });
     const post = await submitPost({
       text: value,
@@ -686,29 +846,43 @@ async function submit(): Promise<void> {
       selectedMedia,
       selectedThumbnail,
       poll,
+      pollImage: pollActive ? pollImageFile : null,
+      scheduledAt,
       quotedPostId: quotedPost?.id ?? undefined,
       visibility,
       onWarning: (message) => showToast(message, true),
     });
-    text = '';
-    if (textarea) textarea.value = '';
-    autosize();
-    clearFile();
-    selectedMedia = [];
-    renderMediaList();
-    if (pollActive) togglePoll();
-    try {
-      localStorage.removeItem(AUTOSAVE_KEY);
-    } catch {
-      // best effort
-    }
-    loadedDraftId = null;
-    onPostCreated?.(post);
+    const wasScheduled = post.status === 'scheduled';
+    if (wasScheduled) showToast(t('composer.schedule_success'));
+    resetComposerAfterSubmit();
+    if (wasScheduled && schedulePanelOpen) await loadScheduledPosts();
+    if (!wasScheduled) onPostCreated?.(post);
   } catch (error) {
     showToast(error instanceof Error ? error.message : t('composer.error_create_failed'), true);
   } finally {
     submitting = false;
   }
+}
+
+function resetComposerAfterSubmit(): void {
+  text = '';
+  if (textarea) textarea.value = '';
+  autosize();
+  clearFile();
+  selectedMedia = [];
+  renderMediaList();
+  pollActive = false;
+  pollQuestion = '';
+  pollOptions = ['', ''];
+  pollEndsAt = null;
+  clearPollImage();
+  scheduledAt = null;
+  try {
+    localStorage.removeItem(AUTOSAVE_KEY);
+  } catch {
+    // best effort
+  }
+  loadedDraftId = null;
 }
 
 export function setText(value: string): void {
@@ -717,6 +891,9 @@ export function setText(value: string): void {
   autosize();
   loadedDraftId = null;
   pollActive = false;
+  pollEndsAt = null;
+  clearPollImage();
+  scheduledAt = null;
 }
 
 export function updateCurrentUser(next: CurrentUser | null): void {
@@ -865,6 +1042,20 @@ export function deleteAllDraftsPublic(): void {
             </div>
           {/if}
         </div>
+        <button
+          class="composer-schedule-toggle"
+          class:is-scheduled={Boolean(scheduledAt)}
+          type="button"
+          title={t('composer.schedule_button')}
+          aria-label={t('composer.schedule_button')}
+          aria-expanded={schedulePanelOpen}
+          onclick={() => void toggleSchedulePanel()}
+        >
+          <span class="composer-schedule-glyph" aria-hidden="true">📅</span>
+          <span class="composer-schedule-label">
+            {scheduledAt ? formatScheduledTime(scheduledAt) : t('composer.schedule_button')}
+          </span>
+        </button>
         <button class="composer-emoji-button" type="button" title={t('composer.emoji_button')} onclick={(e) => { e.stopPropagation(); openEmoji(e.currentTarget); }}>
           <span class="action-icon" data-icon="emoji"></span>
         </button>
@@ -896,9 +1087,76 @@ export function deleteAllDraftsPublic(): void {
         {/if}
       </div>
       <button class="composer-submit" type="button" disabled={!canPost} onclick={() => void submit()}>
-        {submitting ? t('composer.posting') : t('composer.post_button')}
+        {submitting
+          ? t('composer.posting')
+          : scheduledAt
+            ? t('composer.schedule_post_button')
+            : t('composer.post_button')}
       </button>
     </div>
+
+    {#if schedulePanelOpen}
+      <div class="composer-schedule-panel" role="region" aria-label={t('composer.scheduled_list_label')}>
+        <div class="composer-schedule-picker">
+          <DateTimePicker
+            inline
+            label={t('composer.schedule_label')}
+            value={scheduledAt}
+            onChange={(iso) => {
+              scheduledAt = iso;
+              scheduleAutosave();
+            }}
+            min={scheduleMin}
+            clearable
+          />
+        </div>
+        <div class="composer-scheduled-list">
+          <div class="scheduled-list-header">
+            <span>{t('composer.scheduled_list_label')}</span>
+            <button
+              type="button"
+              class="scheduled-list-refresh"
+              disabled={scheduledLoading}
+              onclick={() => void loadScheduledPosts()}
+            >
+              {t('composer.scheduled_refresh')}
+            </button>
+          </div>
+          {#if scheduledLoading}
+            <div class="scheduled-empty">{t('composer.scheduled_loading')}</div>
+          {:else if scheduledPosts.length === 0}
+            <div class="scheduled-empty">{t('composer.scheduled_empty')}</div>
+          {:else}
+            {#each scheduledPosts as item (item.id)}
+              <div class="scheduled-item">
+                <div class="scheduled-item-body">
+                  <div class="scheduled-item-text">{item.text}</div>
+                  <div class="scheduled-item-time">{formatScheduledTime(item.scheduled_at)}</div>
+                </div>
+                <div class="scheduled-item-actions">
+                  <button
+                    type="button"
+                    class="scheduled-item-publish"
+                    disabled={scheduledBusyId !== null}
+                    onclick={() => void publishScheduledNow(item.id)}
+                  >
+                    {t('composer.scheduled_publish_now')}
+                  </button>
+                  <button
+                    type="button"
+                    class="scheduled-item-cancel"
+                    disabled={scheduledBusyId !== null}
+                    onclick={() => void cancelScheduledPost(item.id)}
+                  >
+                    {t('composer.scheduled_cancel')}
+                  </button>
+                </div>
+              </div>
+            {/each}
+          {/if}
+        </div>
+      </div>
+    {/if}
 
     {#if pollActive}
       <div class="composer-poll-section" style="display:block;">
@@ -912,15 +1170,50 @@ export function deleteAllDraftsPublic(): void {
               </div>
             {/each}
           </div>
-          <div class="poll-duration-row">
+          <div class="poll-duration-row poll-datetime-row">
             <span class="poll-duration-label">{t('poll.duration')}:</span>
-            <select class="poll-duration-select" bind:value={pollDuration}>
-              <option value="3600000">{t('poll.duration_1h')}</option>
-              <option value="21600000">{t('poll.duration_6h')}</option>
-              <option value="86400000">{t('poll.duration_1d')}</option>
-              <option value="259200000">{t('poll.duration_3d')}</option>
-              <option value="604800000">{t('poll.duration_7d')}</option>
-            </select>
+            <div class="poll-datetime-picker">
+              <DateTimePicker
+                inline
+                label={t('poll.ends_at_label')}
+                value={pollEndsAt}
+                onChange={(iso) => {
+                  pollEndsAt = iso;
+                  scheduleAutosave();
+                }}
+                min={pollMin}
+                clearable={false}
+              />
+            </div>
+          </div>
+          <div class="poll-image-section">
+            <span class="poll-image-label">{t('poll.image_label')}</span>
+            <input
+              bind:this={pollImageInput}
+              type="file"
+              class="poll-image-input"
+              accept="image/*"
+              onchange={(e) => void onPollImagePicked(e.currentTarget.files?.[0])}
+            />
+            <button class="poll-image-button" type="button" onclick={() => pollImageInput?.click()}>
+              {pollImageFile ? t('poll.image_change') : t('poll.image_add')}
+            </button>
+            {#if pollImageFile}
+              <div class="poll-image-preview">
+                {#if pollImagePreviewUrl}
+                  <img class="poll-image-thumb" src={pollImagePreviewUrl} alt={t('poll.image_alt')} />
+                {/if}
+                <span class="poll-image-name">{pollImageFile.name}</span>
+                <button
+                  class="poll-image-remove"
+                  type="button"
+                  aria-label={t('poll.image_remove')}
+                  onclick={clearPollImage}
+                >
+                  ×
+                </button>
+              </div>
+            {/if}
           </div>
           <button class="poll-add-option" type="button" onclick={addPollOption}>{t('poll.add_option')}</button>
         </div>
@@ -953,3 +1246,254 @@ export function deleteAllDraftsPublic(): void {
   </div>
 </div>
 </Dropzone>
+
+<style>
+  .composer-schedule-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 15rem;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition:
+      background var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .composer-schedule-toggle:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+
+  .composer-schedule-toggle.is-scheduled {
+    border-color: var(--accent);
+    color: var(--text-primary);
+  }
+
+  .composer-schedule-glyph {
+    font-size: 0.85rem;
+    line-height: 1;
+  }
+
+  .composer-schedule-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .composer-schedule-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 8px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-secondary);
+  }
+
+  .composer-schedule-picker,
+  .composer-scheduled-list {
+    min-width: 0;
+  }
+
+  .composer-scheduled-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .scheduled-list-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .scheduled-list-refresh {
+    padding: 2px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.7rem;
+    cursor: pointer;
+  }
+
+  .scheduled-list-refresh:hover {
+    background: var(--bg-hover);
+  }
+
+  .scheduled-empty {
+    padding: 8px 0;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .scheduled-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+  }
+
+  .scheduled-item-text {
+    max-height: 3.6em;
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: 0.78rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .scheduled-item-time {
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scheduled-item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .scheduled-item-publish,
+  .scheduled-item-cancel {
+    padding: 0.2rem 0.5rem;
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 0.7rem;
+    cursor: pointer;
+  }
+
+  .scheduled-item-publish {
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .scheduled-item-cancel {
+    border: 1px solid var(--border);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+  }
+
+  .scheduled-item-publish:disabled,
+  .scheduled-item-cancel:disabled,
+  .scheduled-list-refresh:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .poll-datetime-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+  }
+
+  .poll-datetime-picker {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .poll-image-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 4px;
+  }
+
+  .poll-image-label {
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: 0.78rem;
+  }
+
+  .poll-image-input {
+    display: none;
+  }
+
+  .poll-image-button {
+    align-self: flex-start;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    font-family: var(--font-sans);
+    font-size: 0.78rem;
+    cursor: pointer;
+  }
+
+  .poll-image-button:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+
+  .poll-image-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+  }
+
+  .poll-image-thumb {
+    width: 64px;
+    height: 48px;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    object-fit: cover;
+  }
+
+  .poll-image-name {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .poll-image-remove {
+    width: 1.6rem;
+    height: 1.6rem;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .poll-image-remove:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  @media (max-width: 640px) {
+    .composer-schedule-panel {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

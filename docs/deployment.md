@@ -264,6 +264,7 @@ The same worker keeps its delivery queue consumer and these scheduled crons
 | `0 4 * * *` | Dataset export plus cleanup: stale pending posts, pending account/Mail deletions, unreferenced profile images, stale trust scores, expired bug-report reservations, and a bounded pending-embedding drain |
 | `30 4 * * *` | ActivityPub **DLQ retention**: delete dead letters older than `AP_DLQ_RETENTION_DAYS` (14) from `ap_dlq` |
 | `0 * * * *` | Common Crawl ingestion drain and game-title backfill |
+| `*/5 * * * *` | Publish due scheduled posts (also drained lazily from `GET /api/posts`) |
 
 Apply migrations (`npm run migrate:prod`) before deploying the worker; they are
 replay safe. The ActivityPub **delivery queue, its dead-letter queue and the

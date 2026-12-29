@@ -2,6 +2,7 @@
 import { onDestroy, onMount } from 'svelte';
 import { formatCount } from '../format.ts';
 import { t } from '../i18n.ts';
+import { nativeApiHref } from '../native-api.ts';
 import { castPollVote } from '../poll/vote.ts';
 import { isPollExpired, shouldShowPollResults } from '../poll-state.ts';
 import { showToast } from '../toast.ts';
@@ -13,6 +14,7 @@ export interface PollData {
   expired?: boolean;
   multipleChoice: boolean;
   endsAt?: string | null;
+  imageKey?: string | null;
   options: Array<{ id: string; label: string; votes_count: number }>;
 }
 
@@ -23,6 +25,7 @@ let voting = $state(false);
 let revealed = $state(false);
 
 const totalVotes = $derived(state.options.reduce((sum, option) => sum + Number(option.votes_count || 0), 0));
+const pollImageUrl = $derived(state.imageKey ? nativeApiHref(`/api/images/${state.imageKey}`) : null);
 const hasVoted = $derived(Boolean(state.userVote));
 const expired = $derived(isPollExpired(state));
 const showResults = $derived(shouldShowPollResults(state, hasVoted));
@@ -103,6 +106,11 @@ onDestroy(() => {
 <div class="post-poll" class:is-expired={expired}>
   <div class="poll-question">{state.question}</div>
   {#if expired}<div class="poll-ended-badge">{t('poll.ended')}</div>{/if}
+  {#if pollImageUrl}
+    <div class="post-poll-image">
+      <img src={pollImageUrl} alt={t('poll.image_alt')} loading="lazy" />
+    </div>
+  {/if}
   <div class="poll-options">
     {#each state.options as option (option.id)}
       {@const own = option.id === state.userVote}
@@ -136,3 +144,25 @@ onDestroy(() => {
   </div>
   <div class="post-poll-footer">{footerText}</div>
 </div>
+
+<style>
+  .post-poll-image {
+    margin-bottom: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+  }
+
+  .post-poll-image img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 320px;
+    object-fit: contain;
+  }
+
+  .post-poll.is-expired .post-poll-image {
+    opacity: 0.85;
+  }
+</style>

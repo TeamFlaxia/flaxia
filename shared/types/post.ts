@@ -103,6 +103,8 @@ export interface Post {
   status: string;
   hidden: number;
   created_at: string;
+  /** Planned publication instant while `status === 'scheduled'`. */
+  scheduled_at?: string | null;
   edited_at?: string;
   author_language?: string;
   quoted_post_id?: string;
@@ -116,6 +118,7 @@ export interface Post {
     question: string;
     multipleChoice: boolean;
     endsAt?: string | null;
+    imageKey?: string | null;
     options: Array<{ id: string; label: string; votes_count: number }>;
     userVote: string | null;
     expired?: boolean;

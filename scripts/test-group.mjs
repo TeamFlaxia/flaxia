@@ -56,6 +56,8 @@ const groups = {
     'analytics-chart',
     // Pure unit test for the Arcade view dwell clock (no dev server required).
     'arcade-dwell',
+    // Pure calendar/date-time helpers for the poll period and scheduling UI (no dev server required).
+    'calendar',
     // Pure unit test for the composer commit response unwrap (no dev server required).
     'submit-post',
     // Pure unit tests for mention suggestion, dropzone validation, and command palette matching.
@@ -199,6 +201,7 @@ const groups = {
     'notifications-api',
     'pagination',
     'poll-state',
+    'poll-images',
     'post-colors',
     'post-colors-api',
     'posts',
@@ -217,6 +220,8 @@ const groups = {
     'zip-range',
     'recommendation',
     'recommended',
+    'scheduled-posts',
+    'scheduled-time',
     'search',
     'stamp-entitlement',
     'web-index',

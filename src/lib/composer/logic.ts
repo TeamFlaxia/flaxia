@@ -3,6 +3,12 @@
 // exact same behaviour instead of re-deriving it from the old component.
 
 import { GAME_FILE_EXTENSIONS } from '../../../shared/file-extensions.ts';
+import {
+  MAX_POLL_DURATION_MS,
+  POLL_DEFAULT_DURATION_MS,
+  parseDateTimeToIso,
+  validateFutureDateTime,
+} from '../calendar.ts';
 
 export const POST_CHAR_LIMIT = 200;
 export const CHAR_WARN_THRESHOLD = 180;
@@ -19,12 +25,16 @@ export interface ComposerAutosavePoll {
   question: string;
   options: string[];
   duration: string;
+  /** Explicit poll end instant (ISO). Older autosaves only carry `duration`. */
+  endsAt?: string;
 }
 
 export interface ComposerAutosave {
   text: string;
   savedAt: number;
   poll?: ComposerAutosavePoll;
+  /** Scheduled publish instant (ISO), when the composer has one selected. */
+  scheduledAt?: string;
 }
 
 export interface PollData {
@@ -32,6 +42,7 @@ export interface PollData {
   options: string[];
   multipleChoice: boolean;
   endsAt?: string;
+  imageKey?: string | null;
 }
 
 export type MeterState = 'idle' | 'warn' | 'max';
@@ -55,12 +66,14 @@ export function parseComposerAutosave(value: unknown): ComposerAutosave | null {
   const draft = value as Partial<ComposerAutosave>;
   if (typeof draft.text !== 'string' || typeof draft.savedAt !== 'number' || !Number.isFinite(draft.savedAt))
     return null;
+  if (draft.scheduledAt !== undefined && typeof draft.scheduledAt !== 'string') return null;
   if (
     draft.poll &&
     (typeof draft.poll.question !== 'string' ||
       !Array.isArray(draft.poll.options) ||
       !draft.poll.options.every((option) => typeof option === 'string') ||
-      typeof draft.poll.duration !== 'string')
+      typeof draft.poll.duration !== 'string' ||
+      (draft.poll.endsAt !== undefined && typeof draft.poll.endsAt !== 'string'))
   )
     return null;
   return draft as ComposerAutosave;
@@ -87,19 +100,58 @@ export function canSubmit(text: string, quoted: unknown, isSubmitting: boolean):
   return (text.trim().length > 0 || quoted != null) && !isSubmitting;
 }
 
+export type PollEndIssue =
+  | { key: 'poll.error_ends_invalid' }
+  | { key: 'poll.error_ends_past' }
+  | { key: 'poll.error_ends_too_far' };
+
+/** Validate the chosen poll end instant (local datetime or ISO). */
+export function validatePollEndsAt(value: string | null | undefined, now: number = Date.now()): PollEndIssue | null {
+  const issue = validateFutureDateTime(value, { now, maxDurationMs: MAX_POLL_DURATION_MS });
+  if (issue === 'invalid') return { key: 'poll.error_ends_invalid' };
+  if (issue === 'past') return { key: 'poll.error_ends_past' };
+  if (issue === 'too_far') return { key: 'poll.error_ends_too_far' };
+  return null;
+}
+
+export type ScheduleIssue = { key: 'composer.error_schedule_invalid' | 'composer.error_schedule_past' };
+
+/** Validate the optional scheduled publish instant. Empty means "publish now". */
+export function validateScheduledAt(value: string | null | undefined, now: number = Date.now()): ScheduleIssue | null {
+  if (value === null || value === undefined || value.trim() === '') return null;
+  const issue = validateFutureDateTime(value, { now });
+  if (issue === 'invalid') return { key: 'composer.error_schedule_invalid' };
+  if (issue === 'past') return { key: 'composer.error_schedule_past' };
+  return null;
+}
+
 export function buildPollData(input: {
   active: boolean;
   question: string;
   options: string[];
-  durationMs: number;
+  /** Legacy relative duration; ignored when `endsAt` is provided. */
+  durationMs?: number;
+  /** Explicit poll end instant (ISO or local `YYYY-MM-DDTHH:mm`). */
+  endsAt?: string | null;
   now?: number;
 }): PollData | null {
   if (!input.active) return null;
   const question = input.question.trim();
   const options = input.options.map((option) => option.trim()).filter((option) => option.length > 0);
   if (!question || options.length < 2) return null;
-  const endsAt = new Date((input.now ?? Date.now()) + input.durationMs).toISOString();
-  return { question, options, multipleChoice: false, endsAt };
+  const now = input.now ?? Date.now();
+  let endsAtMs: number;
+  if (input.endsAt) {
+    if (validatePollEndsAt(input.endsAt, now)) return null;
+    const iso = parseDateTimeToIso(input.endsAt);
+    if (!iso) return null;
+    endsAtMs = Date.parse(iso);
+  } else {
+    const durationMs = input.durationMs ?? POLL_DEFAULT_DURATION_MS;
+    if (!Number.isFinite(durationMs) || durationMs <= 0 || durationMs > MAX_POLL_DURATION_MS) return null;
+    endsAtMs = now + durationMs;
+  }
+  return { question, options, multipleChoice: false, endsAt: new Date(endsAtMs).toISOString() };
 }
 
 export type SubmissionIssue =
@@ -111,6 +163,8 @@ export type SubmissionIssue =
 export function validateSubmission(input: {
   selectedFile: { size: number } | null;
   selectedMedia: Array<{ size: number }>;
+  /** Optional poll image; occupies one attachment slot and counts toward size caps. */
+  pollImage?: { size: number } | null;
   maxMediaAttachments: number;
   /** Plan-aware overrides; defaults mirror the free plan. */
   maxFileBytes?: number;
@@ -118,16 +172,19 @@ export function validateSubmission(input: {
 }): SubmissionIssue | null {
   const maxFileBytes = input.maxFileBytes ?? MAX_MEDIA_FILE_BYTES;
   const maxTotalBytes = input.maxTotalBytes ?? MAX_MEDIA_TOTAL_BYTES;
+  const pollImage = input.pollImage ?? null;
   if (input.selectedFile && input.selectedFile.size > maxFileBytes) {
     return { key: 'composer.error_file_too_large' };
   }
-  if (input.selectedMedia.length > input.maxMediaAttachments) {
+  const attachmentCount = (input.selectedFile ? 1 : 0) + input.selectedMedia.length + (pollImage ? 1 : 0);
+  if (attachmentCount > input.maxMediaAttachments) {
     return { key: 'composer.error_too_many_media', max: input.maxMediaAttachments };
   }
   for (const file of input.selectedMedia) {
     if (file.size > maxFileBytes) return { key: 'composer.error_file_too_large' };
   }
-  const total = input.selectedMedia.reduce((sum, file) => sum + file.size, 0);
+  if (pollImage && pollImage.size > maxFileBytes) return { key: 'composer.error_file_too_large' };
+  const total = input.selectedMedia.reduce((sum, file) => sum + file.size, 0) + (pollImage?.size ?? 0);
   if (total > maxTotalBytes) {
     return { key: 'composer.error_total_too_large', max: Math.floor(maxTotalBytes / (1024 * 1024)) };
   }

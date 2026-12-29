@@ -30,7 +30,6 @@ import {
   resolveAttachmentLimit,
   visibilityFilter,
 } from './helpers.ts';
-
 export const manage = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
 manage.delete('/posts/:id', requireAuth, async (c) => {
@@ -633,6 +632,7 @@ manage.get('/posts/:id', async (c) => {
         question: poll.question as string,
         multipleChoice: !!poll.multiple_choice,
         endsAt: poll.ends_at as string | undefined,
+        imageKey: (poll.image_key as string | null) ?? null,
         options,
         userVote,
       };

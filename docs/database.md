@@ -393,7 +393,10 @@ popcount and the table stays small).
 - `ng_words` — Filtered words
 - `hidden_posts` — Hidden/moderated posts
 - `post_thumbnails` — Generated thumbnails for ZIP/SWF posts
-- `polls` — Poll options and votes
+- `polls` — Poll options and votes (`image_key`, migration 0162, references an optional
+  image attachment slot owned by the poll's post)
+- `posts.scheduled_at` (migration 0162) — Planned publication instant for `status = 'scheduled'`
+  posts; indexed with `idx_posts_scheduled_due (status, scheduled_at)` for the due publisher
 - `post_nsfw_scans` — NudeNet screening progress, one row per (post, media_key)
   (migration 0095); multi-image posts get a verdict per attached image.
   `content_sha` (migration 0100) binds each verdict to the exact bytes screened

@@ -55,6 +55,16 @@ export default {
   // Triggered by `triggers.crons` in wrangler.worker.toml — exports the
   // anonymized Arcade dwell dataset and uploads it to HuggingFace (optional).
   async scheduled(event: ScheduledEvent, env: Env): Promise<void> {
+    // Publish due scheduled posts on every cron tick. Best-effort: a failure
+    // must not stop the other scheduled maintenance jobs.
+    try {
+      const { publishDueScheduledPosts } = await import('./lib/scheduled-posts');
+      const published = await publishDueScheduledPosts(env);
+      if (published > 0) console.log(`Published ${published} scheduled posts`);
+    } catch (error) {
+      console.error('Scheduled post publishing failed:', (error as Error).message);
+    }
+
     // pending_embeddings has no other autonomous consumer: new-post requests
     // are throttled and admin backfill is manual, so stranded rows never
     // completed. Drain a bounded batch on every scheduled run.
@@ -69,6 +79,19 @@ export default {
       }
     } catch (error) {
       console.error('Pending embedding drain failed:', (error as Error).message);
+    }
+
+    // Dedicated five-minute branch for scheduled posts; return rather than
+    // falling through to the daily dataset export below.
+    if (event.cron === '*/5 * * * *') {
+      try {
+        const { publishDueScheduledPosts } = await import('./lib/scheduled-posts');
+        const published = await publishDueScheduledPosts(env);
+        if (published > 0) console.log(`Published ${published} scheduled posts`);
+      } catch (error) {
+        console.error('Scheduled post publishing failed:', (error as Error).message);
+      }
+      return;
     }
 
     // Dedicated daily branch: private dead letters must not accumulate in D1
