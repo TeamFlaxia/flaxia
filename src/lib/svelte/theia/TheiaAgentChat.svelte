@@ -626,7 +626,7 @@ async function startTurn(text: string): Promise<void> {
   abortController = controller;
   let failed = false;
   try {
-    const uiPrompt = preset.ui === true ? await loadTheiaUiPrompt() : undefined;
+    const uiPrompt = preset.ui !== false ? await loadTheiaUiPrompt() : undefined;
     const result = await agent.runTurn({
       userText: text,
       credential: activeCredential,
