@@ -137,6 +137,7 @@ const groups = {
     'theia-thread-export',
     'theia-thread-sync',
     'vault-device',
+    'vault-items',
     // Federated prior reflection (pure unit test, no dev server required).
     'federated',
   ],
