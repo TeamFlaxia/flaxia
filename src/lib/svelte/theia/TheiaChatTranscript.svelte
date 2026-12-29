@@ -245,7 +245,7 @@ onDestroy(() => {
     display: flex;
     flex-direction: column;
     flex: 1;
-    min-height: 200px;
+    min-height: 0;
   }
   .theia-transcript {
     flex: 1;
