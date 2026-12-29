@@ -51,6 +51,11 @@ test('root package is private and refuses npm publish even with ignore-scripts',
   };
   assert.equal(root.private, true, 'root package must be private so npm publish refuses regardless of ignore-scripts');
   assert.match(root.scripts?.prepublishOnly ?? '', /npm publishing is disabled/);
+  assert.match(
+    root.scripts?.setup ?? '',
+    /npm install --ignore-scripts/,
+    'setup must skip dependency lifecycle scripts (install telemetry)',
+  );
 });
 
 test('no package.json declares publishConfig', () => {
