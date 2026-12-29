@@ -190,6 +190,12 @@ handoff blob — never the shared secret (see `docs/e2ee.md`).
 - Single legacy file: body `{ filename }` → `{ postId, gifUploadUrl?, gifKey?, zipUploadUrl?, zipKey?, swfUploadUrl?, swfKey? }`
 - Multi-media attachments (image/audio/video/PDF; up to 4, or 32 for Flaxia+): body `{ files: [{ filename, contentType? }] }`
   → `{ postId, uploads: [{ key, uploadUrl, kind }] }`
+- Optional poll image: add `pollImage: { filename, contentType? }` to any prepare body.
+  It must resolve to an image kind and consumes one attachment slot (`gif/{postId}/{position}.{ext}`),
+  counted together with `files[]` against the plan limit. Prepare returns
+  `{ pollImageKey, pollImageUploadUrl }` alongside the usual fields. `files: []`
+  with only `pollImage`, or no legacy `filename`, is accepted and returns
+  `{ postId, uploads: [], pollImageKey, pollImageUploadUrl }`.
 - Game files (zip/swf/html/js/wasm) are rejected in the `files` list (400)
 - `kind` is `image` | `audio` | `video` | `document`; the R2 key prefix is
   `gif`/`audio`/`video`/`docs` respectively and is the authoritative source of
@@ -212,9 +218,28 @@ handoff blob — never the shared secret (see `docs/e2ee.md`).
 
 ### Commit Post
 `POST /api/posts/commit`
-- Body: `{ postId, text, gifKey?, zipKey?, swfKey?, attachments?: [{ key, kind }] }`
+- Body: `{ postId, text, gifKey?, zipKey?, swfKey?, attachments?: [{ key, kind }], scheduledAt?, poll?: { question, options, multipleChoice?, endsAt?, imageKey? } }`
+- `scheduledAt` (JSON or multipart field) must be a strict ISO 8601 datetime with timezone,
+  in the future and at most one year ahead (invalid → 422). It is stored normalized to UTC
+  with `status = 'scheduled'`; delayed publish side effects run when the due publisher fires.
+  Immediate posts stay `status = 'published'` with `scheduled_at = NULL`.
+- `poll.imageKey` must be an image attachment slot owned by this post and must not duplicate
+  an entry in `attachments` (invalid → 422). It is stored as `polls.image_key` and returned as
+  `poll.imageKey` on every enriched post read.
 - `attachments` is the full list (max 4, or 32 for Flaxia+, 25MB each / 50MB total free;
   128MB each / 256MB total for Flaxia+); combining it with legacy game keys returns 422
+
+### Scheduled Posts
+`GET /api/posts/scheduled` (auth)
+- Returns `{ posts }` — the caller's `status = 'scheduled'` posts ordered by `scheduled_at`
+  ascending, enriched (attachments, polls, quotes, reactions, fresh/bookmark state) and
+  carrying `scheduled_at`
+
+`POST /api/posts/:id/publish-now` (auth, owner)
+- Immediately publishes one scheduled post via the same side-effect path as the due publisher
+- Returns `{ post }`; 404 for missing, 403 for non-owner, 400 when the post is not scheduled
+
+`DELETE /api/posts/:id` accepts scheduled posts owned by the caller, just like published posts.
 
 ### Add Attachment To Published Post
 `POST /api/posts/:id/prepare-media`
