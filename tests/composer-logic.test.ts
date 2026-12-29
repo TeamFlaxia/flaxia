@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   buildPollData,
+  canShrinkMedia,
   canSubmit,
   charMeter,
   fileExtension,
@@ -64,6 +65,13 @@ describe('composer logic (shared with the Svelte rewrite)', () => {
       assert.equal(isGameFile('level.ZIP'), true);
       assert.equal(isGameFile('game.swf'), true);
       assert.equal(isGameFile('picture.png'), false);
+    });
+
+    it('never shrinks images or GIFs, only video and audio', () => {
+      assert.equal(canShrinkMedia({ type: 'image/gif' }), false);
+      assert.equal(canShrinkMedia({ type: 'image/png' }), false);
+      assert.equal(canShrinkMedia({ type: 'video/mp4' }), true);
+      assert.equal(canShrinkMedia({ type: 'audio/mpeg' }), true);
     });
   });
 

@@ -6,6 +6,7 @@ import type { Post } from '../../../shared/types/post.ts';
 import { maxUploadBytesForUser } from '../../../shared/upload-limits.ts';
 import { showSignInPrompt } from '../../components/SignInPrompt.ts';
 import { attachPlusBadge } from '../avatar.ts';
+import { extractPastedImageFiles, GIF_ACCEPT } from '../composer/gif-attach.ts';
 import { charMeter, POST_CHAR_LIMIT } from '../composer/logic.ts';
 import { fetchMentionSuggestions, type MentionSuggestion, parseMentionToken } from '../composer/mention-suggest.ts';
 import { AuthRequiredError, submitReply } from '../composer/reply-submit.ts';
@@ -226,6 +227,19 @@ function openFilePicker(audio: boolean): void {
   fileInput.click();
 }
 
+function openGifPicker(): void {
+  fileInput.accept = GIF_ACCEPT;
+  fileInput.click();
+}
+
+function onPaste(e: ClipboardEvent): void {
+  const files = extractPastedImageFiles(e.clipboardData);
+  if (files.length === 0) return;
+  e.preventDefault();
+  const file = files[0];
+  if (file) void selectFile(file);
+}
+
 async function selectFile(file: File): Promise<void> {
   if (file.size > maxFileBytes) {
     showToast(t('reply_composer.error_file_size'), true);
@@ -335,6 +349,7 @@ export function insertText(value: string): void {
   data-meter-state={char.state}
   style="--fx-progress: {char.ratio.toFixed(3)};"
   role="group"
+  onpaste={onPaste}
 >
   <div class="reply-composer-body">
     {#if mediaAnchor}
@@ -429,6 +444,15 @@ export function insertText(value: string): void {
           </button>
           <button class="reply-composer-file-button reply-composer-file-button--audio" type="button" title={t('composer.attach_audio')} onclick={() => openFilePicker(true)}>
             <span class="action-icon" data-icon="audio"></span>
+          </button>
+          <button
+            class="reply-composer-file-button reply-composer-file-button--gif"
+            type="button"
+            title={t('reply_composer.attach_gif')}
+            aria-label={t('reply_composer.attach_gif')}
+            onclick={openGifPicker}
+          >
+            <span class="reply-composer-gif-glyph" aria-hidden="true">GIF</span>
           </button>
         </div>
         <span class="composer-meter" data-state={char.state} data-empty={char.empty}>
