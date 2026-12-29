@@ -138,15 +138,25 @@ describe('fetchTheiaModelCatalog', () => {
     }
   });
 
-  it('uses an explicit base URL and omits optional session header', async () => {
+  it('uses an explicit base URL and always sends a stable session header', async () => {
+    const { fetchImpl, calls } = captureFetch(() => jsonResponse({ data: [] }));
+    const credential: TheiaProviderCredential = { provider: 'openrouter', apiKey: API_KEY };
+    await fetchTheiaModelCatalog(request(credential, fetchImpl, { llmBaseUrl: 'https://mirror.example' }));
+    await fetchTheiaModelCatalog(request(credential, fetchImpl, { llmBaseUrl: 'https://mirror.example' }));
+    assert.equal(calls[0].url, 'https://mirror.example/llm/openrouter/models');
+    const first = calls[0].headers.get('X-Flaxia-Session');
+    const second = calls[1].headers.get('X-Flaxia-Session');
+    assert.ok(first && first.length > 0);
+    assert.equal(first.trim(), first);
+    assert.equal(first, second);
+  });
+
+  it('trims explicit session IDs and preserves them', async () => {
     const { fetchImpl, calls } = captureFetch(() => jsonResponse({ data: [] }));
     await fetchTheiaModelCatalog(
-      request({ provider: 'openrouter', apiKey: API_KEY }, fetchImpl, {
-        llmBaseUrl: 'https://mirror.example',
-      }),
+      request({ provider: 'openrouter', apiKey: API_KEY }, fetchImpl, { sessionId: '  session-7  ' }),
     );
-    assert.equal(calls[0].url, 'https://mirror.example/llm/openrouter/models');
-    assert.equal(calls[0].headers.get('X-Flaxia-Session'), null);
+    assert.equal(calls[0].headers.get('X-Flaxia-Session'), 'session-7');
   });
 
   it('redacts the api key from HTTP errors and reports status', async () => {

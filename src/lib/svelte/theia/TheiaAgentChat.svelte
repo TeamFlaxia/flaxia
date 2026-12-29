@@ -33,6 +33,7 @@ import {
 } from '../../theia/presets.ts';
 import type { TheiaRuntime } from '../../theia/runtime.ts';
 import type { TheiaPhase } from '../../theia/runtime-types.ts';
+import { theiaSessionIdForThread } from '../../theia/session.ts';
 import {
   createDebouncedSessionWriter as buildDebouncedSessionWriter,
   DEFAULT_THREAD_TITLE,
@@ -623,7 +624,7 @@ async function startTurn(text: string): Promise<void> {
       systemPrompt: preset.systemPrompt,
       allowedTools: preset.tools,
       maxSteps: preset.maxSteps,
-      sessionId: 'theia-agent',
+      sessionId: theiaSessionIdForThread(activeThreadId),
       signal: controller.signal,
       onTextDelta: (delta) => {
         liveText += delta;
@@ -791,6 +792,7 @@ onDestroy(() => {
           {credentialId}
           {credential}
           model={effectiveModel}
+          sessionId={theiaSessionIdForThread(activeThreadId)}
           {ticketProvider}
           disabled={running}
           onSelect={selectModel}

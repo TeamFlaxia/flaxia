@@ -165,6 +165,75 @@ describe('experimental LLM forwarder', () => {
     assert.equal(calls[0].headers.get('HTTP-Referer'), ORIGIN);
     assert.equal(calls[0].headers.get('X-OpenRouter-Title'), OPENROUTER_TITLE);
     assert.equal(calls[0].headers.get('Authorization'), 'Bearer user-key');
+    assert.equal(calls[0].headers.get('x-opencode-session'), null);
+    assert.equal(calls[0].headers.get('CommandCode-Session-Id'), null);
+    assert.equal(hasFlaxiaHeader(calls[0].headers), false);
+  });
+
+  it('always forwards provider session headers with fallback when client sends none', async () => {
+    const ticket = await validTicket();
+    const fallback = 'flaxia-user-user-1';
+
+    const opencode = mockFetch();
+    await handleLlmRequest(
+      llmRequest('/llm/opencode-go/openai/v1/chat/completions', {
+        ticket,
+        headers: { Authorization: 'Bearer user-key' },
+      }),
+      PROD_ENV,
+      opencode.deps,
+    );
+    assert.equal(opencode.calls[0].headers.get('x-opencode-session'), fallback);
+    assert.equal(hasFlaxiaHeader(opencode.calls[0].headers), false);
+
+    const commandcode = mockFetch();
+    await handleLlmRequest(
+      llmRequest('/llm/commandcode/chat/completions', {
+        ticket,
+        headers: { Authorization: 'Bearer user-key' },
+      }),
+      PROD_ENV,
+      commandcode.deps,
+    );
+    assert.equal(commandcode.calls[0].headers.get('CommandCode-Session-Id'), fallback);
+    assert.equal(hasFlaxiaHeader(commandcode.calls[0].headers), false);
+
+    const blankClient = mockFetch();
+    await handleLlmRequest(
+      llmRequest('/llm/commandcode/chat/completions', {
+        ticket,
+        headers: { Authorization: 'Bearer user-key', 'X-Flaxia-Session': '   ' },
+      }),
+      PROD_ENV,
+      blankClient.deps,
+    );
+    assert.equal(blankClient.calls[0].headers.get('CommandCode-Session-Id'), fallback);
+
+    const explicit = mockFetch();
+    await handleLlmRequest(
+      llmRequest('/llm/commandcode/chat/completions', {
+        ticket,
+        headers: {
+          Authorization: 'Bearer user-key',
+          'X-Flaxia-Session': 'client-session',
+          'CommandCode-Session-Id': 'explicit-session',
+        },
+      }),
+      PROD_ENV,
+      explicit.deps,
+    );
+    assert.equal(explicit.calls[0].headers.get('CommandCode-Session-Id'), 'explicit-session');
+
+    const clientHeader = mockFetch();
+    await handleLlmRequest(
+      llmRequest('/llm/opencode-go/openai/v1/chat/completions', {
+        ticket,
+        headers: { Authorization: 'Bearer user-key', 'X-Flaxia-Session': '  client-session  ' },
+      }),
+      PROD_ENV,
+      clientHeader.deps,
+    );
+    assert.equal(clientHeader.calls[0].headers.get('x-opencode-session'), 'client-session');
   });
 
   it('forwards BYOM requests to a validated upstream base and path', async () => {
