@@ -108,6 +108,7 @@
     "@flaxia/sdk": "file:vendor/flaxia-sdk-0.9.1.tgz",
     "@noble/curves": "^2.3.0",
     "@noble/hashes": "^2.4.0",
+    "@openuidev/lang-core": "1.1.1",
     "@scure/bip39": "^2.4.0",
     "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-deep-link": "^2.6.3",
@@ -132,7 +133,8 @@
     "qrcode": "^1.5.4",
     "stripe": "^23.2.0",
     "unkernel": "github:TeamFlaxia/unkernel#v0.3.0-261208-5116922",
-    "web-push": "^4.0.0"
+    "web-push": "^4.0.0",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

@@ -10,15 +10,18 @@ import {
 import type { TheiaPluginManifest } from '../src/lib/theia/types.ts';
 
 describe('builtin Theia plugins', () => {
-  it('exposes Dev active and Mail/Search/Video as planned metadata only', () => {
+  it('exposes Dev and Interactive UI as active and Mail/Search/Video as planned metadata only', () => {
     assert.deepEqual(
       THEIA_BUILTIN_PLUGINS.map((plugin) => plugin.id),
-      ['dev', 'mail', 'search', 'video'],
+      ['dev', 'ui', 'mail', 'search', 'video'],
     );
     const dev = THEIA_BUILTIN_PLUGINS.find((plugin) => plugin.id === 'dev');
     assert.equal(dev?.status, 'active');
     assert.deepEqual(dev?.tools, ['run_command', 'spawn_subagent']);
-    for (const plugin of THEIA_BUILTIN_PLUGINS.filter((entry) => entry.id !== 'dev')) {
+    const ui = THEIA_BUILTIN_PLUGINS.find((plugin) => plugin.id === 'ui');
+    assert.equal(ui?.status, 'active');
+    assert.deepEqual(ui?.tools, []);
+    for (const plugin of THEIA_BUILTIN_PLUGINS.filter((entry) => entry.id !== 'dev' && entry.id !== 'ui')) {
       assert.equal(plugin.status, 'planned');
     }
   });
@@ -27,7 +30,7 @@ describe('builtin Theia plugins', () => {
     const registry = createBuiltinPluginRegistry();
     assert.deepEqual(
       registry.list().map((plugin) => plugin.id),
-      ['dev', 'mail', 'search', 'video'],
+      ['dev', 'ui', 'mail', 'search', 'video'],
     );
     assert.equal(registry.get('mail')?.status, 'planned');
   });

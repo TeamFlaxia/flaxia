@@ -78,6 +78,8 @@ export interface TheiaAgentTurnRequest {
   maxSteps?: number;
   /** Per-turn compaction budget override. */
   compactionBudgetChars?: number;
+  /** Optional OpenUI prompt fragment appended to the system prompt. */
+  uiPrompt?: string;
   onTextDelta?: (delta: string) => void;
   /** Live-only reasoning delta; never persisted to the session log. */
   onThinkingDelta?: (delta: string) => void;
@@ -267,6 +269,8 @@ export class TheiaAgent {
     } catch {
       // Memory is optional context: a locked or unavailable vault fails soft.
     }
+    const uiPrompt = request.uiPrompt?.trim();
+    if (uiPrompt) systemPrompt = `${systemPrompt}\n\n${uiPrompt.slice(0, 20000)}`;
     const allowedTools = request.allowedTools ? new Set(request.allowedTools) : null;
     const maxSteps = Math.max(1, Math.floor(request.maxSteps ?? this.#maxSteps));
     const availableTools = allowedTools

@@ -69,10 +69,10 @@ function validInput() {
 }
 
 describe('built-in agent presets', () => {
-  it('offers standard, plan and chat presets with expected capabilities', () => {
+  it('offers standard, interactive, plan and chat presets with expected capabilities', () => {
     assert.deepEqual(
       THEIA_BUILTIN_AGENT_PRESETS.map((preset) => preset.id),
-      ['standard', 'plan', 'chat'],
+      ['standard', 'interactive', 'plan', 'chat'],
     );
     for (const preset of THEIA_BUILTIN_AGENT_PRESETS) {
       assert.equal(preset.builtin, true);
@@ -85,6 +85,12 @@ describe('built-in agent presets', () => {
     assert.equal(standard.systemPrompt, DEFAULT_THEIA_SYSTEM_PROMPT);
     assert.deepEqual(standard.tools, [THEIA_RUN_COMMAND_TOOL_NAME, THEIA_SPAWN_SUBAGENT_TOOL_NAME]);
     assert.equal(standard.maxSteps, 8);
+    const interactive = THEIA_BUILTIN_AGENT_PRESETS.find((entry) => entry.id === 'interactive');
+    assert.ok(interactive);
+    assert.equal(interactive.ui, true);
+    assert.equal(interactive.systemPrompt, DEFAULT_THEIA_SYSTEM_PROMPT);
+    assert.deepEqual(interactive.tools, [THEIA_RUN_COMMAND_TOOL_NAME, THEIA_SPAWN_SUBAGENT_TOOL_NAME]);
+    assert.equal(interactive.maxSteps, 8);
     for (const id of ['plan', 'chat']) {
       const preset = THEIA_BUILTIN_AGENT_PRESETS.find((entry) => entry.id === id);
       assert.ok(preset);
