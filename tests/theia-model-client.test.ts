@@ -36,7 +36,7 @@ function jsonResponse(body: unknown, status = 200, contentType = 'application/js
   });
 }
 
-function sseResponse(body: string, chunkSize = 4): Response {
+function sseResponse(body: string, chunkSize = 4, contentType: string | null = 'text/event-stream'): Response {
   const bytes = new TextEncoder().encode(body);
   let offset = 0;
   const stream = new ReadableStream<Uint8Array>({
@@ -50,7 +50,8 @@ function sseResponse(body: string, chunkSize = 4): Response {
       controller.enqueue(next);
     },
   });
-  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  const headers: Record<string, string> = contentType === null ? {} : { 'Content-Type': contentType };
+  return new Response(stream, { status: 200, headers });
 }
 
 interface CapturedCall {
@@ -551,9 +552,80 @@ describe('SSE streaming', () => {
       Object.defineProperty(globalThis, 'crypto', { value: original, configurable: true });
     }
   });
+  it('sniffs SSE payloads served with text/plain or no content type and streams deltas before close', async () => {
+    const sse =
+      'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}\n\n' +
+      'data: [DONE]\n\n';
+    for (const contentType of ['text/plain', null]) {
+      const { fetchImpl } = captureFetch(() => sseResponse(sse, 5, contentType));
+      const events = await collect(
+        streamTheiaChatCompletion(
+          baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl),
+        ),
+      );
+      const deltas = events
+        .filter((event): event is { type: 'text-delta'; text: string } => event.type === 'text-delta')
+        .map((event) => event.text);
+      assert.deepEqual(deltas, ['Hel', 'lo']);
+      const done = events.at(-1);
+      assert.equal(done?.type, 'done');
+      if (done?.type === 'done') assert.equal(done.content, 'Hello');
+    }
+
+    const encoder = new TextEncoder();
+    let enqueueRest: (() => void) | null = null;
+    const { fetchImpl } = captureFetch(() => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'));
+          enqueueRest = () => {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+              ),
+            );
+            controller.close();
+          };
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/plain' } });
+    });
+    const generator = streamTheiaChatCompletion(
+      baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('SSE payload was not streamed incrementally')), 250);
+    });
+    const first = await Promise.race([generator.next(), timeout]);
+    if (timer) clearTimeout(timer);
+    assert.equal(first.done, false);
+    if (first.done) return;
+    assert.deepEqual(first.value, { type: 'text-delta', text: 'Hel' });
+    enqueueRest?.();
+    const rest: TheiaModelStreamEvent[] = [];
+    for await (const event of generator) rest.push(event);
+    const done = rest.at(-1);
+    assert.equal(done?.type, 'done');
+    if (done?.type === 'done') assert.equal(done.content, 'Hello');
+  });
 });
 
 describe('non-SSE JSON and errors', () => {
+  it('sniffs JSON bodies served with text/plain as JSON completions', async () => {
+    const { fetchImpl } = captureFetch(() =>
+      jsonResponse({ choices: [{ message: { content: 'Plain JSON' }, finish_reason: 'stop' }] }, 200, 'text/plain'),
+    );
+    const events = await collect(
+      streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl)),
+    );
+    assert.deepEqual(events[0], { type: 'text-delta', text: 'Plain JSON' });
+    const done = events.at(-1);
+    assert.equal(done?.type, 'done');
+    if (done?.type === 'done') assert.equal(done.content, 'Plain JSON');
+  });
+
   it('parses a non-SSE Chat Completions response with content, tool calls and usage', async () => {
     const { fetchImpl } = captureFetch(() =>
       jsonResponse({
