@@ -56,7 +56,7 @@ const GOLDEN_PROGRAM = `$name = "Flaxia"
 $agree = true
 root = Card([header, body, table, footer, actions], "Build summary")
 header = Row([Title("Build 42", 2), Badge("Ready", "success")], 8, "center")
-body = Col([Text("Hello " + $name), Caption("Updated today"), List(["Tests", "Docs"], true), Divider()], 10, "start")
+body = Col([Text("Hello " + $name), Caption("Updated today"), List(["Tests", "Docs"], true), Divider(), HtmlView("<p>Hello</p>", "Preview")], 10, "start")
 table = Table(["Name", "Status"], [["Tests", "Green"], ["Docs", "Updated"]])
 footer = Row([Input($name, "Name", "Your name"), TextArea($notes, "Notes", "Write...", 3), Checkbox($agree, "I agree"), Select($choice, ["One", "Two"], "Pick")], 8, "start", true)
 actions = Row([Button("Copy", @CopyToClipboard("done"), "solid"), Button("Ask", @ToAssistant("Hi " + $name), "ghost"), Button("Reset", @Reset($name), "outline"), Button("Set", @Set($name, "Ada"), "solid"), Button("Open", @OpenUrl("https://flaxia.app/"), "solid"), Link("Help", "https://flaxia.app/")], 8)`;
@@ -65,7 +65,7 @@ const ACTION_PROGRAM = `$name = "Flaxia"
 root = Card([Text("Hi " + $name), Button("Set", @Set($name, "Ada")), Button("Reset", @Reset($name)), Button("Ask", @ToAssistant("Use " + $name)), Button("Open", @OpenUrl("https://flaxia.app/")), Button("Bad", @OpenUrl("javascript:alert(1)")), Button("Copy", @CopyToClipboard("Build 42")), Button("Hide", @Set($name, "Ada"), "solid", true)])`;
 
 describe('OpenUI session runtime', () => {
-  it('parses and evaluates the 16-component subset with declarations and reactive fields', () => {
+  it('parses and evaluates the 17-component subset with declarations and reactive fields', () => {
     const session = createOpenUiSession();
     try {
       const view = session.update(GOLDEN_PROGRAM, false);
@@ -95,6 +95,7 @@ describe('OpenUI session runtime', () => {
         'Select',
         'Divider',
         'Link',
+        'HtmlView',
       ]) {
         assert.ok(names.has(name), `missing ${name}`);
       }
@@ -109,6 +110,9 @@ describe('OpenUI session runtime', () => {
         ['Docs', 'Updated'],
       ]);
       assert.equal(nodes.find((node) => node.typeName === 'Link')?.props.href, 'https://flaxia.app/');
+      const htmlView = nodes.find((node) => node.typeName === 'HtmlView');
+      assert.equal(htmlView?.props.html, '<p>Hello</p>');
+      assert.equal(htmlView?.props.title, 'Preview');
 
       const input = nodes.find((node) => node.typeName === 'Input');
       assert.ok(input);
@@ -305,6 +309,7 @@ describe('OpenUI renderer wiring', () => {
   it('lazy-loads the lang-core runtime and avoids unsafe HTML/URL primitives', () => {
     const message = readFileSync(`${ROOT}/src/lib/svelte/theia/TheiaOpenUiMessage.svelte`, 'utf8');
     assert.match(message, /import\(['"][^'"]*theia\/openui\/runtime\.ts['"]\)/);
+    assert.match(message, /TheiaHtmlPreview/);
     assert.doesNotMatch(message, /@openuidev\/lang-core/);
     assert.doesNotMatch(message, /\{@html\b/);
     assert.doesNotMatch(message, /innerHTML/);

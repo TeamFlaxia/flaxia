@@ -1,9 +1,11 @@
 <script lang="ts">
 // Svelte 5 renderer for Theia's OpenUI Lang subset (docs/theia.md
 // §Generative UI). The lang-core runtime is loaded lazily through the runtime
-// module inside an effect so standard chat never downloads it.
+// module inside an effect so standard chat never downloads it. HtmlView maps
+// to the always-visible sandboxed TheiaHtmlPreview iframe.
 import { onDestroy } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
+import TheiaHtmlPreview from './TheiaHtmlPreview.svelte';
 
 let {
   source,
@@ -429,6 +431,8 @@ const showLoading = $derived(!showFallback && (loading || (streaming && (!view |
       {:else}
         <span class="theia-openui-link theia-openui-link--disabled">{toText(props.label)}</span>
       {/if}
+    {:else if node.typeName === 'HtmlView'}
+      <TheiaHtmlPreview html={toText(props.html)} title={toText(props.title) || undefined} />
     {/if}
   {:else if typeof value === 'string'}
     {value}

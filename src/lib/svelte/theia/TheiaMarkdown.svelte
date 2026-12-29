@@ -8,10 +8,16 @@ import {
   type TheiaMarkdownInline,
   type TheiaMarkdownListItem,
 } from '../../theia/markdown.ts';
+import TheiaHtmlPreview from './TheiaHtmlPreview.svelte';
 
 let { text }: { text: string } = $props();
 
 const blocks = $derived(parseTheiaMarkdown(text));
+
+function isHtmlLanguage(language: string): boolean {
+  const normalized = language.toLowerCase();
+  return normalized === 'html' || normalized === 'htm';
+}
 </script>
 
 {#snippet renderInline(nodes: TheiaMarkdownInline[])}
@@ -55,10 +61,20 @@ const blocks = $derived(parseTheiaMarkdown(text));
         class="theia-md__h"
         data-level={block.level}
       >{@render renderInline(block.children)}</svelte:element>
+    {:else if block.type === 'html'}
+      <div class="theia-md__html">
+        <TheiaHtmlPreview html={block.text} />
+      </div>
     {:else if block.type === 'code_block'}
-      <pre class="theia-md__pre" data-language={block.language || undefined}><code
-          class="theia-md__pre-code"
-        >{block.text}</code></pre>
+      {#if isHtmlLanguage(block.language)}
+        <div class="theia-md__html">
+          <TheiaHtmlPreview html={block.text} />
+        </div>
+      {:else}
+        <pre class="theia-md__pre" data-language={block.language || undefined}><code
+            class="theia-md__pre-code"
+          >{block.text}</code></pre>
+      {/if}
     {:else if block.type === 'blockquote'}
       <blockquote class="theia-md__quote">{@render renderBlocks(block.children)}</blockquote>
     {:else if block.type === 'list'}
@@ -166,6 +182,11 @@ const blocks = $derived(parseTheiaMarkdown(text));
     font-family: var(--font-mono);
     font-size: 0.86em;
     overflow-wrap: anywhere;
+  }
+  .theia-md__html {
+    margin: 0 0 0.6em;
+    min-width: 0;
+    max-width: 100%;
   }
   .theia-md__pre {
     margin: 0 0 0.6em;

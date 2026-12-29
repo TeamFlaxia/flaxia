@@ -120,6 +120,16 @@ root = Col([Title("Greeting"), Input($greeting, "Greeting"), Button("Ask", @ToAs
     assert.ok(incomplete.root);
   });
 
+  it('parses HtmlView with raw HTML and an optional preview title', () => {
+    const parser = createParser(getTheiaOpenUiLibrarySchema(), 'Card');
+    const result = parser.parse('root = Card([HtmlView("<p>Hello</p>", "Greeting")])');
+    assert.deepEqual(result.meta.errors, []);
+    const children = result.root?.props.children as Array<{ typeName: string; props: Record<string, unknown> }>;
+    assert.equal(children[0]?.typeName, 'HtmlView');
+    assert.equal(children[0]?.props.html, '<p>Hello</p>');
+    assert.equal(children[0]?.props.title, 'Greeting');
+  });
+
   it('reports malformed programs, unknown components and missing required props without throwing', () => {
     const parser = createParser(getTheiaOpenUiLibrarySchema(), 'Card');
     const unknown = parser.parse('root = Card([MissingComponent("x")])');
@@ -236,10 +246,11 @@ describe('Theia UI plugin and Interactive preset', () => {
     assert.equal(createBuiltinPluginRegistry().get('ui'), THEIA_UI_PLUGIN);
   });
 
-  it('keeps the interactive preset ui flag and preserves it during normalization', () => {
+  it('keeps the interactive preset ui flag and defaults custom presets to ui: true', () => {
     const interactive = THEIA_BUILTIN_AGENT_PRESETS.find((preset) => preset.id === 'interactive');
     assert.ok(interactive);
     assert.equal(interactive.ui, true);
+    assert.equal(THEIA_BUILTIN_AGENT_PRESETS.find((preset) => preset.id === 'standard')?.ui, true);
     assert.deepEqual(interactive.tools, ['run_command', 'spawn_subagent']);
     assert.equal(validateTheiaAgentPreset(interactive).length, 0);
     const normalized = normalizeTheiaAgentPreset({
@@ -252,7 +263,9 @@ describe('Theia UI plugin and Interactive preset', () => {
     });
     assert.equal(normalized?.ui, true);
     const plain = normalizeTheiaAgentPreset({ id: 'custom-plain', name: 'Plain' });
-    assert.equal(plain?.ui, undefined);
+    assert.equal(plain?.ui, true);
+    const disabled = normalizeTheiaAgentPreset({ id: 'custom-no-ui', name: 'No UI', ui: false });
+    assert.equal(disabled?.ui, false);
     assert.match(validateTheiaAgentPreset({ id: 'custom-bad', name: 'Bad', ui: 'yes' }).join(';'), /ui flag/);
   });
 });

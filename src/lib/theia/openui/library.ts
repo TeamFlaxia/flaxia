@@ -211,6 +211,16 @@ const Link = defineComponent({
   component: null,
 });
 
+const HtmlView = defineComponent({
+  name: 'HtmlView',
+  props: z.object({
+    html: z.string().describe('Raw HTML document or fragment to render in an always-visible sandboxed iframe preview'),
+    title: z.string().optional().describe('Optional accessible preview title'),
+  }),
+  description: 'Always-visible sandboxed HTML preview iframe (size-capped, opaque origin)',
+  component: null,
+});
+
 const Clamp = defineFunction({
   name: 'Clamp',
   description: 'Clamp a number between min and max',
@@ -277,6 +287,7 @@ export function getTheiaOpenUiLibrary(): Library<null, typeof CopyToClipboard> {
         Select,
         Divider,
         Link,
+        HtmlView,
       ],
       functions: [Clamp, Percent, Default],
       actions: [CopyToClipboard],

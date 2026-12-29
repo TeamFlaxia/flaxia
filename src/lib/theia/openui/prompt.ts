@@ -26,7 +26,7 @@ export function buildTheiaOpenUiPromptOptions(): SystemPromptOptions {
       'Interactive state uses $variables bound to Input/TextArea/Checkbox/Select values, with @Set, @Reset, @ToAssistant, @OpenUrl or @CopyToClipboard actions.',
       'Link hrefs and @OpenUrl targets must be http:// or https:// URLs only.',
       'Keep cards concise and readable: prefer Title, Text, Badge, List and Table, with a few controls at most.',
-      'Never put raw HTML, SVG, iframes or Markdown formatting inside openui-lang strings.',
+      'Raw HTML is only allowed through HtmlView(html, title?); it renders as an always-visible sandboxed iframe preview. Never put raw HTML, SVG, iframes or Markdown formatting in other component strings.',
     ],
     examples: [
       `Example — summary card with actions:
@@ -44,13 +44,17 @@ input = Col([Text("Name", true), Input($name, "Name", "Your name")], 6)
 preview = Badge("Hello, " + $name + "!", "info")
 actions = Row([Button("Reset", @Reset($name), "outline"), Button("Ask Theia", @ToAssistant("Suggest a friendlier greeting for " + $name), "solid")], 8)
 \`\`\``,
+      `Example — inline HTML preview:
+\`\`\`openui-lang
+root = Card([Title("Preview", 2), HtmlView("<h1>Hello</h1><p>Rendered in a sandboxed iframe.</p>", "Greeting preview")], "HTML preview")
+\`\`\``,
     ],
   };
 }
 
 let cachedPrompt: string | null = null;
 
-/** Memoized system prompt for the Interactive preset (synchronous). */
+/** Memoized system prompt appended for all presets unless `ui: false`. */
 export function getTheiaOpenUiPrompt(): string {
   if (cachedPrompt === null) {
     const library = getTheiaOpenUiLibrary();
