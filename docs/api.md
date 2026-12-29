@@ -143,6 +143,22 @@ handoff blob — never the shared secret (see `docs/e2ee.md`).
 - Returns posts from followed users
 - Cursor-based pagination
 
+### Get Posts by Tag
+`GET /api/tags/:tag/posts?limit=20&cursor=<created_at>`
+
+- Public endpoint (optional session). Matches local published top-level posts
+  whose `hashtags` or `ai_tags` JSON array contains the tag, case-insensitively.
+- `:tag` is URL-decoded, a single leading `#` is stripped, and surrounding
+  whitespace is trimmed. It must be 1–20 characters of letters, digits, `_`,
+  Japanese kana/kanji, or `ー` (otherwise `400 { error }`).
+- `limit` is an integer from 1 to 50 (default 20; otherwise `400`).
+- `cursor` is the `nextCursor` returned by the previous page and orders by
+  `created_at DESC, id DESC` with strict `<` on `created_at`.
+- Applies per-viewer visibility and block filters, and excludes hidden,
+  unpublished, reply, remote, and exact-duplicate posts.
+- Returns: `{ tag, posts, nextCursor }`, where `nextCursor` is the last post's
+  `created_at` when the page is full, or `null`.
+
 ### Get Post Thread
 `GET /api/posts/:id`
 

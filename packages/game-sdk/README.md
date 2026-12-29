@@ -2,7 +2,7 @@
 
 Flaxia サンドボックスで動くゲームのための薄いラッパーです。
 `postMessage` の型付きフレームを隠し、マルチプレイ・スコア・フルスクリーン・
-Fresh を数行で使えます。
+Fresh・投稿作成モーダルを数行で使えます。
 
 > 契約は [Flaxia Game API](../../docs/developer/game-api.md)、
 > 使い方は [Game SDK](../../docs/developer/sdk.md) を参照してください。
@@ -41,6 +41,7 @@ const game = new FlaxiaGame({ gameId: 'my-game' });
 | `new FlaxiaGame({ gameId, roomId?, autoConnect?, allowedOrigins? })` | 初期化 |
 | `requestFullscreen()` | フルスクリーン要求 |
 | `requestFresh()` | Fresh 要求 |
+| `openComposer({ text? })` | 投稿作成モーダルを開く（任意で本文を事前入力、200文字に切り詰め） |
 | `submitScore(score, label?)` | スコア報告 |
 | `sendMessage(message)` | 任意の Game API フレーム |
 | `on(event, handler)` | `fullscreen` / `fresh` / `scoreSubmitted` / `message` |

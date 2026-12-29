@@ -151,13 +151,24 @@ flaxia.app（メイン）                      sandbox.flaxia.app
 | 親 → ゲーム | `CAPTURE_INIT` / `CAPTURE_FRAME { requestId }` / `CAPTURE_GIF { requestId }` |
 | ゲーム → 親 | `CAPTURE_READY { ok }` / `CAPTURE_FRAME_RESULT { requestId, mime, data }` / `CAPTURE_GIF_RESULT { requestId, frames }` / `CAPTURE_ERROR { requestId, message }` |
 
-### 4.6 ストレージ
+### 4.6 投稿作成モーダル
+
+| 方向 | フレーム |
+|---|---|
+| ゲーム → 親 | `{ type: 'REQUEST_COMPOSE'; text?: string }` |
+
+ゲーム内の「共有」ボタンなどから、親オリジンの投稿作成モーダルを開きます。
+`text` は省略可能で、指定時は 200 文字までの文字列です（SDK は長い文字列を
+切り詰めます）。サインインしていない場合はサインイン案内が表示されます。
+モーダルで投稿するとスレッド画面へ遷移します。
+
+### 4.7 ストレージ
 
 WVFS が `localStorage` / `sessionStorage` の互換シムを注入します。
 ゲームは通常どおり `localStorage.setItem(...)` を使えます。
 保存先はブラウザローカルで、アカウント・デバイス間では同期されません。
 
-### 4.7 バッジ（称号）
+### 4.8 バッジ（称号）
 
 プレイヤーの称号（バッジ）を読み取り、ゲーム独自の称号を作成・付与できます。
 称号はユーザー名の後ろに表示され、プレイヤーは設定画面から装備します。
@@ -221,6 +232,7 @@ type PlayerIdentity = {
 ```
 REQUEST_FULLSCREEN
 REQUEST_FRESH
+REQUEST_COMPOSE            { text? }
 REQUEST_IDENTITY
 CREATE_TITLE               { titleId, name, nameJa?, description?, descriptionJa?, icon? }
 AWARD_TITLE                { titleId, name, nameJa?, description?, descriptionJa?, icon? }
@@ -315,6 +327,7 @@ MULTIPLAYER_PEER_DATA      { data }
 |---|---|
 | `gameId` / `roomId` | 128文字 |
 | `MULTIPLAYER_CHAT.message` | 500文字 |
+| `REQUEST_COMPOSE.text` | 200文字 |
 | `MULTIPLAYER_INPUT.input` / `MULTIPLAYER_SEND_PEER_DATA.data` | JSON 65,536 bytes |
 | `POST_SCORE.score` | 0 〜 1,000,000,000 |
 | `titleId` | 128文字（`A-Za-z0-9._:-`） |
@@ -356,6 +369,9 @@ MULTIPLAYER_PEER_DATA      { data }
 - `REQUEST_FRESH` / `POST_SCORE` はレガシー `SandboxBridge` 経由でのみハンドルされます。
   WVFS ゲームでは `sandboxRequestFresh` / `sandboxPostScore` イベントが
   dispatch されますが、現状リスナーは未接続です。
+- `REQUEST_COMPOSE` は WVFS の `SandboxFrame` とレガシー `SandboxBridge` の両方から
+  `sandboxRequestCompose` イベントを dispatch し、`PostCard` が認証確認のうえ
+  投稿作成モーダルを開きます。
 - `REQUEST_IDENTITY` / `CREATE_TITLE` / `AWARD_TITLE` は WVFS とレガシー
   `SandboxFrame` の両方で親側に接続済みです（`src/lib/game-badge-bridge.ts`）。
   ただし SWF（Ruffle）で動くゲームと、オフライン（ダウンロード済み）ゲームでは

@@ -61,9 +61,12 @@ export type CaptureFrame = {
   data: ArrayBuffer;
 };
 
+export const MAX_POST_TEXT_LENGTH = 200;
+
 export type ParentMessage =
   | { type: 'REQUEST_FULLSCREEN' }
   | { type: 'REQUEST_FRESH' }
+  | { type: 'REQUEST_COMPOSE'; text?: string }
   | { type: 'REQUEST_IDENTITY' }
   | ({ type: 'CREATE_TITLE' } & GameTitlePayload)
   | ({ type: 'AWARD_TITLE' } & GameTitlePayload)
@@ -152,6 +155,8 @@ export function isParentMessage(msg: unknown): msg is ParentMessage {
       return isPreviewFullscreenRequest(msg);
     case 'REQUEST_FRESH':
       return true;
+    case 'REQUEST_COMPOSE':
+      return msg.text === undefined || isCappedString(msg.text, MAX_POST_TEXT_LENGTH);
     case 'REQUEST_IDENTITY':
       return true;
     case 'CREATE_TITLE':

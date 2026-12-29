@@ -37,6 +37,9 @@ export const MAX_CHAT_LENGTH = 500;
 /** Maximum length of a game/room identifier. */
 export const MAX_ID_LENGTH = 128;
 
+/** Maximum length of a post body (mirrors the parent's 200-character post limit). */
+export const MAX_POST_TEXT_LENGTH = 200;
+
 /** Maximum length of a title id. */
 export const MAX_TITLE_ID_LENGTH = 128;
 /** Maximum length of the display fields a game may author for a title. */
@@ -107,6 +110,7 @@ function isNumber(value: unknown): value is number {
 export type GameToParentMessage =
   | { type: 'REQUEST_FULLSCREEN' }
   | { type: 'REQUEST_FRESH' }
+  | { type: 'REQUEST_COMPOSE'; text?: string }
   | { type: 'REQUEST_IDENTITY' }
   | ({ type: 'CREATE_TITLE' } & GameTitlePayload)
   | ({ type: 'AWARD_TITLE' } & GameTitlePayload)
@@ -238,6 +242,8 @@ export function isGameToParentMessage(value: unknown): value is GameToParentMess
     case 'REQUEST_FRESH':
     case 'REQUEST_IDENTITY':
       return true;
+    case 'REQUEST_COMPOSE':
+      return value.text === undefined || isCappedString(value.text, MAX_POST_TEXT_LENGTH);
     case 'CREATE_TITLE':
     case 'AWARD_TITLE':
       return (

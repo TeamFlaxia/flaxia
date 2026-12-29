@@ -632,6 +632,20 @@ onMount(() => {
   window.addEventListener('postUpdated', onPostUpdated);
   onDestroy(() => window.removeEventListener('postUpdated', onPostUpdated));
 
+  const onSandboxRequestCompose = ((e: Event) => {
+    const detail = (e as CustomEvent<{ type?: string; text?: string; postId?: string }>).detail;
+    if (!detail || detail.type !== 'REQUEST_COMPOSE') return;
+    if (detail.postId !== undefined && detail.postId !== props.post.id) return;
+    if (!requireAuth('post')) return;
+    openPostModal({
+      currentUser: getSessionUser() ?? props.currentUser ?? null,
+      onPostCreated: (post) => void navigate(`/thread/${post.id}`),
+      initialText: typeof detail.text === 'string' ? detail.text : '',
+    });
+  }) as EventListener;
+  window.addEventListener('sandboxRequestCompose', onSandboxRequestCompose);
+  onDestroy(() => window.removeEventListener('sandboxRequestCompose', onSandboxRequestCompose));
+
   // Both the impression and the (network-backed) link preview are deferred
   // until the card is actually visible. A feed page used to scrape one OG URL
   // per post before the user scrolled anywhere near it.

@@ -49,6 +49,13 @@ export class SandboxBridge {
       case 'POST_SCORE':
         this.handlePostScore(data.score, data.label);
         break;
+      case 'REQUEST_COMPOSE':
+        window.dispatchEvent(
+          new CustomEvent('sandboxRequestCompose', {
+            detail: { ...data, postId: this.post.id },
+          }),
+        );
+        break;
     }
   }
 

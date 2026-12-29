@@ -42,6 +42,7 @@ HTML の先頭に **1行** 追加します。
   document.getElementById('fs').addEventListener('click', () => game.requestFullscreen());
   document.getElementById('fresh').addEventListener('click', () => game.requestFresh());
   document.getElementById('score').addEventListener('click', () => game.submitScore(100, 'Clear'));
+  document.getElementById('share').addEventListener('click', () => game.openComposer({ text: 'Clear!' }));
 
   game.on('fullscreen', (granted) => console.log('fullscreen:', granted));
   game.on('scoreSubmitted', (e) => console.log('score saved:', e.score));
@@ -79,6 +80,7 @@ const game = new FlaxiaGame(options);
 |---|---|
 | `requestFullscreen()` | フルスクリーン要求。結果は `on('fullscreen')` |
 | `requestFresh()` | この投稿に Fresh する。結果は `on('fresh')` |
+| `openComposer({ text? })` | 投稿作成モーダルを開く。`text` は任意で 200 文字に切り詰め（文字列直接指定も可） |
 | `requestIdentity()` | プレイヤー情報を要求。結果は `on('identity')` |
 | `createTitle(definition)` | 称号を登録（ゲーム作者のみ）。結果は `on('titleCreated')` |
 | `awardTitle(definition)` | 登録済みの称号を本人に付与。結果は `on('titleAwarded')` |
