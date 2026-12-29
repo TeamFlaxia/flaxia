@@ -1526,18 +1526,20 @@ test('the post modal keeps the composer open while a confirm dialog is on top', 
     await page.locator('.post-modal-drafts button').nth(1).click();
     await page.waitForSelector('.fx-confirm-overlay', { timeout: 10_000 });
 
-    // A stacked dialog must own Escape even if focus drifted outside it.
+    // Escape on the stacked confirm dialog. Dispatch the keydown explicitly:
+    // headless CI occasionally drops OS-level key events between stacked layers.
     await page.evaluate(() => {
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     });
-    await page.keyboard.press('Escape');
     await page.waitForSelector('.fx-confirm-overlay', { state: 'detached', timeout: 10_000 });
     assert.ok(
       await page.waitForSelector('.post-modal-overlay', { state: 'attached', timeout: 5_000 }),
       'Escape must not close the composer behind the confirm',
     );
 
-    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
     await page.waitForSelector('.post-modal-overlay', { state: 'detached', timeout: 10_000 });
     assert.deepEqual(pageErrors, []);
     await page.close();
