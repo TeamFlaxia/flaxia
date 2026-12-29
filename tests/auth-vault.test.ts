@@ -209,3 +209,28 @@ test('an unlocked tab adopts the version Auth advances during a credential rewra
     globalThis.fetch = originalFetch;
   }
 });
+
+test('a lock during the rewrap sync is not resurrected by the in-flight fetch', async () => {
+  const { getVaultKey, getVaultKeyVersion, lockVault, setVaultKey, syncVaultVersionAfterRewrap } = await import(
+    '../src/lib/vault/session.ts'
+  );
+  const originalFetch = globalThis.fetch;
+  let resolveFetch: (() => void) | null = null;
+  globalThis.fetch = (() =>
+    new Promise<Response>((resolve) => {
+      resolveFetch = () => resolve(Response.json({ enabled: true, vk_version: 9 }));
+    })) as typeof fetch;
+  try {
+    const vk = new Uint8Array(32);
+    setVaultKey(vk, 1, 'password');
+    const pending = syncVaultVersionAfterRewrap();
+    lockVault();
+    resolveFetch?.();
+    await pending;
+    assert.equal(getVaultKey(), null, 'lock wins over an in-flight version sync');
+    assert.equal(getVaultKeyVersion(), null);
+  } finally {
+    setVaultKey(null, null);
+    globalThis.fetch = originalFetch;
+  }
+});

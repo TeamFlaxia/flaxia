@@ -115,16 +115,21 @@ export function setVaultKey(
 export async function syncVaultVersionAfterRewrap(): Promise<void> {
   const vk = sessionVk;
   if (!vk) return;
+  const initialSource = sessionVkSource;
   const keys = await fetchVaultKeys();
+  // A lock (or re-unlock with another key) while the fetch was in flight must
+  // win: never resurrect a locked session or save the old VK under a new state.
+  if (sessionVk !== vk) return;
   if (!keys?.enabled || !Number.isSafeInteger(keys.vk_version) || (keys.vk_version ?? 0) < 1) return;
   const version = keys.vk_version as number;
-  setVaultKey(vk, version, sessionVkSource);
+  setVaultKey(vk, version, initialSource);
   // Keep the local device record on the new version while holding the same VK,
   // so the next reload still auto-unlocks instead of failing the version check.
   const deviceId = getCurrentDeviceId();
   if (!deviceId) return;
   try {
     const device = await getDevice(deviceId);
+    if (sessionVk !== vk) return;
     if (device) await saveVaultKeyForDevice(device, vk, version);
   } catch {
     // Absent/blocked IndexedDB: best-effort only, the session still works.
