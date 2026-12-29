@@ -124,6 +124,7 @@ const groups = {
     'theia-model-client',
     'theia-model-catalog',
     'theia-agent',
+    'theia-chat-transcript',
     'theia-goals',
     'theia-presets',
     'theia-svelte-imports',

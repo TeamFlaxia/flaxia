@@ -132,6 +132,57 @@ describe('TheiaAgent turns', () => {
     assert.deepEqual(requests[0].messages[1], { role: 'user', content: 'Hi' });
   });
 
+  it('aggregates per-turn usage and measures model time across steps', async () => {
+    const { sessionLog, tools } = setup({ tools: [makeTool('read_file', 'read')] });
+    let clock = 0;
+    let calls = 0;
+    const stream = async function* (): AsyncGenerator<TheiaModelStreamEvent> {
+      calls += 1;
+      if (calls === 1) {
+        clock += 400;
+        yield {
+          type: 'done',
+          content: '',
+          toolCalls: [{ callId: 'c-read', tool: 'read_file', args: {} }],
+          usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, cachedInputTokens: 4 },
+        };
+        return;
+      }
+      clock += 600;
+      yield {
+        type: 'done',
+        content: 'All done',
+        toolCalls: [],
+        usage: { inputTokens: 20, outputTokens: 7, totalTokens: 27 },
+      };
+    };
+    const agent = new TheiaAgent({ tools, stream, sessionLog, now: () => clock });
+    const result = await agent.runTurn({ userText: 'go', credential });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.text, 'All done');
+    assert.deepEqual(result.usage, {
+      inputTokens: 30,
+      outputTokens: 12,
+      totalTokens: 42,
+      cachedInputTokens: 4,
+    });
+    assert.equal(result.modelMs, 1000);
+
+    const assistants = sessionLog.events.filter((event) => event.type === 'assistant/message');
+    assert.equal(assistants.length, 2);
+    if (assistants[0]?.type === 'assistant/message') {
+      assert.deepEqual(assistants[0].usage, {
+        inputTokens: 10,
+        outputTokens: 5,
+        totalTokens: 15,
+        cachedInputTokens: 4,
+      });
+    }
+    if (assistants[1]?.type === 'assistant/message') {
+      assert.deepEqual(assistants[1].usage, { inputTokens: 20, outputTokens: 7, totalTokens: 27 });
+    }
+  });
+
   it('forwards thinking deltas without persisting them to the session log', async () => {
     const { sessionLog, tools } = setup();
     const { stream } = makeStream([

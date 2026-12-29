@@ -75,6 +75,8 @@ export interface TheiaAgentTurnResult {
   turnId: string;
   status: TheiaAgentTurnStatus;
   text: string;
+  usage?: TheiaUsage;
+  modelMs?: number;
 }
 
 function stringifyArgs(args: unknown): string {
@@ -195,10 +197,39 @@ export class TheiaAgent {
         }
       }
     };
+    const turnUsage: TheiaUsage = {};
+    let hasUsage = false;
+    let modelMs = 0;
+    const addUsage = (usage: TheiaUsage | undefined): void => {
+      if (!usage) return;
+      if (usage.inputTokens !== undefined) {
+        turnUsage.inputTokens = (turnUsage.inputTokens ?? 0) + usage.inputTokens;
+        hasUsage = true;
+      }
+      if (usage.outputTokens !== undefined) {
+        turnUsage.outputTokens = (turnUsage.outputTokens ?? 0) + usage.outputTokens;
+        hasUsage = true;
+      }
+      if (usage.totalTokens !== undefined) {
+        turnUsage.totalTokens = (turnUsage.totalTokens ?? 0) + usage.totalTokens;
+        hasUsage = true;
+      }
+      if (usage.cachedInputTokens !== undefined) {
+        turnUsage.cachedInputTokens = (turnUsage.cachedInputTokens ?? 0) + usage.cachedInputTokens;
+        hasUsage = true;
+      }
+    };
     const finish = (reason: string, status: TheiaAgentTurnStatus, text: string): TheiaAgentTurnResult => {
       this.sessionLog.append({ type: 'turn/end', turnId, reason });
       flush();
-      return { turnId, status, text };
+      const usage = hasUsage ? turnUsage : undefined;
+      return {
+        turnId,
+        status,
+        text,
+        ...(usage ? { usage: { ...usage } } : {}),
+        ...(modelMs > 0 ? { modelMs } : {}),
+      };
     };
     // Every tool_call in an assistant message must have a matching tool/result
     // before the turn can end, even on abort or a thrown error: otherwise the
@@ -287,6 +318,14 @@ export class TheiaAgent {
       const messages: TheiaChatMessage[] = [{ role: 'system', content: systemPrompt }, ...this.#buildModelMessages()];
       let stepText = '';
       let done: Extract<TheiaModelStreamEvent, { type: 'done' }> | null = null;
+      const stepStartedAt = this.#now();
+      let stepMeasured = false;
+      const measureStep = (): void => {
+        if (stepMeasured) return;
+        stepMeasured = true;
+        const elapsed = this.#now() - stepStartedAt;
+        if (elapsed > 0) modelMs += elapsed;
+      };
       try {
         for await (const event of this.#stream({
           credential: request.credential,
@@ -303,9 +342,13 @@ export class TheiaAgent {
             request.onThinkingDelta?.(event.text);
           } else if (event.type === 'done') {
             done = event;
+            addUsage(event.usage);
+            measureStep();
           }
         }
+        measureStep();
       } catch (error) {
+        measureStep();
         const aborted =
           Boolean(request.signal?.aborted) || (error instanceof TheiaModelError && error.code === 'aborted');
         if (aborted) {

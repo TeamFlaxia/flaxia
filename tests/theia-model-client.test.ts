@@ -509,6 +509,53 @@ describe('non-SSE JSON and errors', () => {
     assert.equal(done.finishReason, 'tool_calls');
   });
 
+  it('extracts cached input tokens and Anthropic-style token counts from usage shapes', async () => {
+    const cases: Array<{ usage: Record<string, unknown>; expected: Record<string, number> }> = [
+      {
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          total_tokens: 15,
+          prompt_tokens_details: { cached_tokens: 4 },
+        },
+        expected: { inputTokens: 10, outputTokens: 5, totalTokens: 15, cachedInputTokens: 4 },
+      },
+      {
+        usage: { prompt_tokens: 10, completion_tokens: 5, input_tokens_details: { cached_tokens: 3 } },
+        expected: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 3 },
+      },
+      {
+        usage: { prompt_tokens: 10, completion_tokens: 5, cached_tokens: 2 },
+        expected: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 2 },
+      },
+      {
+        usage: { input_tokens: 8, output_tokens: 2, cache_read_input_tokens: 6 },
+        expected: { inputTokens: 8, outputTokens: 2, cachedInputTokens: 6 },
+      },
+      {
+        usage: { prompt_tokens: 12, completion_tokens: 3, prompt_cache_hit_tokens: 7 },
+        expected: { inputTokens: 12, outputTokens: 3, cachedInputTokens: 7 },
+      },
+    ];
+    for (const testCase of cases) {
+      const { fetchImpl } = captureFetch(() =>
+        jsonResponse({
+          choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+          usage: testCase.usage,
+        }),
+      );
+      const events = await collect(
+        streamTheiaChatCompletion(
+          baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl),
+        ),
+      );
+      const done = events.find((event) => event.type === 'done');
+      assert.equal(done?.type, 'done');
+      if (!done || done.type !== 'done') continue;
+      assert.deepEqual(done.usage, testCase.expected);
+    }
+  });
+
   it('reports HTTP errors without leaking the api key and truncates long bodies', async () => {
     const { fetchImpl } = captureFetch(() =>
       jsonResponse({ error: { message: `rate limited for ${API_KEY} ${'x'.repeat(800)}` } }, 429),

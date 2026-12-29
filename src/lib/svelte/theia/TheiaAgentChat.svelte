@@ -99,6 +99,7 @@ let activePresetId = $state(getTheiaActivePresetId() ?? THEIA_BUILTIN_AGENT_PRES
 let selectedModel = $state<string | null>(credentialId ? getTheiaSelectedModel(credentialId) : null);
 let updatesDismissed = $state(false);
 let turnOutcome = $state<'completed' | 'error' | null>(null);
+let turnStats = $state<{ speed: string | null; cache: string | null } | null>(null);
 let turnStartedAt = 0;
 let abortController: AbortController | null = null;
 let stopRequested = false;
@@ -366,6 +367,7 @@ async function activateThread(threadId: string, options: { closeSheet?: boolean 
   }
   errorText = null;
   turnOutcome = null;
+  turnStats = null;
   liveText = '';
   liveThinking = '';
   wireSession(restored);
@@ -598,13 +600,14 @@ async function startTurn(text: string): Promise<void> {
   liveThinking = '';
   optionsOpen = false;
   turnOutcome = null;
+  turnStats = null;
   updatesDismissed = false;
   turnStartedAt = Date.now();
   const controller = new AbortController();
   abortController = controller;
   let failed = false;
   try {
-    await agent.runTurn({
+    const result = await agent.runTurn({
       userText: text,
       credential: activeCredential,
       model,
@@ -627,6 +630,20 @@ async function startTurn(text: string): Promise<void> {
         }
       },
     });
+    if (result.usage) {
+      const outputTokens = result.usage.outputTokens ?? 0;
+      const inputTokens = result.usage.inputTokens ?? 0;
+      const modelMs = result.modelMs ?? 0;
+      const speed = outputTokens > 0 && modelMs > 0 ? (outputTokens / (modelMs / 1000)).toFixed(1) : null;
+      const cachedInputTokens = result.usage.cachedInputTokens;
+      const cache =
+        cachedInputTokens !== undefined && inputTokens > 0
+          ? String(Math.max(0, Math.min(100, Math.round((cachedInputTokens / inputTokens) * 100))))
+          : null;
+      turnStats = { speed, cache };
+    } else {
+      turnStats = null;
+    }
   } catch (error) {
     failed = true;
     if (error instanceof TheiaModelError) {
@@ -737,6 +754,14 @@ onDestroy(() => {
     />
   {/if}
   <TheiaChatTranscript entries={transcript} {liveText} thinkingText={liveThinking} {running} />
+  {#if turnStats}
+    <div class="theia-turn-stats" role="status" aria-live="polite">
+      {$translate('theia.stats_speed', { speed: turnStats.speed ?? '—' })} · {$translate(
+        'theia.stats_cache',
+        { rate: turnStats.cache ?? '—' },
+      )}
+    </div>
+  {/if}
 
   {#if !guestRunning}
     <p class="theia-hint theia-hint--soft">{$translate('theia.agent_guest_hint')}</p>
@@ -893,6 +918,16 @@ onDestroy(() => {
     gap: 8px;
     min-width: 0;
     padding: 0 2px;
+  }
+  .theia-turn-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    padding: 0 8px;
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    line-height: 1.3;
   }
   .theia-thread-current {
     min-width: 0;

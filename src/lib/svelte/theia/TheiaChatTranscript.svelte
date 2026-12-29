@@ -5,7 +5,7 @@
 import { onDestroy } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
-import type { TheiaTranscriptEntry } from '../../theia/chat-transcript.ts';
+import { groupTheiaTranscriptEntries, type TheiaTranscriptEntry } from '../../theia/chat-transcript.ts';
 import { resolveThinkingPhases } from '../../theia/thinking-phases.ts';
 import type { TheiaApprovalDecision } from '../../theia/types.ts';
 import TheiaFrostCloud from './TheiaFrostCloud.svelte';
@@ -32,6 +32,20 @@ const DECISION_KEYS: Record<TheiaApprovalDecision, string> = {
 
 const thinkingPhases = $derived.by(() =>
   resolveThinkingPhases(entries).map((spec) => $translate(spec.key, spec.params)),
+);
+
+const liveLogs = $derived.by(() => {
+  let split = entries.length;
+  while (split > 0) {
+    const entry = entries[split - 1];
+    if (entry && (entry.role === 'tool' || entry.role === 'approval')) split -= 1;
+    else break;
+  }
+  return entries.slice(split);
+});
+
+const groupedTranscript = $derived.by(() =>
+  groupTheiaTranscriptEntries(running ? entries.slice(0, entries.length - liveLogs.length) : entries),
 );
 
 const BOTTOM_THRESHOLD = 32;
@@ -121,6 +135,69 @@ onDestroy(() => {
 });
 </script>
 
+{#snippet logCard(entry: TheiaTranscriptEntry)}
+  {#if entry.role === 'tool'}
+    <div class="theia-tool-card" class:is-error={entry.isError}>
+      <div class="theia-card-head">
+        <span class="theia-card-glyph" aria-hidden="true">{@html iconMarkup('wrench', { width: '16', height: '16' })}</span>
+        <div class="theia-card-meta">
+          <span class="theia-tool-name">{entry.text}</span>
+          {#if entry.argsDetail}
+            <span class="theia-card-sub">{entry.argsDetail}</span>
+          {/if}
+        </div>
+        <span
+          class="theia-pill"
+          data-tone={entry.status === 'error' ? 'danger' : entry.status === 'pending' ? 'accent' : 'success'}
+        >
+          {entry.status === 'error'
+            ? $translate('theia.tool_error')
+            : entry.status === 'pending'
+              ? $translate('theia.running')
+              : $translate('theia.tool_ok')}
+        </span>
+      </div>
+      {#if entry.argsDetail || entry.detail}
+        <details class="theia-card-details">
+          <summary>{$translate('theia.details')}</summary>
+          {#if entry.argsDetail}
+            <pre class="theia-tool-detail theia-tool-args">{entry.argsDetail}</pre>
+          {/if}
+          {#if entry.detail}
+            <pre class="theia-tool-detail">{entry.detail}</pre>
+          {/if}
+        </details>
+      {/if}
+    </div>
+  {:else if entry.role === 'approval'}
+    <div class="theia-approval-inline" class:is-error={entry.decision === 'deny'}>
+      <div class="theia-card-head">
+        <span class="theia-card-glyph" aria-hidden="true">{@html iconMarkup('shield', { width: '16', height: '16' })}</span>
+        <div class="theia-card-meta">
+          <span class="theia-tool-name">{$translate(entry.labelKey)}</span>
+        </div>
+        {#if entry.decision}
+          <span class="theia-pill" data-tone={entry.decision === 'deny' ? 'danger' : 'success'}>
+            {$translate(DECISION_KEYS[entry.decision])}
+          </span>
+        {/if}
+      </div>
+      <p class="theia-approval-summary">{entry.text}</p>
+      {#if entry.detail || entry.cached}
+        <details class="theia-card-details">
+          <summary>{$translate('theia.details')}</summary>
+          {#if entry.detail}
+            <pre class="theia-tool-detail">{entry.detail}</pre>
+          {/if}
+          {#if entry.cached}
+            <span class="theia-cached">{$translate('theia.activity_cached')}</span>
+          {/if}
+        </details>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 <div class="theia-transcript-shell">
   <div
     class="theia-transcript"
@@ -136,81 +213,32 @@ onDestroy(() => {
       <p class="theia-chat-empty">{$translate('theia.chat_greeting')}</p>
     </div>
   {/if}
-  {#each entries as entry (entry.key)}
-    {#if entry.role === 'user'}
+  {#each groupedTranscript as group (group.key)}
+    {#if group.entry && group.entry.role === 'user'}
       <div class="theia-row theia-row--user">
         <div class="theia-user-bubble">
-          <p class="theia-user-text">{entry.text}</p>
+          <p class="theia-user-text">{group.entry.text}</p>
         </div>
       </div>
-    {:else if entry.role === 'assistant'}
+    {:else if group.entry && group.entry.role === 'assistant'}
       <div class="theia-row theia-row--assistant">
         <span class="theia-assistant-avatar" aria-hidden="true">
           <TheiaFrostCloud size={26} />
         </span>
         <div class="theia-assistant-bubble">
-          <p class="theia-assistant-text">{entry.text}</p>
+          <p class="theia-assistant-text">{group.entry.text}</p>
         </div>
       </div>
-    {:else if entry.role === 'tool'}
-      <div class="theia-tool-card" class:is-error={entry.isError}>
-        <div class="theia-card-head">
-          <span class="theia-card-glyph" aria-hidden="true">{@html iconMarkup('wrench', { width: '16', height: '16' })}</span>
-          <div class="theia-card-meta">
-            <span class="theia-tool-name">{entry.text}</span>
-            {#if entry.argsDetail}
-              <span class="theia-card-sub">{entry.argsDetail}</span>
-            {/if}
-          </div>
-          <span
-            class="theia-pill"
-            data-tone={entry.status === 'error' ? 'danger' : entry.status === 'pending' ? 'accent' : 'success'}
-          >
-            {entry.status === 'error'
-              ? $translate('theia.tool_error')
-              : entry.status === 'pending'
-                ? $translate('theia.running')
-                : $translate('theia.tool_ok')}
-          </span>
+    {/if}
+    {#if group.logs.length > 0}
+      <details class="theia-card-details theia-thinking-card">
+        <summary>{$translate('theia.thinking_tools')}</summary>
+        <div class="theia-thinking-logs">
+          {#each group.logs as log (log.key)}
+            {@render logCard(log)}
+          {/each}
         </div>
-        {#if entry.argsDetail || entry.detail}
-          <details class="theia-card-details">
-            <summary>{$translate('theia.details')}</summary>
-            {#if entry.argsDetail}
-              <pre class="theia-tool-detail theia-tool-args">{entry.argsDetail}</pre>
-            {/if}
-            {#if entry.detail}
-              <pre class="theia-tool-detail">{entry.detail}</pre>
-            {/if}
-          </details>
-        {/if}
-      </div>
-    {:else}
-      <div class="theia-approval-inline" class:is-error={entry.decision === 'deny'}>
-        <div class="theia-card-head">
-          <span class="theia-card-glyph" aria-hidden="true">{@html iconMarkup('shield', { width: '16', height: '16' })}</span>
-          <div class="theia-card-meta">
-            <span class="theia-tool-name">{$translate(entry.labelKey)}</span>
-          </div>
-          {#if entry.decision}
-            <span class="theia-pill" data-tone={entry.decision === 'deny' ? 'danger' : 'success'}>
-              {$translate(DECISION_KEYS[entry.decision])}
-            </span>
-          {/if}
-        </div>
-        <p class="theia-approval-summary">{entry.text}</p>
-        {#if entry.detail || entry.cached}
-          <details class="theia-card-details">
-            <summary>{$translate('theia.details')}</summary>
-            {#if entry.detail}
-              <pre class="theia-tool-detail">{entry.detail}</pre>
-            {/if}
-            {#if entry.cached}
-              <span class="theia-cached">{$translate('theia.activity_cached')}</span>
-            {/if}
-          </details>
-        {/if}
-      </div>
+      </details>
     {/if}
   {/each}
   {#if liveText}
@@ -223,13 +251,22 @@ onDestroy(() => {
       </div>
     </div>
   {/if}
-  {#if running && (!liveText || thinkingText)}
+  {#if running && (!liveText || thinkingText || liveLogs.length > 0)}
     <div class="theia-thinking-slot">
       <TheiaThinkingLoader phases={thinkingPhases} />
-      {#if thinkingText}
+      {#if thinkingText || liveLogs.length > 0}
         <details class="theia-card-details theia-thinking-card" open>
           <summary>{$translate('theia.thinking')}</summary>
-          <pre class="theia-tool-detail theia-thinking-detail">{thinkingText}</pre>
+          {#if thinkingText}
+            <pre class="theia-tool-detail theia-thinking-detail">{thinkingText}</pre>
+          {/if}
+          {#if liveLogs.length > 0}
+            <div class="theia-thinking-logs">
+              {#each liveLogs as log (log.key)}
+                {@render logCard(log)}
+              {/each}
+            </div>
+          {/if}
         </details>
       {/if}
     </div>
@@ -459,6 +496,16 @@ onDestroy(() => {
   .theia-thinking-card {
     min-width: 0;
     max-width: min(100%, 540px);
+  }
+  .theia-thinking-logs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .theia-thinking-logs .theia-tool-card,
+  .theia-thinking-logs .theia-approval-inline {
+    width: 100%;
   }
   .theia-thinking-detail {
     max-height: 180px;

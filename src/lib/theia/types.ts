@@ -21,6 +21,7 @@ export interface TheiaUsage {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
+  cachedInputTokens?: number;
 }
 
 /** A minimal JSON-schema subset used by tool manifests. */
