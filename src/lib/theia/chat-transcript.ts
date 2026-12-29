@@ -114,3 +114,53 @@ export function buildTheiaTranscript(events: readonly TheiaSessionEvent[]): Thei
   }
   return entries;
 }
+
+export interface TheiaTranscriptGroup {
+  key: string;
+  entry: TheiaTranscriptEntry | null;
+  logs: TheiaTranscriptEntry[];
+}
+
+/**
+ * Fold tool/approval log entries into the assistant message they led to so the
+ * chat view can show only user/assistant bubbles and attach the logs as
+ * expandable details.
+ */
+export function groupTheiaTranscriptEntries(entries: readonly TheiaTranscriptEntry[]): TheiaTranscriptGroup[] {
+  const groups: TheiaTranscriptGroup[] = [];
+  let pendingLogs: TheiaTranscriptEntry[] = [];
+  const flushPendingLogs = (): void => {
+    if (pendingLogs.length === 0) return;
+    groups.push({
+      key: `logs:${pendingLogs.map((entry) => entry.key).join('+')}`,
+      entry: null,
+      logs: pendingLogs,
+    });
+    pendingLogs = [];
+  };
+
+  for (const entry of entries) {
+    if (entry.role === 'tool' || entry.role === 'approval') {
+      pendingLogs.push(entry);
+      continue;
+    }
+    if (entry.role === 'assistant') {
+      groups.push({ key: entry.key, entry, logs: pendingLogs });
+      pendingLogs = [];
+      continue;
+    }
+    flushPendingLogs();
+    groups.push({ key: entry.key, entry, logs: [] });
+  }
+
+  if (pendingLogs.length > 0) {
+    const last = groups[groups.length - 1];
+    if (last && last.entry?.role === 'assistant') {
+      last.logs.push(...pendingLogs);
+    } else {
+      flushPendingLogs();
+    }
+  }
+
+  return groups;
+}

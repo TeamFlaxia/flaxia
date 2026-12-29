@@ -35,8 +35,8 @@ npx flaxia-design update --force                      # scan 範囲が広がっ�
 
 ## アセット
 
-- `public/theia/frost-cloud.svg` — affectUI Frost Cloud (MIT) のイラストをそのまま
-  コピーしたコンテンツ素材。イラスト内部のパレットは UI の色トークンではなく
+- `public/theia/frost-cloud.css` — affectUI Frost Cloud (MIT) のイラストのパレットを
+  そのままコピーしたコンテンツ素材。イラスト内部のパレットは UI の色トークンではなく
   コンテンツ（投稿メディア等と同じ扱い）なので、UI カラーの scan 対象外とする。
 
 ## エージェントスキル

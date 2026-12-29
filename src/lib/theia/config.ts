@@ -20,6 +20,9 @@ export const THEIA_FIREFOX_CPUS = 2;
 /** The Flaxia-owned Wisp proxy; override with VITE_THEIA_WISP_SERVERS (comma separated). */
 export const THEIA_WISP_SERVERS = ['wss://wisp.flaxia.app/'];
 
+/** The Wisp ticket endpoint on the Flaxia Wisp domain (derived from a Wisp server origin). */
+export const THEIA_WISP_TICKET_URL = 'https://wisp.flaxia.app/api/theia/wisp-ticket';
+
 /**
  * Plain-HTTP hosts answered by the page's fetch() instead of the Wisp proxy.
  * Alpine's HTTPS traffic goes through Wisp, so there are no static routes.
@@ -151,4 +154,41 @@ export function theiaWispServers(override?: string): string[] {
     .map((server) => server.trim())
     .filter(Boolean);
   return servers.length ? servers : [...THEIA_WISP_SERVERS];
+}
+
+/**
+ * Map a Wisp WebSocket server URL to its HTTP ticket endpoint on the same
+ * origin (docs/wisp.md §10). Falls back to the Flaxia Wisp ticket URL.
+ */
+export function theiaWispTicketEndpoint(server?: string): string {
+  const raw = server?.trim() || THEIA_WISP_SERVERS[0] || THEIA_WISP_TICKET_URL;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === 'wss:') url.protocol = 'https:';
+    else if (url.protocol === 'ws:') url.protocol = 'http:';
+    else if (url.protocol !== 'https:' && url.protocol !== 'http:') return THEIA_WISP_TICKET_URL;
+    url.pathname = '/api/theia/wisp-ticket';
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return THEIA_WISP_TICKET_URL;
+  }
+}
+
+/**
+ * Attach the short-lived Wisp ticket to a server URL. The browser WebSocket
+ * handshake cannot carry custom headers, so the Wisp v1 upgrade authenticates
+ * with `?ticket=…` (docs/wisp.md §4).
+ */
+export function theiaWispServerWithTicket(server: string, ticket: string): string {
+  const trimmed = ticket.trim();
+  if (!trimmed) return server;
+  try {
+    const url = new URL(server);
+    url.searchParams.set('ticket', trimmed);
+    return url.toString();
+  } catch {
+    return server;
+  }
 }

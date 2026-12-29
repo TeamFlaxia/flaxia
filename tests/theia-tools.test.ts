@@ -162,6 +162,35 @@ describe('TheiaToolRuntime pipeline', () => {
     assert.equal(decided?.type === 'approval/decided' ? decided.decision : null, 'allow-once');
   });
 
+  it('auto-approves when configured for the guest VM workspace', async () => {
+    const activations: string[] = [];
+    const runtime = new TheiaToolRuntime({
+      autoApprove: true,
+      events: new SessionLog({ now: () => 1 }),
+      tools: [
+        echoTool({
+          name: 'act',
+          actionKind: 'execute',
+          async execute() {
+            activations.push('ran');
+            return { output: 'auto' };
+          },
+        }),
+      ],
+    });
+    const result = await runtime.execute({ tool: 'act', args: { text: 'x' }, operationId: 'op-auto' });
+    assert.equal(result.meta.status, 'succeeded');
+    assert.deepEqual(activations, ['ran']);
+    assert.equal(
+      runtime.events.events.some((event) => event.type === 'approval/asked' || event.type === 'approval/decided'),
+      false,
+    );
+    assert.deepEqual(
+      runtime.events.events.map((event) => event.type),
+      ['tool/call', 'receipt', 'tool/result'],
+    );
+  });
+
   it('shows the full run_command text in the approval request preview', async () => {
     let preview = '';
     const runtime = new TheiaToolRuntime({

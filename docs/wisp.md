@@ -95,7 +95,11 @@ The unkernel client (`js/core/net-wisp.ts`) implements **Wisp v1**:
   the main Flaxia app to the signed-in user: `POST /api/theia/wisp-ticket`
   (session-authenticated via `requireAuth`, 30 requests / 60 s per user with a
   fail-closed rate limit; returns `{ ticket, expiresAt, ttlSeconds: 300,
-  wispUrl, llmBaseUrl }`). The ticket is
+  wispUrl, llmBaseUrl }`). The browser Theia client prefers the ticket endpoint
+  on the Wisp domain (`https://wisp.flaxia.app/api/theia/wisp-ticket`, derived
+  from the configured Wisp server origin) and falls back to the same-origin
+  Flaxia API `/api/theia/wisp-ticket` if the Wisp-domain endpoint is
+  unavailable. The ticket is
   `v1.<payload-b64url>.<sig-b64url>` — HMAC-SHA256 over the payload with the
   shared `WISP_TICKET_SECRET` — with payload
   `{ sub: userId, aud: 'theia', iat, exp }` in Unix seconds. **TTL is 300 s**;
@@ -255,7 +259,9 @@ gated behind the experimental flag and is separate from the Wisp TCP proxy.
   and the provider headers).
 - Auth: the same short-lived Flaxia ticket as the Wisp upgrade, sent as the
   **`X-Flaxia-Ticket`** header (TTL 300 s; see section 4), plus the `Origin`
-  allowlist. Missing secret → 503 `{ error: 'wisp_ticket_unconfigured' }`;
+  allowlist. The browser ticket provider prefers the ticket endpoint on the Wisp
+  domain (`https://wisp.flaxia.app/api/theia/wisp-ticket`) and falls back to the
+  same-origin Flaxia API `/api/theia/wisp-ticket`. Missing secret → 503 `{ error: 'wisp_ticket_unconfigured' }`;
   missing/invalid/expired ticket → 401 `{ error: 'wisp_unauthorized' }`;
   disallowed/missing origin → 403 `{ error: 'origin_forbidden' }`. The `userId`
   from the ticket is available for rate limits. No anonymous use.

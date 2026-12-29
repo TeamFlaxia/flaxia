@@ -144,9 +144,40 @@ describe('ticket provider', () => {
     const ticket = await provider.getTicket();
     assert.equal(ticket.llmBaseUrl, 'https://wisp.flaxia.app/llm');
     assert.deepEqual(seen, {
-      url: '/api/theia/wisp-ticket',
+      url: 'https://wisp.flaxia.app/api/theia/wisp-ticket',
       init: { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } },
     });
+  });
+
+  it('prefers the Wisp-domain endpoint and falls back to the same-origin API', async () => {
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === 'https://wisp.flaxia.app/api/theia/wisp-ticket') {
+        return jsonResponse({ error: 'not_found' }, 404);
+      }
+      if (url === '/api/theia/wisp-ticket') {
+        return jsonResponse({ ticket: 'fallback-ticket', expiresAt: 1_500 });
+      }
+      return jsonResponse({ error: 'unexpected' }, 500);
+    };
+    const provider = createTheiaTicketProvider({ fetchImpl, now: () => 1_000_000 });
+    const ticket = await provider.getTicket();
+    assert.equal(ticket.ticket, 'fallback-ticket');
+    assert.deepEqual(calls, ['https://wisp.flaxia.app/api/theia/wisp-ticket', '/api/theia/wisp-ticket']);
+
+    const explicitCalls: string[] = [];
+    const explicitProvider = createTheiaTicketProvider({
+      fetchImpl: async (input) => {
+        explicitCalls.push(String(input));
+        return jsonResponse({ ticket: 'override', expiresAt: 1_500 });
+      },
+      now: () => 1_000_000,
+      endpoint: '/api/explicit-ticket',
+    });
+    assert.equal((await explicitProvider.getTicket()).ticket, 'override');
+    assert.deepEqual(explicitCalls, ['/api/explicit-ticket']);
   });
 
   it('returns safe ticket_unavailable errors', async () => {
@@ -345,6 +376,50 @@ describe('forwarder URL and request shape', () => {
 });
 
 describe('SSE streaming', () => {
+  it('strips inline <think> blocks from streamed deltas and done text', async () => {
+    const { fetchImpl } = captureFetch(() =>
+      sseResponse(
+        'data: {"choices":[{"delta":{"content":"<think>secret reasoning</think>Hello"}}]}\n\n' +
+          'data: {"choices":[{"delta":{"content":" world"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      ),
+    );
+    const events = await collect(
+      streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl)),
+    );
+    const text = events
+      .filter((event): event is { type: 'text-delta'; text: string } => event.type === 'text-delta')
+      .map((event) => event.text)
+      .join('');
+    assert.equal(text, 'Hello world');
+    const done = events.find((event) => event.type === 'done');
+    assert.equal(done?.type === 'done' ? done.content : null, 'Hello world');
+  });
+
+  it('emits thinking-delta events for <think> and reasoning_content without polluting done text', async () => {
+    const { fetchImpl } = captureFetch(() =>
+      sseResponse(
+        'data: {"choices":[{"delta":{"content":"<think>secret reasoning</think>Hello"}}]}\n\n' +
+          'data: {"choices":[{"delta":{"reasoning_content":"more thought","content":" world"}}]}\n\n' +
+          'data: [DONE]\n\n',
+      ),
+    );
+    const events = await collect(
+      streamTheiaChatCompletion(baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl)),
+    );
+    const thinking = events
+      .filter((event): event is { type: 'thinking-delta'; text: string } => event.type === 'thinking-delta')
+      .map((event) => event.text)
+      .join('');
+    assert.equal(thinking, 'secret reasoningmore thought');
+    const text = events
+      .filter((event): event is { type: 'text-delta'; text: string } => event.type === 'text-delta')
+      .map((event) => event.text)
+      .join('');
+    assert.equal(text, 'Hello world');
+    const done = events.find((event) => event.type === 'done');
+    assert.equal(done?.type === 'done' ? done.content : null, 'Hello world');
+  });
+
   it('parses chunks split across boundaries, multiline data, tool deltas, usage, finish and DONE', async () => {
     const sse = [
       ': keep-alive\r\n',
@@ -463,6 +538,53 @@ describe('non-SSE JSON and errors', () => {
     ]);
     assert.deepEqual(done.usage, { inputTokens: 3, outputTokens: 4, totalTokens: 7 });
     assert.equal(done.finishReason, 'tool_calls');
+  });
+
+  it('extracts cached input tokens and Anthropic-style token counts from usage shapes', async () => {
+    const cases: Array<{ usage: Record<string, unknown>; expected: Record<string, number> }> = [
+      {
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          total_tokens: 15,
+          prompt_tokens_details: { cached_tokens: 4 },
+        },
+        expected: { inputTokens: 10, outputTokens: 5, totalTokens: 15, cachedInputTokens: 4 },
+      },
+      {
+        usage: { prompt_tokens: 10, completion_tokens: 5, input_tokens_details: { cached_tokens: 3 } },
+        expected: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 3 },
+      },
+      {
+        usage: { prompt_tokens: 10, completion_tokens: 5, cached_tokens: 2 },
+        expected: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 2 },
+      },
+      {
+        usage: { input_tokens: 8, output_tokens: 2, cache_read_input_tokens: 6 },
+        expected: { inputTokens: 8, outputTokens: 2, cachedInputTokens: 6 },
+      },
+      {
+        usage: { prompt_tokens: 12, completion_tokens: 3, prompt_cache_hit_tokens: 7 },
+        expected: { inputTokens: 12, outputTokens: 3, cachedInputTokens: 7 },
+      },
+    ];
+    for (const testCase of cases) {
+      const { fetchImpl } = captureFetch(() =>
+        jsonResponse({
+          choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+          usage: testCase.usage,
+        }),
+      );
+      const events = await collect(
+        streamTheiaChatCompletion(
+          baseRequest({ provider: 'openrouter', apiKey: API_KEY, defaultModel: 'm' }, fetchImpl),
+        ),
+      );
+      const done = events.find((event) => event.type === 'done');
+      assert.equal(done?.type, 'done');
+      if (!done || done.type !== 'done') continue;
+      assert.deepEqual(done.usage, testCase.expected);
+    }
   });
 
   it('reports HTTP errors without leaking the api key and truncates long bodies', async () => {

@@ -16,7 +16,9 @@ import {
   type TheiaTicketProvider,
   type TheiaWispTicket,
 } from './model-ticket.ts';
+import { extractUsage } from './model-usage.ts';
 import { buildTheiaLlmUrl, normalizeTheiaApiKey, validateTheiaCredential } from './models.ts';
+import { createTheiaThinkFilter } from './think-filter.ts';
 import type {
   TheiaJsonSchema,
   TheiaProviderCredential,
@@ -59,6 +61,7 @@ export interface TheiaChatMessage {
 
 export type TheiaModelStreamEvent =
   | { type: 'text-delta'; text: string }
+  | { type: 'thinking-delta'; text: string }
   | {
       type: 'done';
       content: string;
@@ -102,22 +105,6 @@ interface ToolCallAccumulator {
   id: string;
   name: string;
   arguments: string;
-}
-
-function extractUsage(value: unknown): TheiaUsage | undefined {
-  const record = asRecord(value);
-  if (!record) return undefined;
-  const usage: TheiaUsage = {};
-  if (typeof record.prompt_tokens === 'number' && Number.isFinite(record.prompt_tokens)) {
-    usage.inputTokens = record.prompt_tokens;
-  }
-  if (typeof record.completion_tokens === 'number' && Number.isFinite(record.completion_tokens)) {
-    usage.outputTokens = record.completion_tokens;
-  }
-  if (typeof record.total_tokens === 'number' && Number.isFinite(record.total_tokens)) {
-    usage.totalTokens = record.total_tokens;
-  }
-  return Object.keys(usage).length ? usage : undefined;
 }
 
 function mergeToolCallDeltas(accumulators: Map<number, ToolCallAccumulator>, rawDeltas: unknown): void {
@@ -316,10 +303,17 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
   }
 
   const content = { text: '' };
+  const pendingThinking: TheiaModelStreamEvent[] = [];
+  const thinkFilter = createTheiaThinkFilter({
+    onThinking: (text) => {
+      if (text) pendingThinking.push({ type: 'thinking-delta', text });
+    },
+  });
+  const drainThinking = (): TheiaModelStreamEvent[] => pendingThinking.splice(0);
   const toolCalls = new Map<number, ToolCallAccumulator>();
   const state: { usage?: TheiaUsage; finishReason?: string } = {};
 
-  function applyChatChunk(payload: unknown): string[] {
+  function applyChatChunk(payload: unknown): TheiaModelStreamEvent[] {
     const record = asRecord(payload);
     if (!record) return [];
     if (record.error !== undefined) {
@@ -335,16 +329,23 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
     if (typeof finishReason === 'string' && finishReason) state.finishReason = finishReason;
     const delta = asRecord(choice.delta) ?? asRecord(choice.message);
     if (!delta) return [];
-    const deltas: string[] = [];
+    const events: TheiaModelStreamEvent[] = [];
+    if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+      events.push({ type: 'thinking-delta', text: delta.reasoning_content });
+    }
     if (typeof delta.content === 'string' && delta.content) {
-      content.text += delta.content;
-      deltas.push(delta.content);
+      const visible = thinkFilter.push(delta.content);
+      events.push(...drainThinking());
+      if (visible) {
+        content.text += visible;
+        events.push({ type: 'text-delta', text: visible });
+      }
     }
     mergeToolCallDeltas(toolCalls, delta.tool_calls);
-    return deltas;
+    return events;
   }
 
-  function parseSsePayload(payload: string): string[] | 'done' {
+  function parseSsePayload(payload: string): TheiaModelStreamEvent[] | 'done' {
     if (!payload.trim()) return [];
     if (payload.trim() === '[DONE]') return 'done';
     let parsed: unknown;
@@ -374,8 +375,14 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
     } catch {
       throw new TheiaModelError('stream_error', 'Invalid JSON from the model');
     }
-    const deltas = applyChatChunk(payload);
-    for (const delta of deltas) yield { type: 'text-delta', text: delta };
+    const events = applyChatChunk(payload);
+    for (const event of events) yield event;
+    const tail = thinkFilter.flush();
+    for (const event of drainThinking()) yield event;
+    if (tail) {
+      content.text += tail;
+      yield { type: 'text-delta', text: tail };
+    }
     yield doneEvent(content.text, finalizeToolCalls(toolCalls.values()), state.usage, state.finishReason);
     return;
   }
@@ -435,7 +442,7 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
           doneReceived = true;
           break;
         }
-        for (const delta of parsed) yield { type: 'text-delta', text: delta };
+        for (const event of parsed) yield event;
       }
       if (doneReceived) {
         await reader.cancel().catch(() => {});
@@ -460,7 +467,7 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
           doneReceived = true;
           break;
         }
-        for (const delta of parsed) yield { type: 'text-delta', text: delta };
+        for (const event of parsed) yield event;
       }
     }
   } finally {
@@ -473,5 +480,11 @@ export async function* streamTheiaChatCompletion(request: TheiaModelRequest): As
   }
 
   if (signal?.aborted) throw abortedError();
+  const tail = thinkFilter.flush();
+  for (const event of drainThinking()) yield event;
+  if (tail) {
+    content.text += tail;
+    yield { type: 'text-delta', text: tail };
+  }
   yield doneEvent(content.text, finalizeToolCalls(toolCalls.values()), state.usage, state.finishReason);
 }

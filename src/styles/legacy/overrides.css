@@ -629,6 +629,17 @@ html.arcade-immersive #app .main-container:has(.arcade-page) .arcade-page {
   }
 }
 
+/* Mobile bottom-nav clearance. Must win over the legacy `:root` token
+   (theme.css) and the dark-theme blocks (main.css / app.html critical CSS);
+   desktop and Arcade immersive mode keep 0px. */
+@media (max-width: 768px) {
+  :root:not(.arcade-immersive),
+  :root[data-theme="light"]:not(.arcade-immersive),
+  :root[data-theme="dark"]:not(.arcade-immersive) {
+    --bottom-nav-h: calc(3.5rem + env(safe-area-inset-bottom, 0));
+  }
+}
+
 /* ============================================================
    Tool pages — Arcade-style shell (Mail / Translate / Maps)
    ------------------------------------------------------------
