@@ -16,7 +16,7 @@ import {
   type TheiaTicketProvider,
   type TheiaWispTicket,
 } from './model-ticket.ts';
-import { buildTheiaLlmUrl, validateTheiaCredential } from './models.ts';
+import { buildTheiaLlmUrl, normalizeTheiaApiKey, validateTheiaCredential } from './models.ts';
 import type { TheiaProviderCredential, TheiaProviderId } from './types.ts';
 
 export interface TheiaModelOption {
@@ -181,9 +181,10 @@ export async function fetchTheiaModelCatalog(request: TheiaModelCatalogRequest):
   }
   const url = buildTheiaLlmUrl(base, credential.provider, MODEL_LIST_PATHS[credential.provider]);
 
+  const apiKey = normalizeTheiaApiKey(credential.apiKey);
   const headers = new Headers({
     Accept: 'application/json',
-    Authorization: `Bearer ${credential.apiKey.trim()}`,
+    Authorization: `Bearer ${apiKey}`,
     'X-Flaxia-Ticket': ticket.ticket.trim(),
   });
   if (request.sessionId) headers.set('X-Flaxia-Session', request.sessionId);
@@ -201,7 +202,6 @@ export async function fetchTheiaModelCatalog(request: TheiaModelCatalogRequest):
     throw new TheiaModelError('network_error', 'Failed to reach the model forwarder', { cause: error });
   }
 
-  const apiKey = credential.apiKey.trim();
   if (!response.ok) {
     const detail = await readHttpErrorDetail(response, apiKey);
     if (request.signal?.aborted) throw abortedError();

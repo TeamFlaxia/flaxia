@@ -3,7 +3,7 @@
 // `theia_provider_credential`. Keys never leave the browser except per-request
 // to the Wisp LLM forwarder and are never logged.
 import { deleteVaultItem, listVaultItems, newVaultItemId, saveVaultItem } from '../vault/items.ts';
-import { validateTheiaCredential } from './models.ts';
+import { normalizeTheiaApiKey, validateTheiaCredential } from './models.ts';
 import type { TheiaProviderCredential } from './types.ts';
 
 export const THEIA_CREDENTIAL_KIND = 'theia_provider_credential' as const;
@@ -44,7 +44,7 @@ function defaultVaultPort(): TheiaVaultPort {
 function cleanCredential(credential: TheiaProviderCredential): TheiaProviderCredential {
   const cleaned: TheiaProviderCredential = {
     provider: credential.provider,
-    apiKey: credential.apiKey.trim(),
+    apiKey: normalizeTheiaApiKey(credential.apiKey),
   };
   const baseUrl = credential.baseUrl?.trim();
   if (baseUrl) cleaned.baseUrl = baseUrl;

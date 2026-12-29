@@ -103,6 +103,7 @@ describe('Theia credential store', () => {
     const port = createFakePort();
     const store = createTheiaCredentialStore(port);
     await assert.rejects(() => store.save(null, { provider: 'openrouter', apiKey: '' }), /requires an apiKey/);
+    await assert.rejects(() => store.save(null, { provider: 'openrouter', apiKey: 'Bearer   ' }), /requires an apiKey/);
     await assert.rejects(() => store.save(null, { provider: 'byom', apiKey: 'k' }), /require a baseUrl/);
     await assert.rejects(
       () => store.save(null, { provider: 'openrouter', apiKey: 'k', baseUrl: '' }),
@@ -113,6 +114,17 @@ describe('Theia credential store', () => {
     const id = await store.save('existing-id', { provider: 'openrouter', apiKey: ' k ' });
     assert.equal(id, 'existing-id');
     assert.deepEqual(port.saved[0].value, { provider: 'openrouter', apiKey: 'k' });
+  });
+
+  it('strips an accidentally pasted Authorization/Bearer prefix and quotes', async () => {
+    const port = createFakePort();
+    const store = createTheiaCredentialStore(port);
+    const id = await store.save(null, {
+      provider: 'commandcode',
+      apiKey: ' Authorization: Bearer "user_abc123" ',
+    });
+    assert.equal(port.saved[0].id, id);
+    assert.equal(port.saved[0].value.apiKey, 'user_abc123');
   });
 
   it('removes a credential by id', async () => {

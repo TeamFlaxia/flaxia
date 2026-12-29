@@ -5,6 +5,7 @@ import {
   buildTheiaLlmUrl,
   getTheiaProvider,
   isTheiaProviderId,
+  normalizeTheiaApiKey,
   normalizeTheiaBaseUrl,
   THEIA_PROVIDER_PRESETS,
   validateTheiaCredential,
@@ -30,6 +31,20 @@ describe('provider presets', () => {
     assert.equal(getTheiaProvider('commandcode').sessionHeader, 'CommandCode-Session-Id');
     assert.equal(isTheiaProviderId('openrouter'), true);
     assert.equal(isTheiaProviderId('nope'), false);
+  });
+
+  it('normalizes pasted API keys and rejects placeholders only', () => {
+    assert.equal(normalizeTheiaApiKey('  user_abc123  '), 'user_abc123');
+    assert.equal(normalizeTheiaApiKey('Bearer user_abc123'), 'user_abc123');
+    assert.equal(normalizeTheiaApiKey('Authorization: Bearer user_abc123'), 'user_abc123');
+    assert.equal(normalizeTheiaApiKey('"Bearer user_abc123"'), 'user_abc123');
+    assert.equal(normalizeTheiaApiKey('`user_abc123`'), 'user_abc123');
+    assert.equal(normalizeTheiaApiKey('\u200Buser_abc123\uFEFF'), 'user_abc123');
+    assert.equal(normalizeTheiaApiKey('Bearer   '), '');
+    assert.match(
+      validateTheiaCredential({ provider: 'commandcode', apiKey: 'Bearer  ' }).join(';'),
+      /requires an apiKey/,
+    );
   });
 
   it('builds the per-provider LLM base URL', () => {
