@@ -80,15 +80,17 @@ export function createConfirmDialog(message: string, options: ConfirmDialogOptio
         window.removeEventListener('keydown', handleKey);
         return;
       }
-      // Ignore keys typed outside this dialog (a stacked modal keeps its own focus).
-      const target = e.target;
-      if (!(target instanceof Node) || !dialog.contains(target)) return;
-
+      // Escape closes the confirm dialog even when focus was lost or sits on
+      // an element behind it; the modal underneath defers via modal count.
       if (e.key === 'Escape') {
         e.preventDefault();
         destroy(false);
         return;
       }
+      // Ignore other keys typed outside this dialog (a stacked modal keeps its
+      // own focus).
+      const target = e.target;
+      if (!(target instanceof Node) || !dialog.contains(target)) return;
       if (e.key === 'Enter') {
         // Buttons activate natively; only confirm when focus is elsewhere in the dialog.
         if (target instanceof HTMLButtonElement) return;

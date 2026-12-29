@@ -1513,21 +1513,32 @@ test('the post modal keeps the composer open while a confirm dialog is on top', 
     // reload / quote / share (labels are localized)
     await page.locator('.post-action-dropdown-item').nth(1).click();
     await page.waitForSelector('.post-modal-overlay', { timeout: 10_000 });
-    assert.ok(await page.$('.post-modal-dialog .post-composer'), 'composer must mount inside the modal');
-    assert.ok(await page.$('.post-modal-drafts'), 'the drafts panel must render');
+    assert.ok(
+      await page.waitForSelector('.post-modal-dialog .post-composer', { state: 'attached', timeout: 5_000 }),
+      'composer must mount inside the modal',
+    );
+    assert.ok(
+      await page.waitForSelector('.post-modal-drafts', { state: 'attached', timeout: 5_000 }),
+      'the drafts panel must render',
+    );
 
     // save draft / delete all
     await page.locator('.post-modal-drafts button').nth(1).click();
     await page.waitForSelector('.fx-confirm-overlay', { timeout: 10_000 });
 
+    // A stacked dialog must own Escape even if focus drifted outside it.
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
-    assert.equal(await page.$('.fx-confirm-overlay'), null, 'Escape must close the confirm dialog');
-    assert.ok(await page.$('.post-modal-overlay'), 'Escape must not close the composer behind the confirm');
+    await page.waitForSelector('.fx-confirm-overlay', { state: 'detached', timeout: 10_000 });
+    assert.ok(
+      await page.waitForSelector('.post-modal-overlay', { state: 'attached', timeout: 5_000 }),
+      'Escape must not close the composer behind the confirm',
+    );
 
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
-    assert.equal(await page.$('.post-modal-overlay'), null, 'Escape closes the composer once it is the top layer');
+    await page.waitForSelector('.post-modal-overlay', { state: 'detached', timeout: 10_000 });
     assert.deepEqual(pageErrors, []);
     await page.close();
   });
