@@ -178,7 +178,7 @@ onMount(() => {
         aria-label={$translate('theia.avatar_open_activity')}
         title={$translate('theia.avatar_open_activity')}
       >
-        <TheiaFrostCloud size={32} />
+        <TheiaFrostCloud size={50} />
         <span class="theia-live-dot" data-tone={headerStatus.tone} aria-hidden="true"></span>
       </button>
       <h1 class="theia-agent-name">Theia</h1>
@@ -339,16 +339,16 @@ onMount(() => {
     position: relative;
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: 50px;
+    height: 50px;
     overflow: hidden;
     border: 0;
     border-radius: 15px;
-    background: var(--accent-soft);
-    color: var(--accent-text);
+    background: var(--bg-tertiary);
     padding: 0;
     line-height: 0;
     cursor: pointer;
+    flex: none;
   }
   .theia-avatar:hover {
     background: var(--bg-hover);
