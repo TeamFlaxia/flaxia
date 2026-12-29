@@ -28,6 +28,7 @@ import {
   theiaCpus,
   theiaDiskName,
   theiaWispServerWithTicket,
+  theiaWispTicketEndpoint,
 } from './config.ts';
 import { isDataDiskResetError } from './disk-errors.ts';
 import { DiskLock } from './disk-lock.ts';
@@ -70,26 +71,42 @@ export class TheiaRuntime {
     return this.#status;
   }
 
-  /** Ask the Pages API for a Wisp ticket and attach it to the server URLs. */
+  /** Ask the Wisp domain for a Wisp ticket and attach it to the server URLs. */
   async #resolveWispServers(): Promise<string[]> {
     const configured = [...this.#wispServers];
+    const primary = theiaWispTicketEndpoint(configured[0]);
+    const fallback = '/api/theia/wisp-ticket';
+    const endpoints = primary === fallback ? [primary] : [primary, fallback];
     let ticket = '';
     let advertised = '';
-    try {
-      const response = await fetch('/api/theia/wisp-ticket', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-      });
-      if (response.ok) {
+    let lastStatus: number | null = null;
+    for (const endpoint of endpoints) {
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          lastStatus = response.status;
+          continue;
+        }
         const data = (await response.json().catch(() => null)) as { ticket?: unknown; wispUrl?: unknown } | null;
-        if (data && typeof data.ticket === 'string') ticket = data.ticket.trim();
+        const candidate = data && typeof data.ticket === 'string' ? data.ticket.trim() : '';
+        if (!candidate) continue;
+        ticket = candidate;
         if (data && typeof data.wispUrl === 'string') advertised = data.wispUrl.trim();
-      } else {
-        this.log(`Wisp ticket unavailable (HTTP ${response.status}); guest networking may be offline.`);
+        break;
+      } catch {
+        // Network failure: try the next endpoint.
       }
-    } catch {
-      this.log('Wisp ticket unavailable; guest networking may be offline.');
+    }
+    if (!ticket) {
+      this.log(
+        lastStatus !== null
+          ? `Wisp ticket unavailable (HTTP ${lastStatus}); guest networking may be offline.`
+          : 'Wisp ticket unavailable; guest networking may be offline.',
+      );
     }
     const servers = advertised && !configured.includes(advertised) ? [advertised, ...configured] : configured;
     if (!ticket) return servers;

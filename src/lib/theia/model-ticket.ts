@@ -1,9 +1,11 @@
 // Theia model client shared types, errors, LLM base normalization and the
-// short-lived Wisp ticket provider (POST /api/theia/wisp-ticket, docs/wisp.md §10).
+// short-lived Wisp ticket provider (https://wisp.flaxia.app/api/theia/wisp-ticket, docs/wisp.md §10).
 // Never logs tickets, keys, request bodies or responses.
+import { THEIA_WISP_TICKET_URL } from './config.ts';
 import { normalizeTheiaBaseUrl } from './models.ts';
 
-export const THEIA_TICKET_ENDPOINT = '/api/theia/wisp-ticket';
+export const THEIA_TICKET_ENDPOINT = THEIA_WISP_TICKET_URL;
+export const THEIA_TICKET_FALLBACK_ENDPOINT = '/api/theia/wisp-ticket';
 export const THEIA_DEFAULT_LLM_BASE_URL = 'https://wisp.flaxia.app/llm';
 const TICKET_REFRESH_MARGIN_MS = 30_000;
 
@@ -67,13 +69,18 @@ export function createTheiaTicketProvider(options: TheiaTicketProviderOptions = 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const now = options.now ?? Date.now;
   const endpoint = options.endpoint ?? THEIA_TICKET_ENDPOINT;
+  const endpoints = options.endpoint
+    ? [options.endpoint]
+    : endpoint === THEIA_TICKET_FALLBACK_ENDPOINT
+      ? [endpoint]
+      : [endpoint, THEIA_TICKET_FALLBACK_ENDPOINT];
   let cached: TheiaWispTicket | null = null;
   let inflight: Promise<TheiaWispTicket> | null = null;
 
-  async function load(): Promise<TheiaWispTicket> {
+  async function loadFrom(target: string): Promise<TheiaWispTicket> {
     let response: Response;
     try {
-      response = await fetchImpl(endpoint, {
+      response = await fetchImpl(target, {
         method: 'POST',
         credentials: 'include',
         headers: { Accept: 'application/json' },
@@ -118,6 +125,19 @@ export function createTheiaTicketProvider(options: TheiaTicketProviderOptions = 
     }
     cached = parsed;
     return parsed;
+  }
+
+  async function load(): Promise<TheiaWispTicket> {
+    let lastError: unknown;
+    for (const target of endpoints) {
+      try {
+        return await loadFrom(target);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError instanceof TheiaModelError) throw lastError;
+    throw new TheiaModelError('ticket_unavailable', 'Invalid Theia ticket response');
   }
 
   return {

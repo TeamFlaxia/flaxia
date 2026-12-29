@@ -82,9 +82,12 @@
     bridge (workspace-only, symlink refusal, atomic replace, bounded bytes and
     entry counts) rather than shell-stitched file access;
   - networking: Wisp v1 through `wss://wisp.flaxia.app/` (see `docs/wisp.md`).
-    The runtime requests a short-lived ticket from `POST /api/theia/wisp-ticket`
-    at boot and appends `?ticket=…` to each Wisp server URL (browsers cannot
-    add custom headers to WebSocket upgrades).
+    The runtime requests a short-lived ticket at boot, preferring
+    `https://wisp.flaxia.app/api/theia/wisp-ticket` (derived from the Wisp server
+    origin; overridable via `VITE_THEIA_WISP_SERVERS`) and falling back to the
+    same-origin Flaxia API `/api/theia/wisp-ticket`, then appends
+    `?ticket=…` to `wss://wisp.flaxia.app/` (browsers cannot add custom headers
+    to WebSocket upgrades).
     UDP streams are unavailable on Cloudflare Workers and are refused by the
     proxy; no Wisp DNS (the guest uses the 198.18.0.0/15 placeholder range and
     the proxy resolves hostnames).
