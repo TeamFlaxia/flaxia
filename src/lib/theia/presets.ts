@@ -21,7 +21,7 @@ export const THEIA_BUILTIN_AGENT_PRESETS: readonly TheiaAgentPreset[] = Object.f
   {
     id: 'standard',
     name: 'Standard',
-    description: 'Full workspace assistant with shell tools and approvals.',
+    description: 'Full workspace assistant with shell tools.',
     systemPrompt: DEFAULT_THEIA_SYSTEM_PROMPT,
     tools: [THEIA_RUN_COMMAND_TOOL_NAME],
     maxSteps: 8,

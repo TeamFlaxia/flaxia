@@ -99,6 +99,12 @@ export interface TheiaToolExecutionResult {
 export interface TheiaToolRuntimeOptions {
   tools?: readonly TheiaToolDefinition[];
   approvals?: ApprovalGate;
+  /**
+   * Run tools without asking the approval gate. Used by the Theia workspace:
+   * Alpine commands execute inside the isolated guest VM, so the host prompt
+   * is unnecessary friction.
+   */
+  autoApprove?: boolean;
   events?: SessionLog;
   sessionId?: string;
   defaultTimeoutMs?: number;
@@ -125,6 +131,7 @@ export class TheiaToolRuntime {
   readonly #defaultTimeoutMs: number;
   readonly #maxOutputChars: number;
   readonly #now: () => number;
+  readonly #autoApprove: boolean;
   #idCounter = 0;
 
   constructor(options: TheiaToolRuntimeOptions = {}) {
@@ -134,6 +141,7 @@ export class TheiaToolRuntime {
     this.#defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS;
     this.#maxOutputChars = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS;
     this.#now = options.now ?? Date.now;
+    this.#autoApprove = options.autoApprove === true;
     for (const tool of options.tools ?? []) this.register(tool);
   }
 
@@ -280,27 +288,29 @@ export class TheiaToolRuntime {
       }
     }
 
-    const contentHash = argsHash;
-    const approvalRequest: TheiaApprovalRequest = {
-      id: this.approvals.nextRequestId(tool.name),
-      tool: tool.name,
-      actionKind: tool.actionKind,
-      summary: tool.description || tool.name,
-      argsPreview: previewArgs(args),
-      contentHash,
-    };
-    const outcome = await this.approvals.decide(approvalRequest);
-    this.logApproval(outcome.request, outcome.decision, outcome.asked, outcome.cached);
-    if (!isApprovalAllowed(outcome.decision)) {
-      return this.#fail(
-        callId,
-        tool.name,
-        operationId,
-        argsHash,
-        new TheiaToolError('denied', `Theia tool ${tool.name} was denied (${outcome.reason ?? 'approval'})`, {
-          cause: outcome,
-        }),
-      );
+    if (!this.#autoApprove) {
+      const contentHash = argsHash;
+      const approvalRequest: TheiaApprovalRequest = {
+        id: this.approvals.nextRequestId(tool.name),
+        tool: tool.name,
+        actionKind: tool.actionKind,
+        summary: tool.description || tool.name,
+        argsPreview: previewArgs(args),
+        contentHash,
+      };
+      const outcome = await this.approvals.decide(approvalRequest);
+      this.logApproval(outcome.request, outcome.decision, outcome.asked, outcome.cached);
+      if (!isApprovalAllowed(outcome.decision)) {
+        return this.#fail(
+          callId,
+          tool.name,
+          operationId,
+          argsHash,
+          new TheiaToolError('denied', `Theia tool ${tool.name} was denied (${outcome.reason ?? 'approval'})`, {
+            cause: outcome,
+          }),
+        );
+      }
     }
 
     const timeoutMs = tool.timeoutMs ?? this.#defaultTimeoutMs;

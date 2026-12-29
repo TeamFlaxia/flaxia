@@ -1597,7 +1597,7 @@
   "theia.preset_plan_description": "ワークスペースのコマンドを実行せず、先に作業計画を立てます。",
   "theia.preset_plan_name": "計画",
   "theia.preset_save": "変更を保存",
-  "theia.preset_standard_description": "シェルツールと承認を備えたフルワークスペースアシスタント。",
+  "theia.preset_standard_description": "シェルツールを備えたフルワークスペースアシスタント。",
   "theia.preset_standard_name": "標準",
   "theia.preset_system_prompt": "システムプロンプト",
   "theia.preset_system_prompt_placeholder": "Theia のペルソナやルール（任意）",

@@ -1,12 +1,11 @@
 <script lang="ts">
 // Theia agent chat: the in-browser, event-sourced agent loop wired to the
-// Alpine guest `run_command` tool, approvals and the Wisp model forwarder.
+// Alpine guest `run_command` tool and the Wisp model forwarder.
 import { onDestroy, onMount } from 'svelte';
 import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
 import { TheiaAgent } from '../../theia/agent.ts';
 import { theiaGuestTools, theiaTicketProvider } from '../../theia/agent-wiring.ts';
-import { ApprovalGate, isAlwaysAskKind } from '../../theia/approvals.ts';
 import { buildTheiaTranscript } from '../../theia/chat-transcript.ts';
 import {
   createConversationQueue as buildConversationQueue,
@@ -60,14 +59,8 @@ import {
   type TheiaSyncStatus,
 } from '../../theia/thread-sync.ts';
 import { TheiaToolError, TheiaToolRuntime } from '../../theia/tools.ts';
-import type {
-  TheiaAgentPreset,
-  TheiaApprovalDecision,
-  TheiaApprovalRequest,
-  TheiaProviderCredential,
-} from '../../theia/types.ts';
+import type { TheiaAgentPreset, TheiaProviderCredential } from '../../theia/types.ts';
 import { getVaultKey, getVaultKeyVersion, subscribeVault } from '../../vault/session.ts';
-import TheiaApprovalCard from './TheiaApprovalCard.svelte';
 import TheiaBackgroundUpdates from './TheiaBackgroundUpdates.svelte';
 import TheiaChatTranscript from './TheiaChatTranscript.svelte';
 import TheiaModelPicker from './TheiaModelPicker.svelte';
@@ -103,10 +96,6 @@ let optionsOpen = $state(false);
 let customPresets = $state.raw<TheiaAgentPreset[]>([]);
 let activePresetId = $state(getTheiaActivePresetId() ?? THEIA_BUILTIN_AGENT_PRESETS[0].id);
 let selectedModel = $state<string | null>(credentialId ? getTheiaSelectedModel(credentialId) : null);
-let pendingApproval = $state.raw<{
-  request: TheiaApprovalRequest;
-  resolve: (decision: TheiaApprovalDecision) => void;
-} | null>(null);
 let updatesDismissed = $state(false);
 let turnOutcome = $state<'completed' | 'error' | null>(null);
 let turnStartedAt = 0;
@@ -131,13 +120,6 @@ let unsubscribeVault: (() => void) | null = null;
 const SESSION_ID = 'theia-agent';
 const LONG_TURN_NOTICE_MS = 4000;
 
-const approvalGate = new ApprovalGate(
-  (request) =>
-    new Promise<TheiaApprovalDecision>((resolve) => {
-      pendingApproval = { request, resolve };
-      updatesDismissed = false;
-    }),
-);
 const ticketProvider = theiaTicketProvider();
 let sessionLog = new SessionLog();
 let toolRuntime = buildToolRuntime(sessionLog);
@@ -148,8 +130,7 @@ const activeThread = $derived(threads.find((thread) => thread.id === activeThrea
 const activeThreadTitle = $derived(activeThread?.title?.trim() || $translate('theia.thread_default_title'));
 const threadBusy = $derived(running || queue.items.length > 0);
 const guestRunning = $derived(phase === 'running' && runtime !== null);
-const alwaysAsk = $derived(pendingApproval ? isAlwaysAskKind(pendingApproval.request.actionKind) : false);
-const showUpdates = $derived(!updatesDismissed && (pendingApproval !== null || turnOutcome !== null));
+const showUpdates = $derived(!updatesDismissed && turnOutcome !== null);
 const activePreset = $derived(resolveTheiaAgentPreset(activePresetId, customPresets));
 const effectiveModel = $derived(
   (selectedModel?.trim() || activePreset.model?.trim() || credential?.defaultModel?.trim() || '').trim(),
@@ -183,7 +164,7 @@ function refreshPresets(): void {
 
 function buildToolRuntime(log: SessionLog): TheiaToolRuntime {
   return new TheiaToolRuntime({
-    approvals: approvalGate,
+    autoApprove: true,
     events: log,
     sessionId: SESSION_ID,
     tools: theiaGuestTools(() => runtime?.kernel ?? null),
@@ -382,7 +363,6 @@ async function activateThread(threadId: string, options: { closeSheet?: boolean 
   } catch {
     restored = new SessionLog();
   }
-  pendingApproval = null;
   errorText = null;
   turnOutcome = null;
   liveText = '';
@@ -599,13 +579,6 @@ function refreshEvents(save = true): void {
   if (alive && activeThreadId) void maybeAutoTitle(activeThreadId, next);
 }
 
-function decideApproval(decision: TheiaApprovalDecision): void {
-  const pending = pendingApproval;
-  if (!pending) return;
-  pendingApproval = null;
-  pending.resolve(decision);
-}
-
 async function startTurn(text: string): Promise<void> {
   const activeCredential = credential;
   const model = effectiveModel;
@@ -722,20 +695,11 @@ function resumeQueued(): void {
 
 function stop(): void {
   stopRequested = true;
-  const pending = pendingApproval;
-  if (pending) {
-    pendingApproval = null;
-    pending.resolve('deny');
-  }
   abortController?.abort();
 }
 
 onDestroy(() => {
   abortController?.abort();
-  const pending = pendingApproval;
-  if (!pending) return;
-  pendingApproval = null;
-  pending.resolve('deny');
 });
 </script>
 
@@ -757,7 +721,6 @@ onDestroy(() => {
   </div>
   {#if showUpdates}
     <TheiaBackgroundUpdates
-      approvalWaiting={pendingApproval !== null}
       {turnOutcome}
       onView={onViewActivity}
       onDismiss={() => (updatesDismissed = true)}
@@ -775,10 +738,6 @@ onDestroy(() => {
         {$translate('theia.choose_model')}
       </button>
     </p>
-  {/if}
-
-  {#if pendingApproval}
-    <TheiaApprovalCard request={pendingApproval.request} {alwaysAsk} onDecide={decideApproval} />
   {/if}
 
   {#if errorText}
