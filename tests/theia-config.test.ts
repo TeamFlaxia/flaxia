@@ -22,6 +22,7 @@ import {
   theiaHostDevices,
   theiaImageUrl,
   theiaWispServers,
+  theiaWispServerWithTicket,
 } from '../src/lib/theia/config.ts';
 import { isDataDiskResetError } from '../src/lib/theia/disk-errors.ts';
 import { theiaDiskResetOptions } from '../src/lib/theia/os-settings.ts';
@@ -95,6 +96,15 @@ describe('image and Wisp overrides', () => {
       'wss://b.example/',
     ]);
     assert.deepEqual(theiaWispServers(','), ['wss://wisp.flaxia.app/']);
+  });
+
+  it('attaches the Wisp ticket as a query parameter', () => {
+    assert.equal(
+      theiaWispServerWithTicket('wss://wisp.flaxia.app/', 'v1.abc.sig'),
+      'wss://wisp.flaxia.app/?ticket=v1.abc.sig',
+    );
+    assert.equal(theiaWispServerWithTicket('wss://wisp.example/ws?x=1', 'tkt'), 'wss://wisp.example/ws?x=1&ticket=tkt');
+    assert.equal(theiaWispServerWithTicket('wss://wisp.example/', '  '), 'wss://wisp.example/');
   });
 });
 

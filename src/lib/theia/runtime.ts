@@ -27,6 +27,7 @@ import {
   THEIA_NET_ROUTES,
   theiaCpus,
   theiaDiskName,
+  theiaWispServerWithTicket,
 } from './config.ts';
 import { isDataDiskResetError } from './disk-errors.ts';
 import { DiskLock } from './disk-lock.ts';
@@ -67,6 +68,32 @@ export class TheiaRuntime {
 
   get status(): TheiaStatus {
     return this.#status;
+  }
+
+  /** Ask the Pages API for a Wisp ticket and attach it to the server URLs. */
+  async #resolveWispServers(): Promise<string[]> {
+    const configured = [...this.#wispServers];
+    let ticket = '';
+    let advertised = '';
+    try {
+      const response = await fetch('/api/theia/wisp-ticket', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (response.ok) {
+        const data = (await response.json().catch(() => null)) as { ticket?: unknown; wispUrl?: unknown } | null;
+        if (data && typeof data.ticket === 'string') ticket = data.ticket.trim();
+        if (data && typeof data.wispUrl === 'string') advertised = data.wispUrl.trim();
+      } else {
+        this.log(`Wisp ticket unavailable (HTTP ${response.status}); guest networking may be offline.`);
+      }
+    } catch {
+      this.log('Wisp ticket unavailable; guest networking may be offline.');
+    }
+    const servers = advertised && !configured.includes(advertised) ? [advertised, ...configured] : configured;
+    if (!ticket) return servers;
+    return servers.map((server) => theiaWispServerWithTicket(server, ticket));
   }
 
   /** The running kernel, for guest commands. Null while it boots or after it stops. */
@@ -133,6 +160,10 @@ export class TheiaRuntime {
         return;
       }
       this.setStatus('booting', 'Booting Flaxia Theia…');
+      // Wisp v1 authenticates the WebSocket upgrade with ?ticket=… (browsers
+      // cannot send headers on a WebSocket); without it the guest maps DNS
+      // names locally but every TCP stream fails to connect.
+      const wispServers = await this.#resolveWispServers();
       const name = theiaDiskName(this.#accountId);
       const disk = (): DataDiskSpec => ({
         kind: 'data',
@@ -153,7 +184,7 @@ export class TheiaRuntime {
         // Headless workspace: no guest display, virtio-gpu, GL or Vulkan.
         net: {
           kind: 'net' as const,
-          backend: { kind: 'wisp' as const, servers: this.#wispServers, routes: { ...THEIA_NET_ROUTES } },
+          backend: { kind: 'wisp' as const, servers: wispServers, routes: { ...THEIA_NET_ROUTES } },
         },
         onProgress: (progress: BootProgress) => this.onProgress(progress),
         log: (line: string) => this.log(line),

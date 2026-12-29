@@ -152,3 +152,20 @@ export function theiaWispServers(override?: string): string[] {
     .filter(Boolean);
   return servers.length ? servers : [...THEIA_WISP_SERVERS];
 }
+
+/**
+ * Attach the short-lived Wisp ticket to a server URL. The browser WebSocket
+ * handshake cannot carry custom headers, so the Wisp v1 upgrade authenticates
+ * with `?ticket=…` (docs/wisp.md §4).
+ */
+export function theiaWispServerWithTicket(server: string, ticket: string): string {
+  const trimmed = ticket.trim();
+  if (!trimmed) return server;
+  try {
+    const url = new URL(server);
+    url.searchParams.set('ticket', trimmed);
+    return url.toString();
+  } catch {
+    return server;
+  }
+}
