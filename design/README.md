@@ -33,6 +33,12 @@ npx flaxia-design update --force                      # scan 範囲が広がっ�
 
 - `src/lib/pdfjs.generated.ts` — 生成物（`color()` などを含む）
 
+## アセット
+
+- `public/theia/frost-cloud.svg` — affectUI Frost Cloud (MIT) のイラストをそのまま
+  コピーしたコンテンツ素材。イラスト内部のパレットは UI の色トークンではなく
+  コンテンツ（投稿メディア等と同じ扱い）なので、UI カラーの scan 対象外とする。
+
 ## エージェントスキル
 
 パッケージには 3 つのスキルが同梱されている:
