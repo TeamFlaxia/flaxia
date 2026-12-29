@@ -1529,7 +1529,36 @@ test('the post modal keeps the composer open while a confirm dialog is on top', 
     // Escape on the stacked confirm dialog (focus it explicitly: headless
     // key delivery without a focused element is flaky on CI).
     await page.locator('.fx-confirm-overlay .fx-confirm__actions button').first().focus();
+    await page.evaluate(() => {
+      window.__t14keys = [];
+      window.addEventListener('keydown', (event) => {
+        const el = event.target;
+        window.__t14keys.push({ key: event.key, target: el?.className || el?.tagName || 'none' });
+      });
+    });
+    console.error(
+      '[t14] before',
+      JSON.stringify(
+        await page.evaluate(() => ({
+          active: document.activeElement?.className || document.activeElement?.tagName,
+          confirm: Boolean(document.querySelector('.fx-confirm-overlay')),
+          modal: Boolean(document.querySelector('.post-modal-overlay')),
+        })),
+      ),
+    );
     await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    console.error(
+      '[t14] after',
+      JSON.stringify(
+        await page.evaluate(() => ({
+          active: document.activeElement?.className || document.activeElement?.tagName,
+          confirm: Boolean(document.querySelector('.fx-confirm-overlay')),
+          modal: Boolean(document.querySelector('.post-modal-overlay')),
+          keys: window.__t14keys,
+        })),
+      ),
+    );
     await page.waitForSelector('.fx-confirm-overlay', { state: 'detached', timeout: 10_000 });
     assert.ok(
       await page.waitForSelector('.post-modal-overlay', { state: 'attached', timeout: 5_000 }),
