@@ -7,6 +7,7 @@ import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
 import { groupTheiaTranscriptEntries, type TheiaTranscriptEntry } from '../../theia/chat-transcript.ts';
 import { buildTheiaThinkingItems } from '../../theia/thinking-timeline.ts';
+import TheiaChatContent from './TheiaChatContent.svelte';
 import TheiaFrostCloud from './TheiaFrostCloud.svelte';
 import TheiaThinkingPanel from './TheiaThinkingPanel.svelte';
 
@@ -155,7 +156,7 @@ onDestroy(() => {
           <TheiaFrostCloud size={26} />
         </span>
         <div class="theia-assistant-bubble">
-          <p class="theia-assistant-text">{group.entry.text}</p>
+          <TheiaChatContent text={group.entry.text} variant="assistant" />
         </div>
       </div>
     {/if}
@@ -175,7 +176,7 @@ onDestroy(() => {
         <TheiaFrostCloud size={26} />
       </span>
       <div class="theia-assistant-bubble">
-        <p class="theia-assistant-text">{liveText}</p>
+        <TheiaChatContent text={liveText} variant="assistant" />
       </div>
     </div>
   {/if}
@@ -269,8 +270,7 @@ onDestroy(() => {
     background: var(--bg-tertiary);
     padding: 12px 16px;
   }
-  .theia-user-text,
-  .theia-assistant-text {
+  .theia-user-text {
     margin: 0;
     color: var(--text-primary);
     font-size: 0.95rem;

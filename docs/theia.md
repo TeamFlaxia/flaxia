@@ -120,8 +120,11 @@
   collapsible thinking timeline with concise tool/step labels and a pill composer (plus button
   opens the options tray with the model/preset pickers, circular send/stop
   button, `Message` placeholder), preserving abort, approvals, streaming and
-  model-error handling. The options tray has pill **model** and **agent preset**
-  pickers:
+  model-error handling. Assistant and live messages that contain ChatML markers
+  (`<|im_start|>role … <|im_end|>`) render as calm role-labelled escaped blocks
+  with the raw tokens hidden and streaming-incomplete turns supported; plain
+  text without markers keeps the ordinary bubble markup. The options tray has
+  pill **model** and **agent preset** pickers:
   - the model picker fetches the active connection's provider model list
     through the Wisp forwarder (`/models` family: OpenCode Go
     `openai/v1/models`, CommandCode/OpenRouter/BYOM `models`), supports
