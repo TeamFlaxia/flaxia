@@ -12,7 +12,7 @@ export function getReplyStyle(): ReplyStyle {
   try {
     const stored = localStorage.getItem(REPLY_STYLE_KEY);
     // Replies are always a nested Twitter-style tree now; rewrite any legacy
-    // stored preference ('2ch' or otherwise) so it does not linger.
+    // stored preference so it does not linger.
     if (stored !== null && stored !== 'twitter') {
       try {
         localStorage.setItem(REPLY_STYLE_KEY, 'twitter');
