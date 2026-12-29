@@ -9,8 +9,8 @@
 interface Props {
   /** Fill the whole illustration with the sky gradient; false leaves the cloud on a transparent background */
   background?: boolean;
-  /** "blue": a blue-to-cyan sky · "orange": a red-to-orange sky */
-  color?: 'blue' | 'orange';
+  /** "flaxia": a Flaxia green sky · "orange": a red-to-orange sky */
+  color?: 'flaxia' | 'orange';
   /** The eyes follow the pointer while it's over the illustration */
   followPointer?: boolean;
   /** Square frame size in px; the illustration fills the box */
@@ -51,7 +51,7 @@ const about = (x: number, y: number, t: string) => `translate(${x} ${y}) ${t} tr
 
 let {
   background = true,
-  color = 'blue',
+  color = 'flaxia',
   followPointer = true,
   size = 50,
   decorative = true,

@@ -3,25 +3,25 @@
   https://www.affectui.com/r/frost-cloud
 
   This is a content asset under public/, excluded from the UI colour-token
-  scan in design.config.json: the illustration palette (blue or red-orange sky
-  via data-color="orange", plus dark-mode sky) is content, not UI tokens.
+  scan in design.config.json: the illustration palette (Flaxia green or red-orange
+  sky via data-color="orange", plus dark-mode sky) is content, not UI tokens.
 */
-/* Palette as variables – blue, or red-orange via data-color="orange" */
+/* Palette as variables – Flaxia green, or red-orange via data-color="orange" */
 .ui-fc {
-  --ui-fc-sky-top: #2475ea;
-  --ui-fc-sky-bottom: #4ac8f5;
-  --ui-fc-sky-light: rgba(110, 225, 255, 0.55);
+  --ui-fc-sky-top: #16a34a;
+  --ui-fc-sky-bottom: #86efac;
+  --ui-fc-sky-light: rgba(190, 242, 100, 0.5);
   --ui-fc-white: #ffffff;
-  --ui-fc-frost: #eef8ff;
-  --ui-fc-tint: rgba(70, 165, 235, 0.2);
-  --ui-fc-hole-1: #3aaef2;
-  --ui-fc-hole-2: #62cdfa;
-  --ui-fc-eye-drop: rgba(40, 130, 210, 0.1);
-  --ui-fc-eye-shade: rgba(10, 90, 190, 0.24);
-  --ui-fc-halo: rgba(30, 150, 255, 0.2);
-  --ui-fc-edge: rgba(20, 120, 240, 0.4);
-  --ui-fc-shadow: rgba(10, 90, 200, 0.55);
-  --ui-fc-ground: rgba(10, 80, 190, 0.4);
+  --ui-fc-frost: #f0fdf4;
+  --ui-fc-tint: rgba(34, 197, 94, 0.2);
+  --ui-fc-hole-1: #22c55e;
+  --ui-fc-hole-2: #4ade80;
+  --ui-fc-eye-drop: rgba(22, 163, 74, 0.1);
+  --ui-fc-eye-shade: rgba(21, 128, 61, 0.24);
+  --ui-fc-halo: rgba(34, 197, 94, 0.2);
+  --ui-fc-edge: rgba(22, 163, 74, 0.4);
+  --ui-fc-shadow: rgba(21, 128, 61, 0.55);
+  --ui-fc-ground: rgba(20, 83, 45, 0.4);
   position: relative;
   display: grid;
   place-items: center;
@@ -91,10 +91,10 @@
 
 /* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> – a deeper sky */
 :where(.dark, [data-theme="dark"]) .ui-fc {
-  --ui-fc-sky-top: #1659c8;
-  --ui-fc-sky-bottom: #2aa6e6;
-  --ui-fc-sky-light: rgba(90, 205, 255, 0.45);
-  --ui-fc-ground: rgba(5, 50, 140, 0.5);
+  --ui-fc-sky-top: #166534;
+  --ui-fc-sky-bottom: #22c55e;
+  --ui-fc-sky-light: rgba(134, 239, 172, 0.45);
+  --ui-fc-ground: rgba(20, 83, 45, 0.5);
 }
 :where(.dark, [data-theme="dark"]) .ui-fc[data-color="orange"] {
   --ui-fc-sky-top: #bf2722;
