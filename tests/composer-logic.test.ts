@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { DAY_MS, formatLocalDateTimeInput, localInputToIso, MAX_POLL_DURATION_MS } from '../src/lib/calendar.ts';
 import {
   buildPollData,
   canSubmit,
@@ -9,6 +10,8 @@ import {
   MAX_MEDIA_FILE_BYTES,
   parseComposerAutosave,
   parseComposerDrafts,
+  validatePollEndsAt,
+  validateScheduledAt,
   validateSubmission,
 } from '../src/lib/composer/logic.ts';
 
@@ -51,6 +54,25 @@ describe('composer logic (shared with the Svelte rewrite)', () => {
         poll: { question: 'q', options: ['a', 'b'], duration: '86400000' },
       };
       assert.deepEqual(parseComposerAutosave(withPoll), withPoll);
+    });
+
+    it('accepts poll endsAt and scheduledAt extensions but rejects bad types', () => {
+      const extended = {
+        text: 'x',
+        savedAt: 1,
+        scheduledAt: '2026-12-30T09:00:00.000Z',
+        poll: { question: 'q', options: ['a', 'b'], duration: '86400000', endsAt: '2026-12-31T09:00:00.000Z' },
+      };
+      assert.deepEqual(parseComposerAutosave(extended), extended);
+      assert.equal(parseComposerAutosave({ text: 'x', savedAt: 1, scheduledAt: 42 }), null);
+      assert.equal(
+        parseComposerAutosave({
+          text: 'x',
+          savedAt: 1,
+          poll: { question: 'q', options: ['a', 'b'], duration: '86400000', endsAt: 42 },
+        }),
+        null,
+      );
     });
   });
 
@@ -110,6 +132,61 @@ describe('composer logic (shared with the Svelte rewrite)', () => {
         endsAt: new Date(1000).toISOString(),
       });
     });
+
+    it('uses an explicit local or ISO endsAt when provided', () => {
+      const now = Date.parse('2026-12-29T00:00:00.000Z');
+      const targetMs = now + 2 * DAY_MS;
+      const local = formatLocalDateTimeInput(new Date(targetMs));
+      const poll = buildPollData({
+        active: true,
+        question: 'When?',
+        options: ['a', 'b'],
+        durationMs: 1000,
+        endsAt: local,
+        now,
+      });
+      assert.equal(poll?.endsAt, localInputToIso(local));
+      const isoPoll = buildPollData({
+        active: true,
+        question: 'When?',
+        options: ['a', 'b'],
+        endsAt: new Date(targetMs).toISOString(),
+        now,
+      });
+      assert.equal(isoPoll?.endsAt, new Date(targetMs).toISOString());
+    });
+
+    it('rejects past, invalid, and more-than-a-year poll end times', () => {
+      const now = Date.parse('2026-12-29T00:00:00.000Z');
+      const base = { active: true, question: 'q', options: ['a', 'b'], now };
+      assert.equal(buildPollData({ ...base, endsAt: new Date(now - 1000).toISOString() }), null);
+      assert.equal(buildPollData({ ...base, endsAt: 'not-a-date' }), null);
+      assert.equal(buildPollData({ ...base, endsAt: new Date(now + MAX_POLL_DURATION_MS + 1000).toISOString() }), null);
+      assert.deepEqual(validatePollEndsAt('not-a-date', now), { key: 'poll.error_ends_invalid' });
+      assert.deepEqual(validatePollEndsAt(new Date(now).toISOString(), now), { key: 'poll.error_ends_past' });
+      assert.deepEqual(validatePollEndsAt(new Date(now + MAX_POLL_DURATION_MS + 1000).toISOString(), now), {
+        key: 'poll.error_ends_too_far',
+      });
+      assert.equal(validatePollEndsAt(new Date(now + DAY_MS).toISOString(), now), null);
+    });
+  });
+
+  describe('validateScheduledAt', () => {
+    const now = Date.parse('2026-12-29T00:00:00.000Z');
+
+    it('treats empty values as immediate publishing', () => {
+      assert.equal(validateScheduledAt(null, now), null);
+      assert.equal(validateScheduledAt(undefined, now), null);
+      assert.equal(validateScheduledAt('   ', now), null);
+    });
+
+    it('accepts future instants and rejects past or invalid ones', () => {
+      assert.equal(validateScheduledAt(new Date(now + DAY_MS).toISOString(), now), null);
+      assert.deepEqual(validateScheduledAt(new Date(now - 1).toISOString(), now), {
+        key: 'composer.error_schedule_past',
+      });
+      assert.deepEqual(validateScheduledAt('garbage', now), { key: 'composer.error_schedule_invalid' });
+    });
   });
 
   describe('validateSubmission', () => {
@@ -147,6 +224,44 @@ describe('composer logic (shared with the Svelte rewrite)', () => {
       const large = { size: MAX_MEDIA_FILE_BYTES - 1 };
       assert.deepEqual(
         validateSubmission({ selectedFile: null, selectedMedia: [large, large, large], maxMediaAttachments: 10 }),
+        { key: 'composer.error_total_too_large', max: 50 },
+      );
+    });
+
+    it('counts a poll image against the attachment limit and per-file cap', () => {
+      assert.equal(
+        validateSubmission({
+          selectedFile: null,
+          selectedMedia: [within, within],
+          pollImage: within,
+          maxMediaAttachments: 3,
+        }),
+        null,
+      );
+      assert.deepEqual(
+        validateSubmission({
+          selectedFile: null,
+          selectedMedia: [within, within],
+          pollImage: within,
+          maxMediaAttachments: 2,
+        }),
+        { key: 'composer.error_too_many_media', max: 2 },
+      );
+      assert.deepEqual(
+        validateSubmission({ selectedFile: null, selectedMedia: [], pollImage: tooBig, maxMediaAttachments: 4 }),
+        { key: 'composer.error_file_too_large' },
+      );
+    });
+
+    it('counts a poll image toward the total attachment size', () => {
+      const large = { size: MAX_MEDIA_FILE_BYTES - 1 };
+      assert.deepEqual(
+        validateSubmission({
+          selectedFile: null,
+          selectedMedia: [large, large],
+          pollImage: large,
+          maxMediaAttachments: 10,
+        }),
         { key: 'composer.error_total_too_large', max: 50 },
       );
     });
