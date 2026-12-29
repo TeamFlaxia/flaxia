@@ -118,9 +118,18 @@ let syncMetaStore: TheiaSyncMetaStore | null = null;
 let syncInFlight: Promise<void> | null = null;
 let pushTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubscribeVault: (() => void) | null = null;
+let cachedUiPrompt: string | null = null;
 
 const SESSION_ID = 'theia-agent';
 const LONG_TURN_NOTICE_MS = 4000;
+
+async function loadTheiaUiPrompt(): Promise<string> {
+  if (cachedUiPrompt === null) {
+    const { getTheiaOpenUiPrompt } = await import('../../theia/openui/prompt.ts');
+    cachedUiPrompt = getTheiaOpenUiPrompt();
+  }
+  return cachedUiPrompt;
+}
 
 const ticketProvider = theiaTicketProvider();
 let sessionLog = new SessionLog();
@@ -617,6 +626,7 @@ async function startTurn(text: string): Promise<void> {
   abortController = controller;
   let failed = false;
   try {
+    const uiPrompt = preset.ui === true ? await loadTheiaUiPrompt() : undefined;
     const result = await agent.runTurn({
       userText: text,
       credential: activeCredential,
@@ -624,6 +634,7 @@ async function startTurn(text: string): Promise<void> {
       systemPrompt: preset.systemPrompt,
       allowedTools: preset.tools,
       maxSteps: preset.maxSteps,
+      ...(uiPrompt ? { uiPrompt } : {}),
       sessionId: theiaSessionIdForThread(activeThreadId),
       signal: controller.signal,
       onTextDelta: (delta) => {
@@ -716,6 +727,26 @@ function submit(): void {
   void startTurn(text);
 }
 
+function handleUiAssistant(text: string): void {
+  const message = text.trim();
+  if (!message) return;
+  if (running || queue.paused) {
+    queue = enqueueMessage(queue, message);
+    return;
+  }
+  if (queue.items.length > 0) {
+    queue = enqueueMessage(queue, message);
+    pumpQueue();
+    return;
+  }
+  if (!credential) return;
+  if (!effectiveModel) {
+    errorText = $translate('theia.model_required_hint');
+    return;
+  }
+  void startTurn(message);
+}
+
 function removeFromQueue(id: number): void {
   queue = removeQueuedMessage(queue, id);
 }
@@ -758,7 +789,7 @@ onDestroy(() => {
       onDismiss={() => (updatesDismissed = true)}
     />
   {/if}
-  <TheiaChatTranscript entries={transcript} {liveText} {running} />
+  <TheiaChatTranscript entries={transcript} {liveText} {running} onUiAssistant={handleUiAssistant} />
   {#if turnStats}
     <div class="theia-turn-stats" role="status" aria-live="polite">
       {$translate('theia.stats_speed', { speed: turnStats.speed ?? '—' })} · {$translate(

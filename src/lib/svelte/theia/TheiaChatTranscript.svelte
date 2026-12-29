@@ -7,18 +7,20 @@ import { translate } from '../../i18n-svelte.ts';
 import { iconMarkup } from '../../icons.ts';
 import { groupTheiaTranscriptEntries, type TheiaTranscriptEntry } from '../../theia/chat-transcript.ts';
 import { buildTheiaThinkingItems } from '../../theia/thinking-timeline.ts';
-import TheiaChatContent from './TheiaChatContent.svelte';
 import TheiaFrostCloud from './TheiaFrostCloud.svelte';
+import TheiaMessageContent from './TheiaMessageContent.svelte';
 import TheiaThinkingPanel from './TheiaThinkingPanel.svelte';
 
 let {
   entries,
   liveText,
   running,
+  onUiAssistant,
 }: {
   entries: TheiaTranscriptEntry[];
   liveText: string;
   running: boolean;
+  onUiAssistant?: (text: string) => void;
 } = $props();
 
 const liveLogs = $derived.by(() => {
@@ -156,7 +158,12 @@ onDestroy(() => {
           <TheiaFrostCloud size={26} />
         </span>
         <div class="theia-assistant-bubble">
-          <TheiaChatContent text={group.entry.text} variant="assistant" />
+          <TheiaMessageContent
+            text={group.entry.text}
+            variant="assistant"
+            streaming={false}
+            onAssistant={onUiAssistant}
+          />
         </div>
       </div>
     {/if}
@@ -176,7 +183,12 @@ onDestroy(() => {
         <TheiaFrostCloud size={26} />
       </span>
       <div class="theia-assistant-bubble">
-        <TheiaChatContent text={liveText} variant="assistant" />
+        <TheiaMessageContent
+          text={liveText}
+          variant="assistant"
+          streaming={running}
+          onAssistant={onUiAssistant}
+        />
       </div>
     </div>
   {/if}

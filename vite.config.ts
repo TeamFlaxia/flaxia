@@ -37,6 +37,7 @@ export default defineConfig({
           if (id.includes('/katex/')) return 'katex';
           if (id.includes('/jszip/')) return 'jszip';
           if (id.includes('/markdown-it/')) return 'markdown';
+          if (id.includes('/node_modules/@openuidev/lang-core/')) return 'openui';
           if (['dompurify', 'fflate', 'nanoid'].some((pkg) => id.includes(`/node_modules/${pkg}/`))) {
             return 'vendor';
           }
