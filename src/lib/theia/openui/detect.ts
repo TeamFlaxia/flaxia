@@ -1,6 +1,14 @@
 // Pure OpenUI segment detection for Theia assistant text. Splits fenced
 // ```openui-lang``` blocks (or a bare whole-response program) out of prose.
-export type OpenUiSegment = { kind: 'text'; text: string } | { kind: 'openui'; source: string; closed: boolean };
+export type OpenUiOpenSegment = {
+  kind: 'openui';
+  source: string;
+  closed: boolean;
+  fenced: boolean;
+};
+export type OpenUiSegment = { kind: 'text'; text: string } | OpenUiOpenSegment;
+
+export type OpenUiRenderDecision = 'widget' | 'fallback' | 'hidden';
 
 interface LineSlice {
   start: number;
@@ -81,7 +89,7 @@ export function splitOpenUiSegments(text: string, options?: { streaming?: boolea
     const contentEnd = close ? close.start : text.length;
     let source = text.slice(line.end, contentEnd);
     if (close) source = source.replace(/(?:\r\n|\n|\r)$/, '');
-    segments.push({ kind: 'openui', source, closed: close !== null });
+    segments.push({ kind: 'openui', source, closed: close !== null, fenced: true });
     if (!close) {
       textStart = text.length;
       break;
@@ -93,9 +101,27 @@ export function splitOpenUiSegments(text: string, options?: { streaming?: boolea
   const rest = text.slice(textStart);
   if (rest) segments.push({ kind: 'text', text: rest });
   if (!sawFence && isBareOpenUiProgram(text)) {
-    return [{ kind: 'openui', source: text.trim(), closed: true }];
+    return [{ kind: 'openui', source: text.trim(), closed: true, fenced: false }];
   }
   return segments;
+}
+
+// Decide how an openui segment should render for the current streaming state:
+// - fenced + unclosed: hidden while streaming; safe fallback source once the
+//   turn ends without a closing fence.
+// - fenced + closed: render the widget (with streaming=false) as soon as the
+//   closing fence arrives.
+// - bare program: hidden until the turn completes, then render the widget.
+export function openUiRenderDecision(segment: OpenUiOpenSegment, streaming: boolean): OpenUiRenderDecision {
+  if (segment.fenced) {
+    if (!segment.closed) return streaming ? 'hidden' : 'fallback';
+    return 'widget';
+  }
+  return streaming ? 'hidden' : 'widget';
+}
+
+export function shouldRenderOpenUiSegment(segment: OpenUiOpenSegment, streaming: boolean): boolean {
+  return openUiRenderDecision(segment, streaming) === 'widget';
 }
 
 export function hasOpenUiProgram(text: string, options?: { streaming?: boolean }): boolean {

@@ -9,7 +9,12 @@ import { createParser, createStreamingParser } from '@openuidev/lang-core';
 import { TheiaAgent } from '../src/lib/theia/agent.ts';
 import { SessionLog } from '../src/lib/theia/events.ts';
 import type { TheiaModelRequest, TheiaModelStreamEvent } from '../src/lib/theia/model-client.ts';
-import { hasOpenUiProgram, splitOpenUiSegments } from '../src/lib/theia/openui/detect.ts';
+import {
+  hasOpenUiProgram,
+  openUiRenderDecision,
+  shouldRenderOpenUiSegment,
+  splitOpenUiSegments,
+} from '../src/lib/theia/openui/detect.ts';
 import {
   getTheiaOpenUiLibrary,
   getTheiaOpenUiLibrarySchema,
@@ -158,7 +163,7 @@ describe('OpenUI segment detection', () => {
     const input = 'Before\n```openui-lang\nroot = Card([])\n```\nAfter';
     assert.deepEqual(splitOpenUiSegments(input), [
       { kind: 'text', text: 'Before\n' },
-      { kind: 'openui', source: 'root = Card([])', closed: true },
+      { kind: 'openui', source: 'root = Card([])', closed: true, fenced: true },
       { kind: 'text', text: 'After' },
     ]);
     assert.equal(hasOpenUiProgram(input), true);
@@ -168,9 +173,9 @@ describe('OpenUI segment detection', () => {
     const input = 'A\n~~~OPENUI-LANG\nroot = Card([])\n~~~\nB\n````openui-lang\nroot = Col([])\n````\nC';
     assert.deepEqual(splitOpenUiSegments(input), [
       { kind: 'text', text: 'A\n' },
-      { kind: 'openui', source: 'root = Card([])', closed: true },
+      { kind: 'openui', source: 'root = Card([])', closed: true, fenced: true },
       { kind: 'text', text: 'B\n' },
-      { kind: 'openui', source: 'root = Col([])', closed: true },
+      { kind: 'openui', source: 'root = Col([])', closed: true, fenced: true },
       { kind: 'text', text: 'C' },
     ]);
   });
@@ -178,14 +183,16 @@ describe('OpenUI segment detection', () => {
   it('returns an unclosed openui segment while streaming', () => {
     assert.deepEqual(splitOpenUiSegments('Here:\n```openui-lang\nroot = Card([', { streaming: true }), [
       { kind: 'text', text: 'Here:\n' },
-      { kind: 'openui', source: 'root = Card([', closed: false },
+      { kind: 'openui', source: 'root = Card([', closed: false, fenced: true },
     ]);
-    assert.deepEqual(splitOpenUiSegments('```openui-lang'), [{ kind: 'openui', source: '', closed: false }]);
+    assert.deepEqual(splitOpenUiSegments('```openui-lang'), [
+      { kind: 'openui', source: '', closed: false, fenced: true },
+    ]);
   });
 
   it('detects a bare whole-response program but not prose or other fenced code', () => {
     const bare = 'root = Card([title])\ntitle = Title("Hi")';
-    assert.deepEqual(splitOpenUiSegments(bare), [{ kind: 'openui', source: bare, closed: true }]);
+    assert.deepEqual(splitOpenUiSegments(bare), [{ kind: 'openui', source: bare, closed: true, fenced: false }]);
     assert.equal(hasOpenUiProgram(bare), true);
     assert.deepEqual(splitOpenUiSegments('root = 2 is a math fact'), [
       { kind: 'text', text: 'root = 2 is a math fact' },
@@ -196,6 +203,25 @@ describe('OpenUI segment detection', () => {
     assert.deepEqual(splitOpenUiSegments('Prose first\nroot = Card([])'), [
       { kind: 'text', text: 'Prose first\nroot = Card([])' },
     ]);
+  });
+
+  it('gates rendering: fenced hidden until closed, bare only on completion, unclosed fallback', () => {
+    const unclosed = { kind: 'openui' as const, source: 'root = Card([', closed: false, fenced: true };
+    assert.equal(openUiRenderDecision(unclosed, true), 'hidden');
+    assert.equal(openUiRenderDecision(unclosed, false), 'fallback');
+    assert.equal(shouldRenderOpenUiSegment(unclosed, true), false);
+    assert.equal(shouldRenderOpenUiSegment(unclosed, false), false);
+
+    const closed = { kind: 'openui' as const, source: 'root = Card([])', closed: true, fenced: true };
+    assert.equal(openUiRenderDecision(closed, true), 'widget');
+    assert.equal(openUiRenderDecision(closed, false), 'widget');
+    assert.equal(shouldRenderOpenUiSegment(closed, true), true);
+
+    const bare = { kind: 'openui' as const, source: 'root = Card([])', closed: true, fenced: false };
+    assert.equal(openUiRenderDecision(bare, true), 'hidden');
+    assert.equal(openUiRenderDecision(bare, false), 'widget');
+    assert.equal(shouldRenderOpenUiSegment(bare, true), false);
+    assert.equal(shouldRenderOpenUiSegment(bare, false), true);
   });
 });
 

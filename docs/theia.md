@@ -123,7 +123,16 @@
   model-error handling. Assistant and live messages that contain ChatML markers
   (`<|im_start|>role … <|im_end|>`) render as calm role-labelled escaped blocks
   with the raw tokens hidden and streaming-incomplete turns supported; plain
-  text without markers keeps the ordinary bubble markup. The options tray has
+  assistant text without markers renders safe Markdown (headings, paragraphs
+  and single-newline breaks, emphasis/strikethrough, inline and fenced/indented
+  code, blockquotes, nested ordered/unordered lists, rules, links and tables)
+  through the pure AST parser `src/lib/theia/markdown.ts` and
+  `TheiaMarkdown.svelte` — raw HTML stays escaped text and links are restricted
+  to `http:`/`https:`/`mailto:`; user messages stay plain text. Assistant rows
+  have no left avatar; while a turn is generating, a transparent Frost Cloud
+  (`background={false}`) shows as a compact tail at the end of the live
+  assistant bubble (or below the thinking timeline before text arrives). The
+  options tray has
   pill **model** and **agent preset** pickers:
   - the model picker fetches the active connection's provider model list
     through the Wisp forwarder (`/models` family: OpenCode Go
@@ -191,8 +200,10 @@
   `flaxia-openui-1`, root `Card`, JSON Schema/spec exports), `prompt.ts`
   (`flaxia-openui-1` system prompt via `generateSystemPrompt`, inline mode,
   bindings, builtin functions, bounded <= 16k chars), `detect.ts`
-  (`splitOpenUiSegments` / `hasOpenUiProgram` for fenced `openui-lang`,
-  tildes, streaming-unclosed fences and bare `root = Card(...)` responses), and
+  (`splitOpenUiSegments` / `hasOpenUiProgram` / `openUiRenderDecision` /
+  `shouldRenderOpenUiSegment` for fenced `openui-lang`, tildes,
+  streaming-unclosed fences and bare `root = Card(...)` responses; openui
+  segments carry `closed` and `fenced`), and
   `runtime.ts` (lazy-loaded pure session: streaming parser, store
   initialization from `stateDeclarations`, evaluated tree with reactive
   `StateField` bindings, bounded errors, no throws on malformed/partial input,
@@ -206,11 +217,18 @@
   `TheiaOpenUiMessage.svelte` lazily imports `runtime.ts` in an effect (so
   Standard chat never loads lang-core) and recursively renders the 16-component
   subset with design-token CSS; `TheiaMessageContent.svelte` splits fenced or
-  bare programs via `splitOpenUiSegments`, and `TheiaChatTranscript.svelte`
-  renders assistant history and live streaming bubbles through it while keeping
-  ChatML/plain-text rendering for text segments. Partial trees render while
-  streaming with a compact muted loader; malformed programs or runtime load
-  failures fall back to escaped `<pre class="theia-openui-fallback">` source.
+  bare programs via `splitOpenUiSegments` and gates each openui segment with
+  `openUiRenderDecision`, and `TheiaChatTranscript.svelte` renders assistant
+  history and live streaming bubbles through it while keeping safe Markdown
+  (`TheiaMarkdown.svelte` over `src/lib/theia/markdown.ts`) and ChatML block
+  rendering for text segments. Fenced ```openui-lang regions are hidden while
+  their fence is still open (no raw source, partial widget or loading box) and
+  render as the widget with `streaming={false}` once the closing fence arrives;
+  bare `root = ...` programs stay hidden during streaming and render when the
+  turn completes. A turn that ends with an unclosed fence shows escaped
+  `<pre class="theia-openui-fallback">` source instead of a partial interactive
+  render; malformed programs or runtime load failures also fall back to escaped
+  source (the runtime/renderer still support closed-fence partial trees).
   Interactive controls bind reactive fields (`Input`/`TextArea`/`Checkbox`/
   `Select`) and run `@Set`, `@Reset`, `@ToAssistant` (routed into the normal
   agent send/queue path), `@OpenUrl` and `@CopyToClipboard`. URL actions and

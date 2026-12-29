@@ -4,6 +4,7 @@
 // hidden. Streaming-incomplete turns render as soon as they have text.
 import { translate } from '../../i18n-svelte.ts';
 import { parseChatMl } from '../../theia/chatml.ts';
+import TheiaMarkdown from './TheiaMarkdown.svelte';
 
 let {
   text,
@@ -34,7 +35,7 @@ const segments = $derived(parsed.segments.filter((segment) => segment.text.lengt
   {#if variant === 'user'}
     <p class="theia-user-text">{text}</p>
   {:else}
-    <p class="theia-assistant-text">{text}</p>
+    <TheiaMarkdown text={text} />
   {/if}
 {:else if segments.length > 0}
   <div class="theia-chatml">
@@ -45,15 +46,20 @@ const segments = $derived(parsed.segments.filter((segment) => segment.text.lengt
         data-complete={segment.complete ? 'true' : 'false'}
       >
         <span class="theia-chatml__role">{roleLabel(segment.role, $translate)}</span>
-        <div class="theia-chatml__text">{segment.text}</div>
+        <div class="theia-chatml__text">
+          {#if variant === 'user'}
+            <p class="theia-user-text">{segment.text}</p>
+          {:else}
+            <TheiaMarkdown text={segment.text} />
+          {/if}
+        </div>
       </section>
     {/each}
   </div>
 {/if}
 
 <style>
-  .theia-user-text,
-  .theia-assistant-text {
+  .theia-user-text {
     margin: 0;
     color: var(--text-primary);
     font-size: 0.95rem;
@@ -111,7 +117,6 @@ const segments = $derived(parsed.segments.filter((segment) => segment.text.lengt
     color: var(--text-primary);
     font-size: 0.95rem;
     line-height: 1.5;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     word-break: break-word;
   }
