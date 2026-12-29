@@ -57,9 +57,10 @@ interface Props {
   currentUser?: CurrentUser | null;
   onDraftSaved?: () => void;
   quotedPost?: QuotedPost | null;
+  initialText?: string;
 }
 
-let { onPostCreated, currentUser = null, onDraftSaved, quotedPost = null }: Props = $props();
+let { onPostCreated, currentUser = null, onDraftSaved, quotedPost = null, initialText = '' }: Props = $props();
 let user = $state(currentUser);
 
 const SAVED_DRAFTS_KEY = 'flaxia.saved_drafts';
@@ -73,7 +74,7 @@ let filePreviewHost: HTMLDivElement;
 let mediaListHost: HTMLDivElement;
 let thumbnailImage: HTMLImageElement;
 
-let text = $state('');
+let text = $state(initialText);
 let submitting = $state(false);
 let errorText = $state('');
 let vaultNotice = $state('');

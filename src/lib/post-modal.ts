@@ -9,6 +9,7 @@ export function openPostModal(opts: {
   currentUser: { username: string; id?: string; display_name?: string; avatar_key?: string } | null | undefined;
   onPostCreated: (post: Post) => void;
   quotedPost?: QuotedPost | null;
+  initialText?: string;
 }): void {
   const target = document.createElement('div');
   // Mount after attaching so the composer can focus its textarea.
@@ -29,6 +30,7 @@ export function openPostModal(opts: {
     props: {
       currentUser: opts.currentUser ?? null,
       quotedPost: opts.quotedPost ?? null,
+      initialText: opts.initialText ?? '',
       onClose: close,
       onPostCreated: (post: Post) => {
         close();

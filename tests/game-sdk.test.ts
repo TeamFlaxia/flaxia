@@ -87,6 +87,38 @@ describe('FlaxiaGame', () => {
       assert.deepEqual(mockWindow.postedMessages[0].msg, { type: 'REQUEST_FRESH' });
     });
 
+    it('openComposer() posts REQUEST_COMPOSE without text', () => {
+      game = new sdk.FlaxiaGame({ gameId: 'game1', autoConnect: false });
+      mockWindow.postedMessages.length = 0;
+      game.openComposer();
+      assert.deepEqual(mockWindow.postedMessages[0].msg, { type: 'REQUEST_COMPOSE' });
+      assert.equal(mockWindow.postedMessages.length, 1);
+    });
+
+    it('openComposer() posts REQUEST_COMPOSE with truncated text', () => {
+      game = new sdk.FlaxiaGame({ gameId: 'game1', autoConnect: false });
+      mockWindow.postedMessages.length = 0;
+      game.openComposer({ text: 'hello' });
+      assert.deepEqual(mockWindow.postedMessages[0].msg, { type: 'REQUEST_COMPOSE', text: 'hello' });
+      game.openComposer({ text: 'x'.repeat(250) });
+      assert.deepEqual(mockWindow.postedMessages[1].msg, {
+        type: 'REQUEST_COMPOSE',
+        text: 'x'.repeat(sdk.MAX_POST_TEXT_LENGTH),
+      });
+      assert.equal(sdk.MAX_POST_TEXT_LENGTH, 200);
+    });
+
+    it('openComposer() accepts a string and ignores invalid text without throwing', () => {
+      game = new sdk.FlaxiaGame({ gameId: 'game1', autoConnect: false });
+      mockWindow.postedMessages.length = 0;
+      game.openComposer('from string');
+      assert.deepEqual(mockWindow.postedMessages[0].msg, { type: 'REQUEST_COMPOSE', text: 'from string' });
+      assert.doesNotThrow(() => game.openComposer({ text: 123 as unknown as string }));
+      assert.doesNotThrow(() => game.openComposer(null as unknown as { text?: string }));
+      assert.deepEqual(mockWindow.postedMessages[1].msg, { type: 'REQUEST_COMPOSE' });
+      assert.deepEqual(mockWindow.postedMessages[2].msg, { type: 'REQUEST_COMPOSE' });
+    });
+
     it('submitScore() posts POST_SCORE with the label', () => {
       game = new sdk.FlaxiaGame({ gameId: 'game1', autoConnect: false });
       mockWindow.postedMessages.length = 0;
@@ -246,6 +278,8 @@ describe('Game API protocol validators', () => {
     it('accepts valid frames', () => {
       assert.equal(sdk.isGameToParentMessage({ type: 'REQUEST_FULLSCREEN' }), true);
       assert.equal(sdk.isGameToParentMessage({ type: 'REQUEST_FRESH' }), true);
+      assert.equal(sdk.isGameToParentMessage({ type: 'REQUEST_COMPOSE' }), true);
+      assert.equal(sdk.isGameToParentMessage({ type: 'REQUEST_COMPOSE', text: 'hi' }), true);
       assert.equal(sdk.isGameToParentMessage({ type: 'POST_SCORE', score: 1, label: '' }), true);
       assert.equal(sdk.isGameToParentMessage({ type: 'MULTIPLAYER_DISCONNECT' }), true);
       assert.equal(sdk.isGameToParentMessage({ type: 'MULTIPLAYER_SET_READY', ready: true }), true);
@@ -257,6 +291,8 @@ describe('Game API protocol validators', () => {
       assert.equal(sdk.isGameToParentMessage({ type: 'FULLSCREEN_GRANTED' }), false);
       assert.equal(sdk.isGameToParentMessage({ type: 'POST_SCORE', score: Number.NaN, label: '' }), false);
       assert.equal(sdk.isGameToParentMessage({ type: 'MULTIPLAYER_SET_READY', ready: 'yes' }), false);
+      assert.equal(sdk.isGameToParentMessage({ type: 'REQUEST_COMPOSE', text: 42 }), false);
+      assert.equal(sdk.isGameToParentMessage({ type: 'REQUEST_COMPOSE', text: 'x'.repeat(201) }), false);
       assert.equal(sdk.isGameToParentMessage({ type: 'CAPTURE_READY' }), false);
     });
   });

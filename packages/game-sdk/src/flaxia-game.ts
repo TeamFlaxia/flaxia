@@ -4,6 +4,7 @@ import {
   type GameToParentMessage,
   isGameToParentMessage,
   isParentToGameMessage,
+  MAX_POST_TEXT_LENGTH,
   type ParentToGameMessage,
   type PlayerIdentity,
 } from './protocol.ts';
@@ -115,6 +116,18 @@ export class FlaxiaGame {
   /** Ask the parent to fresh (like) the post this game belongs to. */
   requestFresh(): void {
     this.postToParent({ type: 'REQUEST_FRESH' });
+  }
+
+  /**
+   * Ask the parent to open the post-creation modal, optionally pre-filled with
+   * text. Text longer than the post limit is truncated; invalid input is
+   * ignored rather than thrown.
+   */
+  openComposer(options?: { text?: string } | string): void {
+    const raw =
+      typeof options === 'string' ? options : options && typeof options === 'object' ? options.text : undefined;
+    const text = typeof raw === 'string' ? raw.slice(0, MAX_POST_TEXT_LENGTH) : '';
+    this.postToParent({ type: 'REQUEST_COMPOSE', ...(text ? { text } : {}) });
   }
 
   /**

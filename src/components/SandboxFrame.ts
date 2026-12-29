@@ -17,7 +17,7 @@ export function createSandboxFrame(props: SandboxFrameProps): HTMLElement {
 
   let unregisterFrame: (() => void) | null = null;
   const multiplayer = attachMultiplayerFrame(iframe, {
-    onMessage: (message) => handleSandboxMessage(message, iframe),
+    onMessage: (message) => handleSandboxMessage(message, iframe, props.postId),
   });
 
   const observer = new MutationObserver(() => {
@@ -36,7 +36,7 @@ export function createSandboxFrame(props: SandboxFrameProps): HTMLElement {
   return container;
 }
 
-function handleSandboxMessage(message: ParentMessage, iframe: HTMLIFrameElement): void {
+function handleSandboxMessage(message: ParentMessage, iframe: HTMLIFrameElement, postId: string): void {
   switch (message.type) {
     case 'REQUEST_FULLSCREEN':
       void requestIframeFullscreen(iframe);
@@ -54,6 +54,14 @@ function handleSandboxMessage(message: ParentMessage, iframe: HTMLIFrameElement)
       window.dispatchEvent(
         new CustomEvent('sandboxPostScore', {
           detail: message,
+        }),
+      );
+      break;
+
+    case 'REQUEST_COMPOSE':
+      window.dispatchEvent(
+        new CustomEvent('sandboxRequestCompose', {
+          detail: { ...message, postId },
         }),
       );
       break;

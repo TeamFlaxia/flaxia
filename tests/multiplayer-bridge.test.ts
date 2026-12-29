@@ -11,6 +11,21 @@ describe('isParentMessage', () => {
     assert.ok(isParentMessage({ type: 'REQUEST_FRESH' }));
   });
 
+  it('accepts REQUEST_COMPOSE without text', () => {
+    assert.ok(isParentMessage({ type: 'REQUEST_COMPOSE' }));
+  });
+
+  it('accepts REQUEST_COMPOSE with valid text', () => {
+    assert.ok(isParentMessage({ type: 'REQUEST_COMPOSE', text: 'hello' }));
+    assert.ok(isParentMessage({ type: 'REQUEST_COMPOSE', text: 'x'.repeat(200) }));
+  });
+
+  it('rejects REQUEST_COMPOSE with invalid or oversized text', () => {
+    assert.ok(!isParentMessage({ type: 'REQUEST_COMPOSE', text: 123 }));
+    assert.ok(!isParentMessage({ type: 'REQUEST_COMPOSE', text: null }));
+    assert.ok(!isParentMessage({ type: 'REQUEST_COMPOSE', text: 'x'.repeat(201) }));
+  });
+
   it('accepts POST_SCORE with valid score', () => {
     assert.ok(isParentMessage({ type: 'POST_SCORE', score: 100, label: 'test' }));
   });

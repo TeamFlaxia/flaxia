@@ -29,11 +29,13 @@ interface ComposerApi {
 let {
   currentUser = null,
   quotedPost = null,
+  initialText = '',
   onPostCreated,
   onClose,
 }: {
   currentUser?: CurrentUser | null;
   quotedPost?: QuotedPost | null;
+  initialText?: string;
   onPostCreated: (post: Post) => void;
   onClose: () => void;
 } = $props();
@@ -92,6 +94,7 @@ onMount(() => {
     props: {
       currentUser: currentUser ?? undefined,
       quotedPost,
+      initialText,
       onPostCreated: (post: Post) => onPostCreated(post),
       onDraftSaved: refreshDrafts,
     },
