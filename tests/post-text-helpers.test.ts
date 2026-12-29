@@ -20,15 +20,9 @@ globals.Event = window.Event;
 globals.CustomEvent = window.CustomEvent;
 globals.KeyboardEvent = window.KeyboardEvent;
 
-const {
-  applyPostText,
-  linkifyHashtags,
-  linkifyMentions,
-  linkifyPostRefs,
-  linkifyUrls,
-  processText,
-  renderCueInlineHtml,
-} = await import('../src/components/PostText.ts');
+const { applyPostText, linkifyHashtags, linkifyMentions, linkifyUrls, processText, renderCueInlineHtml } = await import(
+  '../src/components/PostText.ts'
+);
 
 test('processText renders Markdown and neutralizes raw HTML', async () => {
   const html = await processText('Hello **bold** <script>alert(1)</script>');
@@ -64,7 +58,6 @@ test('linkifiers decorate text nodes and skip links and code', () => {
   linkifyUrls(container);
   linkifyHashtags(container);
   linkifyMentions(container, JSON.stringify([{ username: 'known', user_id: 'u2' }]));
-  linkifyPostRefs(container);
 
   assert.equal(container.querySelectorAll('.mention-link').length, 1);
   assert.equal(container.querySelector('.mention-link')?.textContent, '@known');
@@ -72,8 +65,8 @@ test('linkifiers decorate text nodes and skip links and code', () => {
   assert.equal(container.querySelector('.hashtag-link')?.textContent, '#flaxia');
   assert.equal(container.querySelectorAll('a.url-link').length, 2);
   assert.equal(container.querySelector('a.url-link')?.getAttribute('href'), 'https://example.com');
-  assert.equal(container.querySelectorAll('.post-ref-link').length, 1);
-  assert.equal(container.querySelector('.post-ref-link')?.getAttribute('data-post-index'), '3');
+  assert.equal(container.querySelectorAll('.post-ref-link').length, 0, '2ch >> references are no longer links');
+  assert.match(container.textContent ?? '', />>3/);
 
   const existingAnchor = container.querySelector('a[href="https://already.test"]');
   assert.equal(existingAnchor?.querySelector('.mention-link'), null, 'mentions inside anchors stay literal');
@@ -83,20 +76,20 @@ test('linkifiers decorate text nodes and skip links and code', () => {
   assert.equal(codeBlock?.querySelector('.hashtag-link'), null, 'hashtags inside code stay literal');
 });
 
-test('applyPostText renders colors, mentions, hashtags, URLs and post refs', async () => {
+test('applyPostText renders colors, mentions, hashtags and URLs with literal >>N', async () => {
   const container = document.createElement('div');
   await applyPostText(container, {
     text: '{red}hot{/red} @known #flaxia https://example.com >>2',
     mentions: JSON.stringify([{ username: 'known', user_id: 'u2' }]),
     enableColors: true,
-    enablePostRefs: true,
   });
 
   assert.ok(container.querySelector('.post-color--red'), 'color span missing');
   assert.equal(container.querySelector('.mention-link')?.textContent, '@known');
   assert.equal(container.querySelector('.hashtag-link')?.textContent, '#flaxia');
   assert.equal(container.querySelector('a.url-link')?.getAttribute('href'), 'https://example.com');
-  assert.equal(container.querySelector('.post-ref-link')?.getAttribute('href'), '#post-2');
+  assert.equal(container.querySelectorAll('.post-ref-link').length, 0);
+  assert.match(container.textContent ?? '', />>2/);
 });
 
 test('applyPostText aborts a stale render through shouldApply', async () => {

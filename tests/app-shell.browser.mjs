@@ -278,8 +278,7 @@ const REPLY_TREE_CHILD = {
   reply_count: 0,
 };
 
-// The thread page renders ReplyNode.svelte when the Twitter-style reply tree is
-// selected; the default 2ch setting flattens replies through PostCard.
+// The thread page always renders ReplyNode.svelte for the nested reply tree.
 const REPLY_TREE_STUBS = {
   ...SIGNED_IN_STUBS,
   '/api/posts/thread-root/thread': {
@@ -1872,9 +1871,6 @@ test('the post composer mention list anchors below the textarea', { timeout: 90_
 test('the thread page renders nested Svelte reply nodes and expands branches', { timeout: 90_000 }, async () => {
   await withServer(async ({ browser, origin }) => {
     const { page, pageErrors } = await openApp(browser, `${origin}/thread/thread-root`, REPLY_TREE_STUBS);
-    // ReplyNode is the Twitter-style tree; the default setting is flat.
-    await page.evaluate(() => localStorage.setItem('flaxia_reply_style', 'twitter'));
-    await page.reload({ waitUntil: 'load' });
 
     await page.waitForSelector('.reply-node', { timeout: 30_000 });
     assert.equal(await page.locator('.reply-node').count(), 2, 'parent and nested reply should both render');
