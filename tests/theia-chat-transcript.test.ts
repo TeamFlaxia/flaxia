@@ -170,6 +170,162 @@ describe('buildTheiaThinkingItems', () => {
       { key: 'done', kind: 'done', labelKey: 'theia.thinking_done', status: 'ok' },
     ]);
   });
+
+  it('uses subagent labels for spawn_subagent tool statuses', () => {
+    const logs: TheiaTranscriptEntry[] = [
+      { key: 's1', role: 'tool', labelKey: 'theia.tool', text: 'spawn_subagent', status: 'pending' },
+      { key: 's2', role: 'tool', labelKey: 'theia.tool', text: 'spawn_subagent', status: 'ok' },
+      {
+        key: 's3',
+        role: 'tool',
+        labelKey: 'theia.tool',
+        text: 'spawn_subagent',
+        status: 'error',
+        isError: true,
+      },
+    ];
+    assert.deepEqual(buildTheiaThinkingItems(logs, { running: true }), [
+      { key: 's1', kind: 'tool', labelKey: 'theia.subagent_running', status: 'pending' },
+      { key: 's2', kind: 'tool', labelKey: 'theia.subagent_ran', status: 'ok' },
+      { key: 's3', kind: 'tool', labelKey: 'theia.subagent_failed', status: 'error' },
+    ]);
+  });
+
+  it('appends child subagent steps after the spawn item and keeps done last', () => {
+    const logs: TheiaTranscriptEntry[] = [
+      {
+        key: 't1',
+        role: 'tool',
+        labelKey: 'theia.tool',
+        text: 'spawn_subagent',
+        status: 'ok',
+        subagent: {
+          depth: 1,
+          status: 'completed',
+          steps: [
+            { tool: 'run_command', status: 'ok' },
+            { tool: 'read_file', status: 'error' },
+          ],
+        },
+      },
+    ];
+    assert.deepEqual(buildTheiaThinkingItems(logs), [
+      { key: 't1', kind: 'tool', labelKey: 'theia.subagent_ran', status: 'ok' },
+      {
+        key: 't1:sub0',
+        kind: 'step',
+        labelKey: 'theia.tool_ran',
+        params: { tool: 'run_command' },
+        status: 'ok',
+      },
+      {
+        key: 't1:sub1',
+        kind: 'step',
+        labelKey: 'theia.tool_failed',
+        params: { tool: 'read_file' },
+        status: 'error',
+      },
+      { key: 'done', kind: 'done', labelKey: 'theia.thinking_done', status: 'ok' },
+    ]);
+    const live = buildTheiaThinkingItems(logs, { running: true });
+    assert.deepEqual(
+      live.map((item) => item.key),
+      ['t1', 't1:sub0', 't1:sub1'],
+    );
+  });
+
+  it('adds no child steps when subagent metadata is absent', () => {
+    const logs: TheiaTranscriptEntry[] = [
+      { key: 't1', role: 'tool', labelKey: 'theia.tool', text: 'spawn_subagent', status: 'ok' },
+    ];
+    assert.deepEqual(buildTheiaThinkingItems(logs), [
+      { key: 't1', kind: 'tool', labelKey: 'theia.subagent_ran', status: 'ok' },
+      { key: 'done', kind: 'done', labelKey: 'theia.thinking_done', status: 'ok' },
+    ]);
+  });
+});
+
+describe('buildTheiaTranscript subagent meta', () => {
+  it('attaches parsed subagent metadata to the paired tool entry', () => {
+    const log = new SessionLog();
+    log.append({ type: 'tool/call', callId: 'c1', tool: 'spawn_subagent', args: { task: 'do it' }, at: 100 });
+    log.append({
+      type: 'tool/result',
+      callId: 'c1',
+      tool: 'spawn_subagent',
+      output: 'ok',
+      at: 200,
+      meta: {
+        subagent: {
+          depth: 1.9,
+          status: 'completed',
+          steps: [{ tool: 'run_command', status: 'ok' }],
+        },
+      },
+    });
+    const entries = buildTheiaTranscript(log.events);
+    const toolEntries = entries.filter((item) => item.role === 'tool');
+    assert.equal(toolEntries.length, 1);
+    assert.equal(toolEntries[0]?.status, 'ok');
+    assert.deepEqual(toolEntries[0]?.subagent, {
+      depth: 1,
+      status: 'completed',
+      steps: [{ tool: 'run_command', status: 'ok' }],
+    });
+  });
+
+  it('carries subagent metadata on standalone tool/result entries', () => {
+    const log = new SessionLog();
+    log.append({
+      type: 'tool/result',
+      callId: 'c2',
+      tool: 'spawn_subagent',
+      output: 'done',
+      at: 300,
+      meta: { subagent: { depth: 1, status: 'max-steps', steps: [] } },
+    });
+    const entry = buildTheiaTranscript(log.events).find((item) => item.role === 'tool');
+    assert.deepEqual(entry?.subagent, { depth: 1, status: 'max-steps', steps: [] });
+  });
+
+  it('ignores malformed subagent meta and caps retained steps at 32', () => {
+    const log = new SessionLog();
+    log.append({
+      type: 'tool/result',
+      callId: 'bad1',
+      tool: 'spawn_subagent',
+      output: 'x',
+      at: 1,
+      meta: { subagent: { depth: Number.NaN, status: 'completed', steps: [] } },
+    });
+    log.append({
+      type: 'tool/result',
+      callId: 'bad2',
+      tool: 'spawn_subagent',
+      output: 'x',
+      at: 2,
+      meta: { subagent: { depth: 1, status: 'completed', steps: 'nope' } },
+    });
+    const steps = Array.from({ length: 40 }, (_, index) => ({
+      tool: `tool_${index}`,
+      status: index === 0 ? 'weird' : 'ok',
+    }));
+    log.append({
+      type: 'tool/result',
+      callId: 'c3',
+      tool: 'spawn_subagent',
+      output: 'x',
+      at: 3,
+      meta: { subagent: { depth: 1, status: 'completed', steps } },
+    });
+    const toolEntries = buildTheiaTranscript(log.events).filter((item) => item.role === 'tool');
+    assert.equal(toolEntries.length, 3);
+    assert.equal(toolEntries[0]?.subagent, undefined);
+    assert.equal(toolEntries[1]?.subagent, undefined);
+    assert.equal(toolEntries[2]?.subagent?.steps.length, 32);
+    assert.equal(toolEntries[2]?.subagent?.steps[0]?.tool, 'tool_1');
+    assert.ok(toolEntries[2]?.subagent?.steps.every((step) => step.status === 'ok'));
+  });
 });
 
 describe('buildTheiaTranscript turn durations', () => {
