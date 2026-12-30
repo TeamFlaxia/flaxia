@@ -130,7 +130,6 @@ const groups = {
     'theia-model-catalog',
     'theia-agent',
     'theia-openui',
-    'theia-openui-runtime',
     'theia-chat-transcript',
     'theia-chatml',
     'theia-markdown',
