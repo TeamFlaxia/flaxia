@@ -152,6 +152,7 @@ export default defineConfig({
             'https://*.flaxia.app',
             'https://googleads.g.doubleclick.net',
             'https://www.youtube.com',
+            'https://www.youtube-nocookie.com',
             'https://ep2.adtrafficquality.google',
             'https://www.google.com',
           ],

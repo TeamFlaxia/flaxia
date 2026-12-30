@@ -6,6 +6,13 @@ export const THEIA_HTML_PREVIEW_SANDBOX = 'allow-scripts allow-pointer-lock allo
 /** Maximum HTML source size accepted for an iframe preview (512 KiB). */
 export const THEIA_HTML_PREVIEW_MAX_BYTES = 512 * 1024;
 
+/**
+ * Chromium's HTML `credentialless` iframe boolean attribute (presence enables
+ * it; value keeps React from dropping the attribute), spread onto preview
+ * iframes so they stay COEP-compatible on `/theia`.
+ */
+export const THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE = { credentialless: 'true' } as const;
+
 function htmlByteLength(html: string): number {
   if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(html).byteLength;
   return html.length;

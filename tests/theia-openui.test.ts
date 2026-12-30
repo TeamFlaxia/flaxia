@@ -24,6 +24,7 @@ import {
   shouldRenderOpenUiSegment,
   splitOpenUiSegments,
 } from '../src/lib/theia/openui/detect.ts';
+import { coepNeedsFallback } from '../src/lib/theia/openui/html-view-safe.ts';
 import {
   getTheiaOpenUiLibrary,
   getTheiaOpenUiLibrarySchema,
@@ -375,6 +376,63 @@ describe('Theia UI plugin and Interactive preset', () => {
     const disabled = normalizeTheiaAgentPreset({ id: 'custom-no-ui', name: 'No UI', ui: false });
     assert.equal(disabled?.ui, false);
     assert.match(validateTheiaAgentPreset({ id: 'custom-bad', name: 'Bad', ui: 'yes' }).join(';'), /ui flag/);
+  });
+});
+
+describe('Theia OpenUI CSP and COEP hardening', () => {
+  it('allows youtube-nocookie in the SvelteKit frame-src CSP', () => {
+    const config = readFileSync(`${ROOT}/vite.config.ts`, 'utf8');
+    const cspStart = config.indexOf('csp: {');
+    assert.ok(cspStart !== -1, 'csp block must exist');
+    const csp = config.slice(cspStart, config.indexOf('docsManifestPlugin()', cspStart));
+    const frameSrc = csp.match(/['"]frame-src['"]\s*:\s*\[([\s\S]*?)\]/);
+    assert.ok(frameSrc, "csp.directives must declare 'frame-src'");
+    assert.match(frameSrc[1], /'https:\/\/www\.youtube\.com'/);
+    assert.match(frameSrc[1], /'https:\/\/www\.youtube-nocookie\.com'/);
+  });
+
+  it('marks YouTube and HtmlView iframes credentialless with COEP fallbacks', () => {
+    const librarySource = readFileSync(`${ROOT}/src/lib/theia/openui/library.ts`, 'utf8');
+    assert.match(librarySource, /withCredentiallessIframe\(/);
+    assert.match(librarySource, /shouldUseCoepFallback\(\)/);
+    assert.match(librarySource, /target:\s*'_blank'/);
+    assert.match(librarySource, /rel:\s*'noopener noreferrer'/);
+    assert.match(librarySource, /https:\/\/www\.youtube\.com\/watch\?v=/);
+    assert.match(librarySource, /safeHtmlView/);
+    assert.match(librarySource, /withAction\.components\.HtmlView/);
+    assert.match(librarySource, /components:\s*\{\s*override:\s*\[safeYouTube,\s*safeHtmlView\]\s*\}/);
+    assert.doesNotMatch(librarySource, /allow-same-origin/);
+
+    const htmlViewSource = readFileSync(`${ROOT}/src/lib/theia/openui/html-view-safe.ts`, 'utf8');
+    assert.match(htmlViewSource, /sandbox:\s*'allow-scripts'/);
+    assert.match(htmlViewSource, /http-equiv="Content-Security-Policy"/);
+    assert.match(htmlViewSource, /default-src 'none'/);
+    assert.match(htmlViewSource, /frame-src 'none'/);
+    assert.match(htmlViewSource, /withCredentiallessIframe\(/);
+    assert.match(htmlViewSource, /referrerPolicy:\s*'no-referrer'/);
+    assert.match(htmlViewSource, /openui-intelligent-html-view-height/);
+    assert.match(htmlViewSource, /openui-intelligent-html-view-scheme/);
+    assert.match(htmlViewSource, /Preparing the interactive view…/);
+    assert.match(htmlViewSource, /MAX_HEIGHT = 2400/);
+    assert.doesNotMatch(
+      htmlViewSource,
+      /allow-same-origin|dangerouslySetInnerHTML|\binnerHTML\b|sandbox:\s*'allow-scripts allow/,
+    );
+  });
+
+  it('switches to the COEP fallback only for isolated browsers without credentialless', () => {
+    assert.equal(coepNeedsFallback({ crossOriginIsolated: true, credentiallessSupported: false }), true);
+    assert.equal(coepNeedsFallback({ crossOriginIsolated: true, credentiallessSupported: true }), false);
+    assert.equal(coepNeedsFallback({ crossOriginIsolated: false, credentiallessSupported: false }), false);
+
+    const htmlPreviewSource = readFileSync(`${ROOT}/src/lib/svelte/theia/TheiaHtmlPreview.svelte`, 'utf8');
+    assert.match(htmlPreviewSource, /\{\.\.\.THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE\}/);
+    assert.match(htmlPreviewSource, /sandbox=\{THEIA_HTML_PREVIEW_SANDBOX\}/);
+    assert.match(htmlPreviewSource, /referrerpolicy="no-referrer"/);
+    assert.doesNotMatch(htmlPreviewSource, /allow-same-origin/);
+
+    const htmlPreviewHelper = readFileSync(`${ROOT}/src/lib/theia/html-preview.ts`, 'utf8');
+    assert.match(htmlPreviewHelper, /credentialless:\s*'true'/);
   });
 });
 

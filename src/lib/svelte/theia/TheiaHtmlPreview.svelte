@@ -4,7 +4,11 @@
 // Blob URL in an iframe with an opaque origin; it cannot access the parent
 // page, cookies or storage. Oversized/empty content falls back to escaped text.
 import { translate } from '../../i18n-svelte.ts';
-import { canPreviewTheiaHtml, THEIA_HTML_PREVIEW_SANDBOX } from '../../theia/html-preview.ts';
+import {
+  canPreviewTheiaHtml,
+  THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE,
+  THEIA_HTML_PREVIEW_SANDBOX,
+} from '../../theia/html-preview.ts';
 
 let { html, title }: { html: string; title?: string } = $props();
 
@@ -36,6 +40,7 @@ $effect(() => {
       class="theia-html-preview-frame"
       src={blobUrl ?? undefined}
       sandbox={THEIA_HTML_PREVIEW_SANDBOX}
+      {...THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE}
       referrerpolicy="no-referrer"
       allow="fullscreen"
       title={title?.trim() || $translate('theia.html_preview')}
