@@ -215,9 +215,11 @@
     overrides `YouTube` and `HtmlView`: `YouTube` keeps the same
     schema/description with `sandbox="allow-scripts allow-popups"` and a
     `credentialless` iframe; `HtmlView` is the COEP-safe port in
-    `html-view-safe.ts` with `sandbox="allow-scripts"` plus upstream's strict
-    meta CSP, auto-height reporter, theme/data messaging and height clamp; both
-    never use `allow-same-origin`), and
+    `html-view-safe.ts`, which posts model HTML to the trusted sandbox-origin
+    `/html-preview` shell (like `/zip-preview`) and renders it in a nested
+    `sandbox="allow-scripts"` iframe with upstream's strict meta CSP,
+    auto-height reporter, theme/data messaging and height clamp; neither uses
+    same-origin access), and
     `prompt.ts` (upstream `promptOptions` `additionalRules` and examples,
     `generateSystemPrompt` over `library.toSpec()`, inline mode, bindings,
     builtin functions, tool calls disabled, plus a short rule keeping Theia's
@@ -242,18 +244,31 @@
   - **COEP compatibility (`/theia` sets `Cross-Origin-Embedder-Policy:
     require-corp`):** both the safe `YouTube` iframe (`youtube-nocookie.com`
     embeds — the SvelteKit `frame-src` CSP allows
-    `https://www.youtube-nocookie.com`) and the `HtmlView` srcdoc iframe carry
+    `https://www.youtube-nocookie.com`) and the `HtmlView` /
+    `TheiaHtmlPreview` sandbox-origin `/html-preview` shell iframes carry
     Chromium's `credentialless` empty boolean attribute via the typed
-    `withCredentiallessIframe` helper, so cross-origin embeds and local srcdoc
-    documents load under `require-corp`. When `window.crossOriginIsolated` is
+    `withCredentiallessIframe` helper (Svelte spreads
+    `THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE`), so cross-origin embeds and the
+    preview shell load under `require-corp`. The sandbox worker serves
+    `/html-preview`, `/html-preview.html` and `/html-preview.js` from ASSETS
+    with `HTML_PREVIEW_CSP`, `Cross-Origin-Embedder-Policy: credentialless`,
+    `Cross-Origin-Resource-Policy: cross-origin` and `no-store`; the shell's
+    nested content iframe is `sandbox="allow-scripts"` with upstream HtmlView's
+    strict meta CSP, so inline model scripts/CDNs run there while the parent
+    `/theia` hash CSP keeps applying only to the parent document. Containers
+    for `/html-preview` must embed the sandbox origin (`https://*.flaxia.app` is
+    in the SvelteKit `frame-src`), and deploying this feature depends on the
+    sandbox worker (`npm run deploy:sandbox`) shipping `sandbox/html-preview.*`.
+    When `window.crossOriginIsolated` is
     true but `HTMLIFrameElement.prototype` lacks `credentialless` support,
     `YouTube` renders a safe fallback card with a `https://www.youtube.com/watch?v=<id>`
     anchor (`start` preserved, `target="_blank"`,
     `rel="noopener noreferrer"`, label text) and `HtmlView` renders an
     escaped-source fallback card instead of an iframe. Both overrides keep
-    their upstream schemas/descriptions. `TheiaHtmlPreview.svelte` spreads the
-    same `credentialless` attribute onto its Blob-URL preview iframe, keeping
-    the ZIP-equivalent sandbox (no `allow-same-origin`) and blob cleanup.
+    their upstream schemas/descriptions. `TheiaHtmlPreview.svelte` uses the
+    same `/html-preview` shell (postMessage `THEIA_HTML_PREVIEW` with theme and
+    height forwarding, nested `allow-scripts`, no same-origin access) instead
+    of a Blob URL.
   - **Renderer (lazy browser React island):** `TheiaOpenUiMessage.svelte`
     (props unchanged: `source`, `streaming?`, `onAssistant?`) dynamically
     imports `react-renderer.ts` only inside a browser effect (never SSR),
@@ -278,16 +293,17 @@
   - Markdown stays safe: `TheiaMessageContent.svelte` keeps
     `TheiaChatContent`/`TheiaMarkdown`/ChatML rendering for text segments, and
     raw HTML blocks + fenced `html`/`htm` code blocks in Markdown still render
-    through the always-visible `TheiaHtmlPreview.svelte` iframe (Blob URL,
-    `sandbox="allow-scripts allow-pointer-lock allow-forms allow-popups"`
-    equivalent to Flaxia ZIP games, never `allow-same-origin`;
-    `referrerpolicy="no-referrer"`, `allow="fullscreen"`, `credentialless`
-    spread attribute for `/theia` COEP; 512 KiB preview cap
-    in `src/lib/theia/html-preview.ts`). OpenUI `HtmlView` uses the
-    upstream-compatible COEP-safe override (`sandbox="allow-scripts"` + strict
-    CSP + `credentialless`). The Svelte
-    renderer never uses `eval`, dynamic `innerHTML`, `{@html}` or
-    `allow-same-origin`.
+    through the always-visible `TheiaHtmlPreview.svelte` (outer iframe
+    `src=${sandboxOrigin}/html-preview`, `credentialless` spread attribute,
+    `referrerpolicy="no-referrer"`, `allow="fullscreen"`, same-origin access
+    never granted; 512 KiB preview cap in `src/lib/theia/html-preview.ts`,
+    postMessage protocol in `src/lib/theia/html-preview.ts`, height message
+    forwarded from the shell). OpenUI `HtmlView` uses the same sandbox-origin
+    `/html-preview` shell with the upstream-compatible strict-CSP nested
+    `sandbox="allow-scripts"` iframe. Model HTML therefore executes inline
+    scripts, games and CDN code under the shell CSP while `/theia`'s strict
+    hash CSP only governs the parent; the Svelte renderer never uses `eval`,
+    dynamic `innerHTML`, `{@html}` or same-origin access.
   - Tests: `tests/theia-openui.test.ts` covers upstream 52/59/root parity,
     immutability, schema parity, safe YouTube override, `CopyToClipboard`,
     upstream examples parsing with one-shot/streaming parsers, full prompt
@@ -312,14 +328,14 @@
   `@ToAssistant` re-enters the agent (form values summarized into the message);
   `Query`/`Mutation` tool providers remain unused (tool calls disabled);
   URL actions allow `http:`/`https:` only.
-- HTML/embedded interactive content uses sandboxed iframes
-  (`sandbox="allow-scripts"` plus pointer-lock/forms/popups as for ZIP games,
-  opaque origin, restricted connect-src) or the existing sandbox origin /
-  unkernel guest — never `allow-same-origin`. Upstream `YouTube` is overridden
-  to keep the same schema but drop `allow-same-origin`; `YouTube` and
-  `HtmlView` are COEP-compatible via `credentialless` iframes plus explicit
-  fallbacks when unsupported. `TheiaHtmlPreview` follows the ZIP sandbox
-  contract, spreads `credentialless` and caps Markdown preview source size
+- HTML/embedded interactive content uses the sandbox-origin `/html-preview`
+  shell (trusted outer page, nested `sandbox="allow-scripts"` iframe with
+  upstream CSP, opaque origin, restricted connect-src) or the existing sandbox
+  origin / unkernel guest — never same-origin access. Upstream `YouTube` is
+  overridden to keep the same schema but drop same-origin access; `YouTube`,
+  `HtmlView` and `TheiaHtmlPreview` are COEP-compatible via `credentialless`
+  iframes plus explicit fallbacks when unsupported. `TheiaHtmlPreview` uses
+  the `/html-preview` shell contract and caps Markdown preview source size
   (512 KiB).
 
 ## 4. Plugin harness (in-house, lightweight)
