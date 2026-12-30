@@ -1,49 +1,83 @@
 <script lang="ts">
-// Always-visible sandboxed HTML preview for Theia (Markdown raw HTML blocks,
-// fenced html/htm code and OpenUI HtmlView). The document is loaded from a
-// Blob URL in an iframe with an opaque origin; it cannot access the parent
-// page, cookies or storage. Oversized/empty content falls back to escaped text.
+// Always-visible HTML preview for Theia (Markdown raw HTML blocks, fenced
+// html/htm code). Model HTML is posted to the trusted sandbox-origin
+// `/html-preview` shell, which renders it in a nested `allow-scripts` iframe
+// with upstream HtmlView's strict CSP and opaque origin; the shell cannot
+// access the parent page, cookies or storage. Oversized/empty content falls
+// back to escaped text.
 import { translate } from '../../i18n-svelte.ts';
 import {
   canPreviewTheiaHtml,
+  getTheiaSandboxOrigin,
   THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE,
-  THEIA_HTML_PREVIEW_SANDBOX,
+  THEIA_HTML_PREVIEW_HEIGHT_MESSAGE,
+  THEIA_HTML_PREVIEW_MESSAGE,
+  THEIA_HTML_PREVIEW_SHELL_PATH,
 } from '../../theia/html-preview.ts';
 
 let { html, title }: { html: string; title?: string } = $props();
 
-let blobUrl = $state<string | null>(null);
-
+const sandboxOrigin = getTheiaSandboxOrigin();
+const shellUrl = `${sandboxOrigin}${THEIA_HTML_PREVIEW_SHELL_PATH}`;
 const previewable = $derived(canPreviewTheiaHtml(html));
+
+let frame = $state<HTMLIFrameElement | null>(null);
+let loadedCount = $state(0);
+let failed = $state(false);
+let measured = $state<number | null>(null);
+
+function previewScheme(): 'light' | 'dark' {
+  if (typeof document === 'undefined') return 'light';
+  const root = document.documentElement;
+  if (root.dataset.theme === 'dark' || root.classList.contains('dark')) return 'dark';
+  return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
 $effect(() => {
   const source = html;
-  if (!canPreviewTheiaHtml(source)) {
-    blobUrl = null;
-    return;
-  }
-  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof Blob === 'undefined') {
-    blobUrl = null;
-    return;
-  }
-  const url = URL.createObjectURL(new Blob([source], { type: 'text/html;charset=utf-8' }));
-  blobUrl = url;
-  return () => {
-    URL.revokeObjectURL(url);
+  if (!loadedCount || !canPreviewTheiaHtml(source) || !frame) return;
+  frame.contentWindow?.postMessage(
+    { type: THEIA_HTML_PREVIEW_MESSAGE, html: source, scheme: previewScheme(), data: null },
+    sandboxOrigin,
+  );
+});
+
+$effect(() => {
+  if (typeof window === 'undefined') return;
+  const onMessage = (event: MessageEvent) => {
+    if (event.source !== frame?.contentWindow || event.origin !== sandboxOrigin) return;
+    const payload = event.data as { type?: unknown; height?: unknown };
+    if (
+      payload?.type === THEIA_HTML_PREVIEW_HEIGHT_MESSAGE &&
+      typeof payload.height === 'number' &&
+      Number.isFinite(payload.height)
+    ) {
+      measured = Math.min(480, Math.max(160, payload.height));
+    }
   };
+  window.addEventListener('message', onMessage);
+  return () => window.removeEventListener('message', onMessage);
 });
 </script>
 
-{#if previewable}
+{#if previewable && !failed}
   <div class="theia-html-preview">
     <iframe
+      bind:this={frame}
       class="theia-html-preview-frame"
-      src={blobUrl ?? undefined}
-      sandbox={THEIA_HTML_PREVIEW_SANDBOX}
+      src={shellUrl}
       {...THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE}
       referrerpolicy="no-referrer"
       allow="fullscreen"
       title={title?.trim() || $translate('theia.html_preview')}
+      style={measured ? `height: ${measured}px` : undefined}
+      onload={() => {
+        failed = false;
+        loadedCount += 1;
+      }}
+      onerror={() => {
+        failed = true;
+      }}
     ></iframe>
   </div>
 {:else if html.trim()}

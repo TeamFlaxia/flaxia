@@ -253,7 +253,7 @@ describe('Theia Markdown renderer guardrails', () => {
 
 describe('Theia HTML preview guardrails', () => {
   it('uses the ZIP-equivalent sandbox without same-origin and caps preview size', () => {
-    assert.equal(THEIA_HTML_PREVIEW_SANDBOX, 'allow-scripts allow-pointer-lock allow-forms allow-popups');
+    assert.equal(THEIA_HTML_PREVIEW_SANDBOX, 'allow-scripts');
     assert.match(THEIA_HTML_PREVIEW_SANDBOX, /allow-scripts/);
     assert.doesNotMatch(THEIA_HTML_PREVIEW_SANDBOX, /allow-same-origin/);
     assert.equal(canPreviewTheiaHtml(''), false);
@@ -272,11 +272,12 @@ describe('Theia HTML preview guardrails', () => {
       assert.doesNotMatch(source, /\beval\s*\(/);
       assert.doesNotMatch(source, /allow-same-origin/);
     }
-    assert.match(component, /sandbox=\{THEIA_HTML_PREVIEW_SANDBOX\}/);
+    assert.match(component, /THEIA_HTML_PREVIEW_SHELL_PATH/);
+    assert.match(component, /THEIA_HTML_PREVIEW_MESSAGE/);
+    assert.match(component, /THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE/);
     assert.match(component, /referrerpolicy="no-referrer"/);
     assert.match(component, /allow="fullscreen"/);
-    assert.match(component, /createObjectURL/);
-    assert.match(component, /revokeObjectURL/);
+    assert.doesNotMatch(component, /createObjectURL|revokeObjectURL|sandbox=/);
     assert.doesNotMatch(component, /<button/);
     assert.match(helper, /allow-scripts/);
   });

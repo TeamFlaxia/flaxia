@@ -1,10 +1,24 @@
 // Pure helpers for Theia HTML previews (HTML blocks, fenced html code and
-// OpenUI HtmlView). Preview HTML runs in an always-visible sandboxed iframe
-// with the same sandbox capabilities as Flaxia ZIP games and an opaque origin.
-export const THEIA_HTML_PREVIEW_SANDBOX = 'allow-scripts allow-pointer-lock allow-forms allow-popups';
+// OpenUI HtmlView). Preview HTML is posted to the trusted sandbox-origin
+// `/html-preview` shell, which wraps it in a nested `allow-scripts` iframe with
+// upstream HtmlView's strict meta CSP and no same-origin access.
+export const THEIA_HTML_PREVIEW_MESSAGE = 'THEIA_HTML_PREVIEW';
+
+/** Route served by the sandbox worker's trusted preview shell. */
+export const THEIA_HTML_PREVIEW_SHELL_PATH = '/html-preview';
+
+/** Nested content iframe sandbox capabilities (never same-origin). */
+export const THEIA_HTML_PREVIEW_SANDBOX = 'allow-scripts';
+
+export const THEIA_HTML_PREVIEW_HEIGHT_MESSAGE = 'openui-intelligent-html-view-height';
+
+export const THEIA_HTML_PREVIEW_MEASURE_MESSAGE = 'openui-intelligent-html-view-measure';
 
 /** Maximum HTML source size accepted for an iframe preview (512 KiB). */
 export const THEIA_HTML_PREVIEW_MAX_BYTES = 512 * 1024;
+
+/** Fallback sandbox origin when `VITE_SANDBOX_ORIGIN` is not configured. */
+export const DEFAULT_THEIA_SANDBOX_ORIGIN = 'https://sandbox.flaxia.app';
 
 /**
  * Chromium's HTML `credentialless` iframe boolean attribute (presence enables
@@ -22,4 +36,14 @@ function htmlByteLength(html: string): number {
 export function canPreviewTheiaHtml(html: string): boolean {
   if (typeof html !== 'string' || !html.trim()) return false;
   return htmlByteLength(html) <= THEIA_HTML_PREVIEW_MAX_BYTES;
+}
+
+/** Normalized sandbox origin used by the trusted preview shell iframe. */
+export function getTheiaSandboxOrigin(): string {
+  const raw = typeof import.meta.env === 'undefined' ? undefined : import.meta.env.VITE_SANDBOX_ORIGIN;
+  try {
+    return new URL(raw || DEFAULT_THEIA_SANDBOX_ORIGIN).origin;
+  } catch {
+    return DEFAULT_THEIA_SANDBOX_ORIGIN;
+  }
 }

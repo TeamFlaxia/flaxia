@@ -4,6 +4,7 @@
 // agent uiPrompt delivery, safe action helpers and lazy React island guards.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
@@ -16,6 +17,7 @@ import {
 import { createParser, createStreamingParser } from '@openuidev/lang-core';
 import { TheiaAgent } from '../src/lib/theia/agent.ts';
 import { SessionLog } from '../src/lib/theia/events.ts';
+import { canPreviewTheiaHtml, getTheiaSandboxOrigin } from '../src/lib/theia/html-preview.ts';
 import type { TheiaModelRequest, TheiaModelStreamEvent } from '../src/lib/theia/model-client.ts';
 import { buildContinueConversationMessage, safeClipboardText, safeHttpUrl } from '../src/lib/theia/openui/actions.ts';
 import {
@@ -50,6 +52,24 @@ import { TheiaToolRuntime } from '../src/lib/theia/tools.ts';
 import type { TheiaProviderCredential } from '../src/lib/theia/types.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    try {
+      return nextResolve(specifier, context);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'ERR_MODULE_NOT_FOUND' &&
+        specifier.startsWith('.')
+      ) {
+        return nextResolve(`${specifier}.ts`, context);
+      }
+      throw error;
+    }
+  },
+});
 
 const YOUTUBE_PROGRAM =
   'root = Col([YouTube("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Video"), HtmlView("<p>Hello</p>", 160, "Greeting")])';
@@ -404,19 +424,20 @@ describe('Theia OpenUI CSP and COEP hardening', () => {
     assert.doesNotMatch(librarySource, /allow-same-origin/);
 
     const htmlViewSource = readFileSync(`${ROOT}/src/lib/theia/openui/html-view-safe.ts`, 'utf8');
-    assert.match(htmlViewSource, /sandbox:\s*'allow-scripts'/);
-    assert.match(htmlViewSource, /http-equiv="Content-Security-Policy"/);
-    assert.match(htmlViewSource, /default-src 'none'/);
-    assert.match(htmlViewSource, /frame-src 'none'/);
+    assert.match(htmlViewSource, /getTheiaSandboxOrigin\(/);
+    assert.match(htmlViewSource, /THEIA_HTML_PREVIEW_SHELL_PATH/);
+    assert.match(htmlViewSource, /THEIA_HTML_PREVIEW_MESSAGE/);
+    assert.match(htmlViewSource, /THEIA_HTML_PREVIEW_MEASURE_MESSAGE/);
+    assert.match(htmlViewSource, /THEIA_HTML_PREVIEW_HEIGHT_MESSAGE/);
+    assert.match(htmlViewSource, /src:\s*shellUrl/);
+    assert.match(htmlViewSource, /allow:\s*'fullscreen'/);
     assert.match(htmlViewSource, /withCredentiallessIframe\(/);
     assert.match(htmlViewSource, /referrerPolicy:\s*'no-referrer'/);
-    assert.match(htmlViewSource, /openui-intelligent-html-view-height/);
-    assert.match(htmlViewSource, /openui-intelligent-html-view-scheme/);
     assert.match(htmlViewSource, /Preparing the interactive view…/);
     assert.match(htmlViewSource, /MAX_HEIGHT = 2400/);
     assert.doesNotMatch(
       htmlViewSource,
-      /allow-same-origin|dangerouslySetInnerHTML|\binnerHTML\b|sandbox:\s*'allow-scripts allow/,
+      /allow-same-origin|dangerouslySetInnerHTML|\binnerHTML\b|sandbox:\s*'allow-scripts|srcDoc|const\s+REPORTER|const\s+STAY|http-equiv="Content-Security-Policy"/,
     );
   });
 
@@ -427,12 +448,93 @@ describe('Theia OpenUI CSP and COEP hardening', () => {
 
     const htmlPreviewSource = readFileSync(`${ROOT}/src/lib/svelte/theia/TheiaHtmlPreview.svelte`, 'utf8');
     assert.match(htmlPreviewSource, /\{\.\.\.THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE\}/);
-    assert.match(htmlPreviewSource, /sandbox=\{THEIA_HTML_PREVIEW_SANDBOX\}/);
+    assert.match(htmlPreviewSource, /THEIA_HTML_PREVIEW_SHELL_PATH/);
+    assert.match(htmlPreviewSource, /THEIA_HTML_PREVIEW_MESSAGE/);
+    assert.match(htmlPreviewSource, /THEIA_HTML_PREVIEW_HEIGHT_MESSAGE/);
     assert.match(htmlPreviewSource, /referrerpolicy="no-referrer"/);
-    assert.doesNotMatch(htmlPreviewSource, /allow-same-origin/);
+    assert.match(htmlPreviewSource, /allow="fullscreen"/);
+    assert.doesNotMatch(htmlPreviewSource, /allow-same-origin|createObjectURL|sandbox=/);
 
     const htmlPreviewHelper = readFileSync(`${ROOT}/src/lib/theia/html-preview.ts`, 'utf8');
     assert.match(htmlPreviewHelper, /credentialless:\s*'true'/);
+    assert.match(htmlPreviewHelper, /THEIA_HTML_PREVIEW_MESSAGE = 'THEIA_HTML_PREVIEW'/);
+    assert.match(htmlPreviewHelper, /THEIA_HTML_PREVIEW_SHELL_PATH = '\/html-preview'/);
+    assert.match(htmlPreviewHelper, /THEIA_HTML_PREVIEW_SANDBOX = 'allow-scripts'/);
+    assert.match(htmlPreviewHelper, /getTheiaSandboxOrigin/);
+    assert.match(htmlPreviewHelper, /VITE_SANDBOX_ORIGIN/);
+    assert.doesNotMatch(htmlPreviewHelper, /allow-same-origin/);
+    assert.equal(getTheiaSandboxOrigin(), 'https://sandbox.flaxia.app');
+    assert.equal(canPreviewTheiaHtml(' <p>x</p> '), true);
+  });
+
+  it('serves the trusted sandbox HTML preview shell with COEP/CORP headers', async () => {
+    const { default: worker } = await import('../src/sandbox-worker.ts');
+    const requested: string[] = [];
+    const env = {
+      ASSETS: {
+        async fetch(request: Request) {
+          const path = new URL(request.url).pathname;
+          requested.push(path);
+          const contentType = path.endsWith('.js') ? 'text/javascript' : 'text/html';
+          return new Response(`asset:${path}`, { status: 200, headers: { 'Content-Type': contentType } });
+        },
+      },
+    } as unknown as Parameters<typeof worker.fetch>[1];
+    const execution = { waitUntil() {}, passThroughOnException() {} } as ExecutionContext;
+    for (const [route, assetPath] of [
+      ['/html-preview', '/html-preview.html'],
+      ['/html-preview.html', '/html-preview.html'],
+      ['/html-preview.js', '/html-preview.js'],
+    ] as const) {
+      requested.length = 0;
+      const response = await worker.fetch(new Request(`https://sandbox.flaxia.app${route}`), env, execution);
+      assert.equal(response.status, 200);
+      assert.deepEqual(requested, [assetPath]);
+      const csp = response.headers.get('Content-Security-Policy') ?? '';
+      assert.match(csp, /default-src 'none'/);
+      assert.match(csp, /script-src 'self' 'unsafe-inline' 'unsafe-eval'/);
+      for (const cdn of [
+        'https://cdn.jsdelivr.net',
+        'https://unpkg.com',
+        'https://cdnjs.cloudflare.com',
+        'https://esm.sh',
+      ]) {
+        assert.ok(csp.includes(cdn), `shell CSP must allow ${cdn}`);
+      }
+      assert.match(csp, /style-src 'self' 'unsafe-inline'/);
+      assert.match(csp, /font-src .*https:\/\/fonts\.gstatic\.com data:/);
+      assert.match(csp, /frame-src 'self' blob: data:/);
+      assert.match(
+        csp,
+        /frame-ancestors https:\/\/flaxia\.app https:\/\/\*\.pages\.dev http:\/\/localhost:5173 http:\/\/localhost:8787 http:\/\/localhost:8788/,
+      );
+      assert.doesNotMatch(csp, /allow-same-origin/);
+      assert.equal(response.headers.get('Cross-Origin-Embedder-Policy'), 'credentialless');
+      assert.equal(response.headers.get('Cross-Origin-Resource-Policy'), 'cross-origin');
+      assert.match(response.headers.get('Cache-Control') ?? '', /no-store/);
+      assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+      assert.equal(response.headers.get('Referrer-Policy'), 'no-referrer');
+    }
+  });
+
+  it('keeps the sandbox HTML preview shell assets sandboxed with upstream CSP', () => {
+    const shellHtml = readFileSync(`${ROOT}/sandbox/html-preview.html`, 'utf8');
+    const shellJs = readFileSync(`${ROOT}/sandbox/html-preview.js`, 'utf8');
+    assert.match(shellHtml, /<script type="module" src="\/html-preview\.js"><\/script>/);
+    assert.match(shellHtml, /id="content"/);
+    assert.match(shellJs, /THEIA_HTML_PREVIEW/);
+    assert.match(shellJs, /event\.source !== window\.parent/);
+    assert.match(shellJs, /setAttribute\('sandbox', 'allow-scripts'\)/);
+    assert.doesNotMatch(shellHtml + shellJs, /allow-same-origin/);
+    assert.match(shellJs, /http-equiv="Content-Security-Policy"/);
+    assert.match(shellJs, /default-src 'none'/);
+    assert.match(shellJs, /script-src 'unsafe-inline'/);
+    assert.match(shellJs, /https:\/\/cdn\.jsdelivr\.net/);
+    assert.match(shellJs, /openui-intelligent-html-view-height/);
+    assert.match(shellJs, /REPORTER/);
+    assert.match(shellJs, /STAY/);
+    assert.match(shellJs, /REFRESH/);
+    assert.match(shellJs, /documentFor/);
   });
 });
 
