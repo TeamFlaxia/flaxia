@@ -37,7 +37,14 @@ export default defineConfig({
           if (id.includes('/katex/')) return 'katex';
           if (id.includes('/jszip/')) return 'jszip';
           if (id.includes('/markdown-it/')) return 'markdown';
-          if (id.includes('/node_modules/@openuidev/lang-core/')) return 'openui';
+          if (id.includes('/node_modules/@openuidev/')) return 'openui';
+          if (
+            ['react', 'react-dom', 'scheduler', 'goober', 'zustand', 'use-sync-external-store'].some((pkg) =>
+              id.includes(`/node_modules/${pkg}/`),
+            )
+          ) {
+            return 'openui';
+          }
           if (['dompurify', 'fflate', 'nanoid'].some((pkg) => id.includes(`/node_modules/${pkg}/`))) {
             return 'vendor';
           }
