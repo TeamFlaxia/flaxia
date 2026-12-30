@@ -31,6 +31,7 @@
   function trackAudioContexts() {
     var Native = window.AudioContext || window.webkitAudioContext;
     if (!Native || typeof Reflect === 'undefined' || !Reflect.construct) return;
+    // biome-ignore lint/correctness/noComponentHookFactories: Web Audio constructor wrapper, not a React component
     function WrappedAudioContext() {
       var context = Reflect.construct(Native, arguments);
       var suspended;
