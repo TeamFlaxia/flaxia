@@ -2,8 +2,10 @@
 // Settings > Theia. It holds the same cross-tab disk lock as `/theia`, so a
 // reset refuses while a workspace is open in another tab.
 
+import { getDefaultNativeComputeBridge } from '../native-compute.ts';
 import { THEIA_DISK_VERSION, theiaDiskName } from './config.ts';
 import { DiskLock } from './disk-lock.ts';
+import { isNativeTheiaRunningError, resetNativeTheiaDisk } from './native-host.ts';
 
 export function theiaDiskResetOptions(accountId: string): {
   name: string;
@@ -23,6 +25,14 @@ export function theiaDiskResetOptions(accountId: string): {
  */
 export async function resetTheiaWorkspaceDataDisk(accountId: string): Promise<void> {
   const options = theiaDiskResetOptions(accountId);
+  const bridge = getDefaultNativeComputeBridge();
+  if (bridge) {
+    const reset = await resetNativeTheiaDisk({ bridge, accountId, diskName: options.name }).catch((error) => {
+      if (isNativeTheiaRunningError(error)) throw error;
+      return false;
+    });
+    if (reset) return;
+  }
   const lock = new DiskLock();
   try {
     await lock.acquire(`kwdisk:${options.name}`, () => {});

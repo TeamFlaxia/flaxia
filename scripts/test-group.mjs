@@ -22,6 +22,9 @@ const groups = {
     'lazy-imports',
     'legal-markdown',
     'native-build-config',
+    'native-compute',
+    'native-compute-build',
+    'native-crowd-host',
     'legacy-adapters',
     'ogp-player-csp',
     'ogp-meta',
@@ -147,6 +150,7 @@ const groups = {
     'theia-think-filter',
     'theia-thread-export',
     'theia-thread-sync',
+    'theia-native-host',
     'vault-device',
     'vault-items',
     // Federated prior reflection (pure unit test, no dev server required).

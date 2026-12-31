@@ -99,6 +99,19 @@
     scoped to the user id) behind a session-store plugin. Chat threads sync
     across devices as client-encrypted blobs in D1 `theia_sessions` (see
     §10); plugin state sync is later.
+- Native app path: in Tauri, Theia runs a native kernel host process when the
+  bundled Node 26 runtime and `packages/flaxia-theia/host/unkernel-host.mjs`
+  are staged by `npm run build:desktop` (Node >= 26 verified at staging time,
+  no `PATH` fallback), through the native compute bridge
+  (`src/lib/theia/native-host.ts`, `docs/native-compute.md`). Its data disk is
+  a sparse native file created from the kernel's bundled template, the distro
+  image is downloaded and cached from the HTTPS image route, and the guest stays
+  headless. The Wisp ticket is requested before boot and appended to the Wisp
+  server URLs. The native host does not depend on the WebView path's COOP/COEP
+  or JSPI requirements. The WebView path remains for browsers and when no native
+  host is available; Capacitor needs a future plugin
+  (`window.Capacitor.Plugins.FlaxiaCompute`) and otherwise falls back/reports
+  unsupported.
 
 ## 3. UI
 
@@ -696,3 +709,6 @@ them (threat model in `docs/e2ee.md`).
   `theia_provider_credential` before the `AUTH_AUTHORITY_MODE=flaxia-auth`
   rollout; this repo only covers the non-auth-authoritative/passthrough Vault
   route and does not modify the sibling Auth repo.
+- Capacitor native host plugin for Theia/Crowd (`window.Capacitor.Plugins.FlaxiaCompute`;
+  contract documented in `docs/native-compute.md`).
+- Native Crowd node workload parity (only `image-process` is advertised today).

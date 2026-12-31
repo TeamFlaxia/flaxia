@@ -1,3 +1,5 @@
+mod native_compute;
+
 use std::sync::Mutex;
 use tauri::Manager;
 
@@ -39,7 +41,16 @@ pub fn run() {
     .plugin(tauri_plugin_http::init())
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_opener::init())
-    .invoke_handler(tauri::generate_handler![set_notification_count])
+    .manage(native_compute::NativeComputeState::default())
+    .invoke_handler(tauri::generate_handler![
+      set_notification_count,
+      native_compute::native_compute_status,
+      native_compute::crowd_native_start,
+      native_compute::crowd_native_stop,
+      native_compute::unkernel_native_start,
+      native_compute::unkernel_native_request,
+      native_compute::unkernel_native_stop
+    ])
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -127,6 +138,13 @@ pub fn run() {
         }
       }
     })
-    .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(|app_handle, event| {
+      if let tauri::RunEvent::Exit = event {
+        if let Some(state) = app_handle.try_state::<native_compute::NativeComputeState>() {
+          state.stop_all();
+        }
+      }
+    });
 }

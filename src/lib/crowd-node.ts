@@ -1,10 +1,12 @@
 import { CROWD_NODE_VERSION } from '../../shared/crowd-node.ts';
+import { createNativeCrowdControllerIfAvailable, type NativeCrowdController } from './crowd-native-host.ts';
 import {
   configuredCrowdOrchestratorUrl,
   DEFAULT_CROWD_ORCHESTRATOR_URL,
   resolveCrowdOrchestratorUrl,
 } from './crowd-orchestrator-url.ts';
-import { API_ORIGIN, isTauriNativePlatform } from './native-api.ts';
+import { API_ORIGIN, isCapacitorNativePlatform, isTauriNativePlatform } from './native-api.ts';
+import { getDefaultNativeComputeBridge, hasCapacitorNativeComputePlugin } from './native-compute.ts';
 
 export { CROWD_NODE_VERSION };
 
@@ -185,6 +187,7 @@ export function crowdNodeEntry(version: string = CROWD_NODE_VERSION): string {
 let modulePromise: Promise<FlaxiaNodeModule> | null = null;
 let moduleRef: FlaxiaNodeModule | null = null;
 let controller: CrowdNodeController | null = null;
+let nativeController: NativeCrowdController | null = null;
 
 /**
  * Load the pinned node bundle once and reuse it. The same module instance owns
@@ -224,15 +227,12 @@ export function loadCrowdNodeModule(version: string = CROWD_NODE_VERSION): Promi
 export function canRunFlaxiaNode(): boolean {
   if (typeof navigator === 'undefined') return false;
 
-  // The only hard block: native Capacitor WebViews. Loading multi-GB WASM
-  // models there can spike memory and Android/iOS may kill the whole app
-  // process, which is far worse than simply not contributing.
-  const isCapacitorNative =
-    typeof window !== 'undefined' &&
-    typeof window.Capacitor !== 'undefined' &&
-    typeof window.Capacitor.isNativePlatform === 'function' &&
-    window.Capacitor.isNativePlatform();
-  if (isCapacitorNative) return false;
+  // The native host runs the node outside the WebView when the app staged it;
+  // WebView-hosted WASM stays blocked on Capacitor (memory risk), so
+  // participation there requires the native host plugin. Otherwise the pinned
+  // WebView bundle loads as before.
+  const isCapacitorNative = isCapacitorNativePlatform();
+  if (isCapacitorNative) return hasCapacitorNativeComputePlugin();
 
   // Reject only devices that explicitly report a very small amount of memory.
   // Unknown values are allowed through; the node re-checks with a real probe.
@@ -271,6 +271,10 @@ function buildNodeConfig(onConsentRequired?: (controls: CrowdConsentControls) =>
  * invoked only when the decision is still unset, so callers should pass their
  * consent UI opener. Subsequent calls return the cached controller.
  *
+ * Prefers the native host controller when the app staged the native Crowd node
+ * (the node then runs outside the WebView); otherwise the pinned WebView
+ * bundle loads as before. On Capacitor only the native host can run the node.
+ *
  * This remains the single callable entry point for shell boot, settings and
  * native preparation. Callers on an interactive path must schedule it for
  * idle time (or the first user interaction): loading the bundle and running
@@ -280,19 +284,32 @@ export async function initCrowdNode(
   onConsentRequired?: (controls: CrowdConsentControls) => void,
 ): Promise<CrowdNodeController | null> {
   if (controller) return controller;
+  // Always pass a handler (`@flaxia/node` would otherwise render its built-in
+  // banner) even when the caller has nothing to show.
+  const config = buildNodeConfig(onConsentRequired ?? (() => {}));
+  const native = await createNativeCrowdControllerIfAvailable({
+    bridge: getDefaultNativeComputeBridge(),
+    orchestratorUrl: config.orchestratorUrl,
+    siteId: config.siteId,
+    onConsentRequired: config.consent.onConsentRequired,
+  });
+  if (native) {
+    nativeController = native;
+    controller = native;
+    return controller;
+  }
+  // Capacitor WebViews never load the WebView Crowd bundle (memory risk);
+  // participation there requires the native host plugin.
+  if (isCapacitorNativePlatform()) return null;
   const { initFlaxiaNode } = await loadCrowdNodeModule();
-  const result = initFlaxiaNode(
-    // Always pass a handler (`@flaxia/node` would otherwise render its built-in
-    // banner) even when the caller has nothing to show.
-    buildNodeConfig(onConsentRequired ?? (() => {})),
-  );
+  const result = initFlaxiaNode(config);
   // Guard against an older pinned bundle that predates the controller API.
   controller = result && typeof result.getConsentState === 'function' ? result : null;
   return controller;
 }
 
 export function getCrowdNodeController(): CrowdNodeController | null {
-  return controller;
+  return controller ?? nativeController;
 }
 
 /** Persisted consent state. Uses the node bundle's API once it is loaded. */
@@ -310,10 +327,24 @@ export function getCrowdConsentState(): CrowdConsentState {
  * (deferred app init) has created a controller.
  */
 export async function resolveCrowdConsentState(): Promise<CrowdConsentState> {
-  try {
-    await loadCrowdNodeModule();
-  } catch {
-    // Offline or proxy error: fall back to whatever we already know.
+  if (controller) return controller.getConsentState();
+  const config = buildNodeConfig();
+  const native = await createNativeCrowdControllerIfAvailable({
+    bridge: getDefaultNativeComputeBridge(),
+    orchestratorUrl: config.orchestratorUrl,
+    siteId: config.siteId,
+  });
+  if (native) {
+    nativeController = native;
+    controller = native;
+    return controller.getConsentState();
+  }
+  if (!isCapacitorNativePlatform()) {
+    try {
+      await loadCrowdNodeModule();
+    } catch {
+      // Offline or proxy error: fall back to whatever we already know.
+    }
   }
   return getCrowdConsentState();
 }
