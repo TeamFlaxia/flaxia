@@ -11,15 +11,10 @@
 // fight the browser's other GPU/WASM workloads. Guest commands still run over
 // vsock/kwshm through the kernel worker.
 
-import type {
-  BootProgress,
-  DataDiskSpec,
-  DisplayFrame,
-  DisplayMode,
-  Evdev,
-  KernelHandle,
-  SupportReport,
-} from 'unkernel/web';
+import type { BootProgress, DataDiskSpec, DisplayFrame, DisplayMode, Evdev, SupportReport } from 'unkernel/web';
+import { API_ORIGIN, isNativeApp } from '../native-api.ts';
+import type { NativeComputeBridge } from '../native-compute.ts';
+import { getDefaultNativeComputeBridge } from '../native-compute.ts';
 import {
   THEIA_DISK_BYTES,
   THEIA_DISK_VERSION,
@@ -32,6 +27,13 @@ import {
 } from './config.ts';
 import { isDataDiskResetError } from './disk-errors.ts';
 import { DiskLock } from './disk-lock.ts';
+import type { TheiaKernel } from './kernel-types.ts';
+import {
+  bootNativeTheiaHost,
+  isNativeTheiaRunningError,
+  type NativeTheiaBootOutcome,
+  resetNativeTheiaDisk,
+} from './native-host.ts';
 import type { TheiaPhase, TheiaRuntimeOptions, TheiaStatus } from './runtime-types.ts';
 import { openTerminal, type TheiaTerminal } from './terminal.ts';
 
@@ -47,8 +49,10 @@ export class TheiaRuntime {
   readonly #onLog: (line: string) => void;
   readonly #onNotice: (message: string) => void;
   readonly #onDisplayChange: (mode: DisplayMode | null) => void;
+  readonly #nativeComputeOverride: NativeComputeBridge | null | undefined;
+  #nativeDispose: (() => Promise<void>) | null = null;
   #mod: UnkernelModule | null = null;
-  #vm: KernelHandle | null = null;
+  #vm: TheiaKernel | null = null;
   #support: SupportReport | null = null;
   #terminal: TheiaTerminal | null = null;
   #displayMode: DisplayMode | null = null;
@@ -65,17 +69,22 @@ export class TheiaRuntime {
     this.#onLog = options.onLog ?? (() => {});
     this.#onNotice = options.onNotice ?? (() => {});
     this.#onDisplayChange = options.onDisplayChange ?? (() => {});
+    this.#nativeComputeOverride = options.nativeCompute;
   }
 
   get status(): TheiaStatus {
     return this.#status;
   }
 
+  #resolveNativeBridge(): NativeComputeBridge | null {
+    return this.#nativeComputeOverride !== undefined ? this.#nativeComputeOverride : getDefaultNativeComputeBridge();
+  }
+
   /** Ask the Wisp domain for a Wisp ticket and attach it to the server URLs. */
   async #resolveWispServers(): Promise<string[]> {
     const configured = [...this.#wispServers];
     const primary = theiaWispTicketEndpoint(configured[0]);
-    const fallback = '/api/theia/wisp-ticket';
+    const fallback = isNativeApp() ? `${API_ORIGIN}/api/theia/wisp-ticket` : '/api/theia/wisp-ticket';
     const endpoints = primary === fallback ? [primary] : [primary, fallback];
     let ticket = '';
     let advertised = '';
@@ -114,7 +123,7 @@ export class TheiaRuntime {
   }
 
   /** The running kernel, for guest commands. Null while it boots or after it stops. */
-  get kernel(): KernelHandle | null {
+  get kernel(): TheiaKernel | null {
     return this.#vm;
   }
 
@@ -135,12 +144,12 @@ export class TheiaRuntime {
 
   /** The latest display frame as RGBA, or null with no display or no frame yet. */
   frame(out?: Uint8ClampedArray): DisplayFrame | null {
-    return this.#vm?.frame(out) ?? null;
+    return this.#vm?.frame?.(out) ?? null;
   }
 
   /** Ask the worker for a fresh frame (a round trip), or null with no display. */
   readFrame(out?: Uint8ClampedArray): Promise<DisplayFrame | null> {
-    return this.#vm?.readFrame(out) ?? Promise.resolve(null);
+    return this.#vm?.readFrame?.(out) ?? Promise.resolve(null);
   }
 
   /** Counts frames the worker received with new pixels; undefined when it cannot tell. */
@@ -161,8 +170,31 @@ export class TheiaRuntime {
     if (this.#vm || this.#booting) return;
     this.#booting = true;
     this.#disposed = false;
-    this.setStatus('checking', 'Checking browser support…');
+    this.setStatus('checking', 'Checking kernel support…');
     try {
+      const bridge = this.#resolveNativeBridge();
+      if (bridge) {
+        this.setStatus('booting', 'Starting the native kernel host…');
+        const wispServers = await this.#resolveWispServers();
+        const outcome = await bootNativeTheiaHost({
+          bridge,
+          accountId: this.#accountId,
+          imageUrl: this.#imageUrl,
+          wispServers,
+          memoryMiB: THEIA_MEMORY_MIB,
+          cpus: theiaCpus(),
+          diskName: theiaDiskName(this.#accountId),
+          diskVersion: THEIA_DISK_VERSION,
+          diskBytes: THEIA_DISK_BYTES,
+          onProgress: (progress) => this.onProgress(progress as BootProgress),
+          onLog: (line) => this.log(line),
+        });
+        if (outcome) {
+          await this.#adoptNativeBoot(outcome);
+          return;
+        }
+        this.setStatus('checking', 'Checking browser support…');
+      }
       const mod = await import('unkernel/web');
       this.#mod = mod;
       const support = await mod.checkSupport();
@@ -206,7 +238,7 @@ export class TheiaRuntime {
         onProgress: (progress: BootProgress) => this.onProgress(progress),
         log: (line: string) => this.log(line),
       };
-      let vm: KernelHandle;
+      let vm: TheiaKernel;
       let notice: string | undefined;
       try {
         vm = await mod.createKernel({ ...kernelOptions, disks: [disk()] });
@@ -262,6 +294,28 @@ export class TheiaRuntime {
     }
   }
 
+  async #adoptNativeBoot(outcome: NativeTheiaBootOutcome): Promise<void> {
+    this.#support = outcome.support;
+    if (outcome.kind === 'unsupported') {
+      this.setStatus('unsupported', outcome.support.problems.join('; ') || 'Native kernel support is unavailable.');
+      return;
+    }
+    this.#nativeDispose = outcome.dispose;
+    this.#vm = outcome.kernel;
+    if (this.#disposed) {
+      this.#vm = null;
+      await this.stopKernel(outcome.kernel);
+      const dispose = this.#nativeDispose;
+      this.#nativeDispose = null;
+      await dispose?.();
+      return;
+    }
+    this.log('Native kernel host started; waiting for Flaxia Theia user space.');
+    await this.waitForGuest(outcome.kernel);
+    if (this.#disposed) return;
+    this.setStatus('running', 'Flaxia Theia is ready.');
+  }
+
   /** A terminal on a fresh guest login shell, shown in `host`. */
   async openTerminal(host: HTMLElement, command?: string): Promise<void> {
     if (!this.#vm) throw new Error('Flaxia Theia is not running');
@@ -293,6 +347,21 @@ export class TheiaRuntime {
 
   async reset(): Promise<void> {
     await this.shutdown();
+    const bridge = this.#resolveNativeBridge();
+    if (bridge) {
+      const reset = await resetNativeTheiaDisk({
+        bridge,
+        accountId: this.#accountId,
+        diskName: theiaDiskName(this.#accountId),
+      }).catch((error) => {
+        if (isNativeTheiaRunningError(error)) throw error;
+        return false;
+      });
+      if (reset) {
+        this.setStatus('stopped', 'Flaxia Theia was reset. Start it again.');
+        return;
+      }
+    }
     if (!this.#mod) return;
     // shutdown() awaited the full stop, so nothing can write the store while
     // it is cleared.
@@ -314,6 +383,9 @@ export class TheiaRuntime {
     const vm = this.#vm;
     this.#vm = null;
     await this.teardown(vm);
+    const nativeDispose = this.#nativeDispose;
+    this.#nativeDispose = null;
+    if (nativeDispose) await nativeDispose().catch(() => {});
   }
 
   /**
@@ -321,7 +393,7 @@ export class TheiaRuntime {
    * a boot is in flight the boot owns the lock: it stops its kernel (if any)
    * and releases the lock itself, so dispose() must not race it.
    */
-  private async teardown(vm: KernelHandle | null): Promise<void> {
+  private async teardown(vm: TheiaKernel | null): Promise<void> {
     if (vm) {
       await this.stopKernel(vm);
       this.releaseDiskLock();
@@ -353,7 +425,7 @@ export class TheiaRuntime {
   }
 
   /** Flush the data disk, then stop the kernel worker. */
-  private async stopKernel(vm: KernelHandle): Promise<void> {
+  private async stopKernel(vm: TheiaKernel): Promise<void> {
     await vm.sync({ timeout: 5_000 }).catch(() => false);
     await vm.stop().catch(() => {});
   }
@@ -386,7 +458,7 @@ export class TheiaRuntime {
     }
   }
 
-  private async waitForGuest(vm: KernelHandle): Promise<void> {
+  private async waitForGuest(vm: TheiaKernel): Promise<void> {
     // Back off from 50 ms to 500 ms (a guest that is ready soon is not kept
     // waiting half a second), with the same 180-attempt budget as before.
     let delay = 50;

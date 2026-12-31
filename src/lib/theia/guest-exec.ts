@@ -1,9 +1,15 @@
 // Shared guest shell helper for Theia tools and panels: run a command inside
 // the Alpine guest via `kernel.exec`, mapping guest timeouts to exit code 124.
-import type { KernelHandle } from 'unkernel/web';
 import type { TheiaGuestExec } from './dev-tools.ts';
+import type { TheiaKernel } from './kernel-types.ts';
 
-export function createTheiaGuestExec(getKernel: () => KernelHandle | null): TheiaGuestExec {
+function outputText(value: string | Uint8Array | undefined): string {
+  if (typeof value === 'string') return value;
+  if (value instanceof Uint8Array) return new TextDecoder().decode(value);
+  return '';
+}
+
+export function createTheiaGuestExec(getKernel: () => TheiaKernel | null): TheiaGuestExec {
   return async (cmd, options) => {
     const kernel = getKernel();
     if (!kernel) throw new Error('Flaxia Theia is not running');
@@ -13,7 +19,11 @@ export function createTheiaGuestExec(getKernel: () => KernelHandle | null): Thei
         timeout: options.timeoutMs,
         signal: options.signal,
       });
-      return { exitCode: result.exitCode ?? 1, stdout: result.stdout, stderr: result.stderr };
+      return {
+        exitCode: result.exitCode ?? 1,
+        stdout: outputText(result.stdout),
+        stderr: outputText(result.stderr),
+      };
     } catch (error) {
       if (options.signal?.aborted) throw error;
       const message = error instanceof Error ? error.message : String(error);
@@ -26,6 +36,6 @@ export function createTheiaGuestExec(getKernel: () => KernelHandle | null): Thei
 }
 
 /** Svelte-safe alias (a non-`create*` name) for the guest exec factory. */
-export function theiaGuestExec(getKernel: () => KernelHandle | null): TheiaGuestExec {
+export function theiaGuestExec(getKernel: () => TheiaKernel | null): TheiaGuestExec {
   return createTheiaGuestExec(getKernel);
 }

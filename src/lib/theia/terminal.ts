@@ -5,7 +5,7 @@
 // so it is read for as long as the session lasts.
 import '@wterm/dom/css';
 import { WTerm } from '@wterm/dom';
-import type { KernelHandle, Pty } from 'unkernel/web';
+import type { TheiaKernel, TheiaPty } from './kernel-types.ts';
 
 const OPEN_TIMEOUT_MS = 30_000;
 const TERM_OPTIONS = { scrollbackLines: 5_000, cursorBlink: true } as const;
@@ -19,8 +19,8 @@ export interface TheiaTerminal {
  * Mount a wterm into `host` and attach it to a fresh login shell (or run
  * `command` in that shell when one is given).
  */
-export async function openTerminal(vm: KernelHandle, host: HTMLElement, command?: string): Promise<TheiaTerminal> {
-  let session: Pty | null = null;
+export async function openTerminal(vm: TheiaKernel, host: HTMLElement, command?: string): Promise<TheiaTerminal> {
+  let session: TheiaPty | null = null;
   let closed = false;
   const term = new WTerm(host, {
     ...TERM_OPTIONS,
@@ -60,7 +60,7 @@ export async function openTerminal(vm: KernelHandle, host: HTMLElement, command?
     focus: () => term.focus(),
     close: async () => {
       closed = true;
-      await s.close().catch(() => {});
+      await Promise.resolve(s.close()).catch(() => {});
     },
   };
 }

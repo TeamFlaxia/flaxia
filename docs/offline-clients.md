@@ -8,9 +8,37 @@ explanation rather than waiting indefinitely for the timeline.
 Tauri builds use `npm run build:desktop` (which runs `npm run build:native`)
 to include the pinned Crowd runtime, its workers, and inference modules under
 `/native-crowd/`. This adds about 129 MiB of uncompressed desktop assets.
-Capacitor uses `npm run build:native`; both produce the static SPA in `dist/`.
-The web app uses `npm run build`, which produces the SvelteKit SSR output in
-`.svelte-kit/cloudflare/` for Cloudflare Pages; native clients do not use it.
+`build:desktop` now also stages the native compute host
+(`scripts/build-native-compute.mjs`: Node 26 runtime + unkernel host + optional
+`flaxia-node-native`) under `src-tauri/native-compute` → `$RESOURCES/native-compute`.
+Staging verifies the staging Node is >= 26, requires the bundled runtime (Rust
+never falls back to `PATH`), and ships unkernel's `THIRD-PARTY.md`; Tauri
+prefers the native Crowd node only when a binary is explicitly staged
+(`FLAXIA_NODE_NATIVE_BIN` or a local sibling `flaxia-crowd` release build) and
+otherwise keeps the bundled WebView `/native-crowd` runtime. Shipped release
+builds do not bundle `flaxia-node-native` yet (release workflows do not stage
+it and the default sibling path does not exist in CI checkouts), so they use
+the WebView `/native-crowd` node. Capacitor uses `npm run build:native`; both
+produce the static SPA in `dist/`. The web app uses `npm run build`, which
+produces the SvelteKit SSR output in `.svelte-kit/cloudflare/` for Cloudflare
+Pages; native clients do not use it.
+
+## Native compute host
+
+Details are in `docs/native-compute.md`. Tauri stages and runs a native Theia
+kernel host process (the bundled Node 26 runtime + `unkernel/node`, a
+file-backed data disk, and the distro cached from the HTTPS image route) instead
+of `unkernel/web`; Theia stays headless and falls back to the WebView path in
+browsers or when no host is staged (the bundled Node >= 26 runtime is verified
+at staging and there is no `PATH` fallback). The native Crowd node runs
+`flaxia-node-native` outside the WebView only when that binary is explicitly
+staged via `FLAXIA_NODE_NATIVE_BIN` (or a local sibling `flaxia-crowd` release
+build); shipped release builds do not bundle it yet and fall back to the WebView
+`/native-crowd` node. Capacitor defines the plugin contract
+`window.Capacitor.Plugins.FlaxiaCompute` (`status`/`crowdStart`/`crowdStop`/
+`unkernelStart`/`unkernelRequest`/`unkernelStop`/`addListener('unkernel')`); no
+plugin ships yet, so WebView Crowd stays blocked and Theia falls back (or
+reports unsupported).
 
 After an online visit, native clients can read the saved timeline, previously
 opened threads and replies, game listings, and saved image previews/avatars.
