@@ -4,12 +4,12 @@ import { resolveAuthRedirect } from '../../lib/auth-guard.ts';
 import { navigate } from '../../lib/navigation.ts';
 // biome-ignore lint/correctness/noUnusedImports: rendered in markup
 import ShellLayout from '../../lib/svelte/ShellLayout.svelte';
-import { getSessionUser } from '../../lib/svelte/session.ts';
+import { getSessionUser, type SessionUser } from '../../lib/svelte/session.ts';
 // biome-ignore lint/correctness/noUnusedImports: rendered in markup
 import TheiaPage from '../../lib/svelte/theia/TheiaPage.svelte';
 
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
-let user = $state<{ id: string; username: string } | null>(null);
+let user = $state<SessionUser | null>(null);
 // biome-ignore lint/correctness/noUnusedVariables: used in the Svelte markup
 let ready = $state(false);
 
@@ -23,7 +23,7 @@ onMount(() => {
       await navigate(redirect?.path ?? '/login', { replaceState: true });
       return;
     }
-    user = { id: session.id, username: session.username };
+    user = session;
     ready = true;
   })();
 });
