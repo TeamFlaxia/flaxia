@@ -6,6 +6,7 @@ import {
   createTheiaTicketProvider,
   normalizeTheiaLlmBase,
   streamTheiaChatCompletion,
+  THEIA_TICKET_ENDPOINT,
   TheiaModelError,
   type TheiaModelRequest,
   type TheiaModelStreamEvent,
@@ -103,6 +104,10 @@ function baseRequest(
 }
 
 describe('ticket provider', () => {
+  it('targets the same-origin ticket endpoint by default', () => {
+    assert.equal(THEIA_TICKET_ENDPOINT, '/api/theia/wisp-ticket');
+  });
+
   it('caches a ticket and refreshes before expiry', async () => {
     let now = 1_000_000;
     let calls = 0;
@@ -146,40 +151,9 @@ describe('ticket provider', () => {
     const ticket = await provider.getTicket();
     assert.equal(ticket.llmBaseUrl, 'https://wisp.flaxia.app/llm');
     assert.deepEqual(seen, {
-      url: 'https://wisp.flaxia.app/api/theia/wisp-ticket',
+      url: '/api/theia/wisp-ticket',
       init: { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } },
     });
-  });
-
-  it('prefers the Wisp-domain endpoint and falls back to the same-origin API', async () => {
-    const calls: string[] = [];
-    const fetchImpl: typeof fetch = async (input) => {
-      const url = String(input);
-      calls.push(url);
-      if (url === 'https://wisp.flaxia.app/api/theia/wisp-ticket') {
-        return jsonResponse({ error: 'not_found' }, 404);
-      }
-      if (url === '/api/theia/wisp-ticket') {
-        return jsonResponse({ ticket: 'fallback-ticket', expiresAt: 1_500 });
-      }
-      return jsonResponse({ error: 'unexpected' }, 500);
-    };
-    const provider = createTheiaTicketProvider({ fetchImpl, now: () => 1_000_000 });
-    const ticket = await provider.getTicket();
-    assert.equal(ticket.ticket, 'fallback-ticket');
-    assert.deepEqual(calls, ['https://wisp.flaxia.app/api/theia/wisp-ticket', '/api/theia/wisp-ticket']);
-
-    const explicitCalls: string[] = [];
-    const explicitProvider = createTheiaTicketProvider({
-      fetchImpl: async (input) => {
-        explicitCalls.push(String(input));
-        return jsonResponse({ ticket: 'override', expiresAt: 1_500 });
-      },
-      now: () => 1_000_000,
-      endpoint: '/api/explicit-ticket',
-    });
-    assert.equal((await explicitProvider.getTicket()).ticket, 'override');
-    assert.deepEqual(explicitCalls, ['/api/explicit-ticket']);
   });
 
   it('returns safe ticket_unavailable errors', async () => {

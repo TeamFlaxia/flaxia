@@ -95,3 +95,10 @@ test('shell bootstrap restores the global Crowd node init', async () => {
   // A missing node bundle must not break app init.
   assert.match(source, /Failed to initialize Crowd node/);
 });
+
+test('the /theia route forwards the full session snapshot for the nav avatar', async () => {
+  const route = await read('src/routes/theia/+page.svelte');
+  assert.match(route, /getSessionUser/);
+  assert.match(route, /user = session;/);
+  assert.doesNotMatch(route, /user = \{ id: session\.id, username: session\.username \}/);
+});
