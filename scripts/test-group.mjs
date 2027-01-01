@@ -119,6 +119,7 @@ const groups = {
     'wisp-policy',
     'wisp-protocol',
     'wisp-session',
+    'wisp-socket-message',
     'wisp-ticket',
     // Pure unit tests for the Theia Workspace foundation (no dev server required).
     'theia-config',

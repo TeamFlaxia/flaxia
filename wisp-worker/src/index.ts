@@ -12,6 +12,7 @@ import { connect } from 'cloudflare:sockets';
 import { verifyWispTicket } from '../../shared/wisp-ticket.ts';
 import { handleLlmRequest, type WispWorkerEnv } from './llm.ts';
 import { applyCorsHeaders, isAllowedOrigin, preflightHeaders } from './origin.ts';
+import { socketMessageBytes } from './socket-message.ts';
 import { createWispSession, type WispConnectParams, type WispSocket } from './wisp.ts';
 
 export type Env = WispWorkerEnv;
@@ -53,6 +54,14 @@ async function handleWebSocket(request: Request, env: Env): Promise<Response> {
   const client = pair[0];
   const server = pair[1];
   server.accept();
+  try {
+    // Workers defaults binary WebSocket frames to Blob (WHATWG binaryType);
+    // ask for ArrayBuffer and still normalize Blob below in case a runtime or
+    // client delivers either representation.
+    server.binaryType = 'arraybuffer';
+  } catch {
+    // binaryType is not writable in every runtime; socketMessageBytes handles Blob.
+  }
 
   const session = createWispSession({
     send: (packet) => {
@@ -63,15 +72,13 @@ async function handleWebSocket(request: Request, env: Env): Promise<Response> {
 
   let chain = Promise.resolve();
   server.addEventListener('message', (event) => {
-    const data = event.data;
+    const data: unknown = event.data;
+    // Blob -> ArrayBuffer conversion is async; await inside the same chain so
+    // CONNECT and DATA frames from the guest stay in arrival order.
     chain = chain
-      .then(() => {
-        if (typeof data === 'string') return;
-        if (data instanceof ArrayBuffer) {
-          session.handleMessage(new Uint8Array(data));
-        } else if (ArrayBuffer.isView(data)) {
-          session.handleMessage(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-        }
+      .then(async () => {
+        const bytes = await socketMessageBytes(data);
+        if (bytes) session.handleMessage(bytes);
       })
       .catch(() => {});
   });

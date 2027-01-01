@@ -284,6 +284,24 @@ jobs:
           kill $SERVER_PID $MP_PID $DO_PID 2>/dev/null || true
           exit "$EXIT_CODE"
 
+  wisp-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # Wisp unit suites are also part of the guardrails group; run them
+      # explicitly alongside the real-workerd E2E test.
+      - run: npm run test:wisp
+      - name: Wisp v1 proxy end-to-end (wrangler dev + real WebSocket + real TCP)
+        run: npm run test:wisp:e2e
+
   lint:
     runs-on: ubuntu-latest
     steps:
