@@ -1,7 +1,7 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 // biome-ignore-all lint/correctness/noUnusedImports: Svelte markup reads these
-import { onMount, tick } from 'svelte';
+import { onMount } from 'svelte';
 import {
   MAX_VIDEO_COMMENT_LENGTH,
   MEDIA_ANCHOR_COLORS,
@@ -44,7 +44,6 @@ const PAGE_LIMIT = 500;
 const VISIBLE_KEY = 'flaxia_video_comments_visible';
 
 let cuesView = $state<MediaCuesHandle>();
-let composer = $state<{ focus(): void }>();
 let comments = $state<ViewerComment[]>([]);
 let currentTime = $state(0);
 let composerOpen = $state(false);
@@ -88,7 +87,7 @@ function schedulePoll(): void {
 }
 
 /** Opens the normal reply composer, anchored to the current position. */
-export async function open(): Promise<void> {
+export function open(): void {
   if (!attachmentKey) return;
   mediaAnchor = {
     attachmentKey,
@@ -97,8 +96,6 @@ export async function open(): Promise<void> {
     color: null,
   };
   composerOpen = true;
-  await tick();
-  composer?.focus();
 }
 
 function cueFor(comment: ViewerComment): MediaCue {
@@ -266,7 +263,6 @@ $effect(() => {
         </button>
       </div>
       <ReplyComposer
-        bind:this={composer}
         {postId}
         sandboxOrigin=""
         maxLength={MAX_VIDEO_COMMENT_LENGTH}

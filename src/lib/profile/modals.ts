@@ -52,7 +52,7 @@ export async function confirmBlock(username: string): Promise<boolean> {
 
 export function showLogoutConfirm(username: string): void {
   const overlay = document.createElement('div');
-  const unregister = registerModal();
+  let registration: ReturnType<typeof registerModal> | null = null;
   overlay.setAttribute(
     'style',
     'position:fixed;inset:0;background:var(--backdrop-ink);display:flex;align-items:center;justify-content:center;z-index:2000;',
@@ -69,9 +69,11 @@ export function showLogoutConfirm(username: string): void {
       <button class="logout-confirm-btn" style="padding:0.5rem 1rem;background:var(--text-primary);color:var(--bg-primary);border:none;border-radius:9999px;cursor:pointer;font-size:0.875rem;font-weight:600;">${t('auth.sign_out')}</button>
     </div>`;
   const close = () => {
-    unregister();
+    registration?.unregister();
+    registration = null;
     overlay.remove();
   };
+  registration = registerModal({ onEscape: close });
   modal.querySelector('.logout-cancel-btn')?.addEventListener('click', close);
   modal.querySelector('.logout-confirm-btn')?.addEventListener('click', async () => {
     try {

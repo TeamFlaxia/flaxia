@@ -180,12 +180,6 @@ body {
   background: var(--bg-secondary);
 }
 
-#app .timeline .post-card:focus-within,
-#app .post-list > .post-card:focus-within {
-  border-color: var(--border);
-  box-shadow: none;
-}
-
 /* ------------------------------------------------------------
    Redesign-only shell chrome, mapped to the legacy rail
    ------------------------------------------------------------ */

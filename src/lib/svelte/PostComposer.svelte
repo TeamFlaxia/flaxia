@@ -704,7 +704,6 @@ function openEmoji(target: HTMLElement): void {
       textarea.selectionStart = textarea.selectionEnd = start + emoji.length;
       text = textarea.value;
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
-      textarea.focus();
     },
   });
 }
@@ -765,7 +764,6 @@ function selectMention(index: number): void {
   textarea.value = text.slice(0, token.start) + replacement + text.slice(pos);
   text = textarea.value;
   mentionOpen = false;
-  textarea.focus();
   scheduleAutosave();
 }
 
@@ -882,10 +880,6 @@ export function setText(value: string): void {
 
 export function updateCurrentUser(next: CurrentUser | null): void {
   user = next;
-}
-
-export function focus(): void {
-  textarea?.focus();
 }
 
 export function getSavedDrafts(): Draft[] {

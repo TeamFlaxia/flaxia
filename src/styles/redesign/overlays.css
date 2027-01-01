@@ -661,10 +661,6 @@
   transition: box-shadow var(--duration-base) var(--ease-out);
 }
 
-.fx-share__linkrow:focus-within {
-  box-shadow: var(--shadow-ring);
-}
-
 .fx-share__link {
   flex: 1;
   min-width: 0;
@@ -921,10 +917,6 @@
   transform: rotate(45deg);
 }
 
-.fx-report__radio:focus-visible ~ .fx-report__card-check {
-  box-shadow: var(--shadow-ring);
-}
-
 .fx-report__dmca {
   display: flex;
   flex-direction: column;
@@ -974,7 +966,6 @@
 .fx-report__textarea:focus {
   outline: none;
   border-color: var(--border-strong);
-  box-shadow: var(--shadow-ring);
 }
 
 .fx-report__check {
@@ -1019,10 +1010,6 @@
   border: solid var(--primary-fg);
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
-}
-
-.fx-report__checkbox:focus-visible {
-  box-shadow: var(--shadow-ring);
 }
 
 .fx-report__actions {

@@ -18,7 +18,7 @@ export class SandboxBridge {
   private messageHandler: (event: MessageEvent) => void;
   private overlay?: HTMLElement;
   private toast?: HTMLElement;
-  private unregisterOverlay?: () => void;
+  private overlayRegistration?: ReturnType<typeof registerModal>;
 
   constructor(options: SandboxBridgeOptions) {
     this.iframe = options.iframe;
@@ -124,13 +124,13 @@ export class SandboxBridge {
 
     document.body.appendChild(overlay);
     this.overlay = overlay;
-    this.unregisterOverlay = registerModal();
+    this.overlayRegistration = registerModal({ onEscape: () => this.denyFullscreen() });
   }
 
   private hideFullscreenOverlay(): void {
     if (this.overlay) {
-      this.unregisterOverlay?.();
-      this.unregisterOverlay = undefined;
+      this.overlayRegistration?.unregister();
+      this.overlayRegistration = undefined;
       this.overlay.remove();
       this.overlay = undefined;
     }

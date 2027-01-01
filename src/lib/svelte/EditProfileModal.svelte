@@ -7,7 +7,7 @@ import { updateMeCache } from '../auth-cache';
 import { attachPlusBadge } from '../avatar.js';
 import { createConfirmDialog as confirmDialog } from '../confirm-dialog.js';
 import { t } from '../i18n.ts';
-import { registerModal } from '../modal-state.js';
+import { type ModalRegistration, registerModal } from '../modal-state.js';
 import { nativeApiHref } from '../native-api.ts';
 import { showToast } from '../toast.ts';
 import { createTitleIcon as titleIcon, titleName } from '../user-title.js';
@@ -197,7 +197,19 @@ $effect(() => {
 });
 
 onMount(() => {
-  const unregister = registerModal();
+  const registration = registerModal({
+    onEscape: () => {
+      if (titleOpen) {
+        titleOpen = false;
+        return;
+      }
+      if (colorOpen) {
+        colorOpen = false;
+        return;
+      }
+      void requestClose();
+    },
+  });
   if (avatarWrap) attachPlusBadge(avatarWrap, currentUser.badge_type);
   fetch('/api/titles/me', { credentials: 'include' })
     .then((response) =>
@@ -227,24 +239,8 @@ onMount(() => {
     .catch(() => {
       titleHint = t('edit_profile.title_load_failed');
     });
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    if (titleOpen) {
-      event.stopPropagation();
-      titleOpen = false;
-      return;
-    }
-    if (colorOpen) {
-      event.stopPropagation();
-      colorOpen = false;
-      return;
-    }
-    void requestClose();
-  };
-  document.addEventListener('keydown', onKeyDown);
   return () => {
-    document.removeEventListener('keydown', onKeyDown);
-    unregister();
+    registration.unregister();
   };
 });
 
@@ -416,8 +412,6 @@ onDestroy(() => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
               titleOpen = true;
-            } else if (event.key === 'Escape') {
-              titleOpen = false;
             }
           }}
         >

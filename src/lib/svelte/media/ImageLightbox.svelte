@@ -1,10 +1,9 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte markup reads these
 // biome-ignore-all lint/correctness/noUnusedImports: Svelte markup reads these
-import { onDestroy, onMount } from 'svelte';
+import { onMount } from 'svelte';
 import { t } from '../../../lib/i18n.ts';
-import { getTabbableElements } from '../../../lib/modal-overlay.ts';
-import { registerModal } from '../../../lib/modal-state.ts';
+import { type ModalRegistration, registerModal } from '../../../lib/modal-state.ts';
 import { nativeApiHref } from '../../../lib/native-api.ts';
 import { setOfflineImage } from '../../../lib/offline-image.ts';
 
@@ -45,8 +44,7 @@ let zoomStyle = $derived(
   `transform: translate(${translateX.toFixed(1)}px, ${translateY.toFixed(1)}px) scale(${scale.toFixed(4)})`,
 );
 
-let previouslyFocused: HTMLElement | null = null;
-let unregister: (() => void) | null = null;
+let registration: ModalRegistration | null = null;
 
 function applyTransform(): void {
   // The derived style re-renders on state change; this hook keeps cursor
@@ -294,14 +292,7 @@ function onDocMouseUp(): void {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    requestClose();
-    return;
-  }
-  if (e.key === 'Tab') {
-    trapFocus(e);
-    return;
-  }
+  if (!registration?.isTopmost()) return;
   if (!hasGallery) return;
   if (e.key === 'ArrowLeft') {
     e.stopPropagation();
@@ -312,32 +303,8 @@ function onKeyDown(e: KeyboardEvent): void {
   }
 }
 
-function trapFocus(e: KeyboardEvent): void {
-  const tabbables = getTabbableElements(root);
-  if (tabbables.length === 0) {
-    e.preventDefault();
-    root.focus({ preventScroll: true });
-    return;
-  }
-  const first = tabbables[0];
-  const last = tabbables[tabbables.length - 1];
-  const active = document.activeElement;
-  const activeIndex = active instanceof HTMLElement ? tabbables.indexOf(active) : -1;
-  if (activeIndex === -1) {
-    e.preventDefault();
-    (e.shiftKey ? last : first).focus();
-  } else if (!e.shiftKey && activeIndex === tabbables.length - 1) {
-    e.preventDefault();
-    first.focus();
-  } else if (e.shiftKey && activeIndex === 0) {
-    e.preventDefault();
-    last.focus();
-  }
-}
-
 onMount(() => {
-  previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  unregister = registerModal();
+  registration = registerModal({ onEscape: requestClose });
 
   setOfflineImage(img, currentUrl);
   if (img.complete && img.naturalWidth > 0) initImage();
@@ -354,7 +321,6 @@ onMount(() => {
   document.addEventListener('keydown', onKeyDown);
   applyTransform();
 
-  root.focus({ preventScroll: true });
   // The image may have finished loading before layout was available.
   requestAnimationFrame(() => {
     if (img.complete && img.naturalWidth > 0) initImage();
@@ -370,14 +336,9 @@ onMount(() => {
     document.removeEventListener('mousemove', onDocMouseMove);
     document.removeEventListener('mouseup', onDocMouseUp);
     document.removeEventListener('keydown', onKeyDown);
-    unregister?.();
-    unregister = null;
+    registration?.unregister();
+    registration = null;
   };
-});
-
-onDestroy(() => {
-  if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
-  previouslyFocused = null;
 });
 </script>
 
@@ -388,7 +349,6 @@ onDestroy(() => {
   role="dialog"
   aria-modal="true"
   aria-label={t('image_preview.post_full_size', { id: postId })}
-  tabindex="-1"
   onclick={(e) => {
     if (e.target === root) requestClose();
   }}

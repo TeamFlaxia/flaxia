@@ -187,11 +187,6 @@
   transform: scale(0.99);
 }
 
-.nav-post-button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 /* --- Sidebar sections --- */
 .nav-section {
   display: flex;
@@ -277,11 +272,6 @@
 
 .nav-item:active {
   background: var(--bg-active);
-}
-
-.nav-item:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -1px;
 }
 
 /* Active: muted surface + 2px inset brand-green bar + brand colored icon. */
@@ -815,14 +805,6 @@
   color: var(--text-muted);
 }
 
-.search-input:focus,
-.right-panel .search-input:focus,
-.right-panel .search-input:focus-visible {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px var(--accent-soft) !important;
-  outline: none !important;
-}
-
 .right-panel .search-icon {
   position: absolute;
   left: 10px;
@@ -871,11 +853,6 @@
 
 .right-panel .trending-item:active {
   background: var(--bg-active);
-}
-
-.right-panel .trending-item:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -1px;
 }
 
 .right-panel .trending-rank {
@@ -1011,11 +988,6 @@
   background: var(--bg-active);
 }
 
-.right-panel .follow-button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 /* Shortcuts card */
 .right-panel .shortcut-row {
   display: flex;
@@ -1116,11 +1088,6 @@
 
 .feed-toggle-btn:active {
   color: var(--text-primary);
-}
-
-.feed-toggle-btn:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -3px;
 }
 
 .feed-reload-btn {

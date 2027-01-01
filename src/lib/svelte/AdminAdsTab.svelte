@@ -33,7 +33,10 @@ const bodyLength = $derived(form.body.length);
 
 $effect(() => {
   if (!modalOpen) return;
-  return registerModal();
+  const registration = registerModal({ onEscape: closeModal });
+  return () => {
+    registration.unregister();
+  };
 });
 
 function getFormatLabel(payloadType: string | null, adType?: string): string {

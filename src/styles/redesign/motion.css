@@ -419,12 +419,6 @@ html.is-theme-switching *::after {
   border-color: var(--border);
 }
 
-/* Focus ring for interactive buttons/links (inputs manage their own ring). */
-:root[data-theme="dark"] :is(a, button, [tabindex]):not(input):not(textarea):focus-visible {
-  outline: 2px solid rgba(250, 250, 250, 0.55);
-  outline-offset: 2px;
-}
-
 /* Placeholder-bearing surfaces that are not inputs. */
 :root[data-theme="dark"] .post-media,
 :root[data-theme="dark"] .post-stage,

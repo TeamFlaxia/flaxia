@@ -14,18 +14,6 @@ export interface ModalOverlay {
   close: () => void;
 }
 
-const TABBABLE_SELECTOR = [
-  'a[href]',
-  'area[href]',
-  'button:not([disabled])',
-  'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  'summary',
-  '[contenteditable="true"]',
-  '[tabindex]:not([tabindex="-1"])',
-].join(',');
-
 /** Matches the exit animation in overlays.css (100ms, v5 calm motion). */
 const EXIT_DURATION_MS = 100;
 /** Safety net for animationend never firing (background tab, skipped frame). */
@@ -82,18 +70,9 @@ export function closeWithAnimation(overlay: HTMLElement, done: () => void): void
   timer = window.setTimeout(finish, EXIT_TIMEOUT_MS);
 }
 
-/** Focusable descendants of the given root, in DOM order (skips hidden/inert elements). */
-export function getTabbableElements(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)).filter(
-    (element) => !element.closest('[inert]') && element.getClientRects().length > 0,
-  );
-}
-
 export function createModalOverlay(dialogMaxWidth = '420px', options: ModalOverlayOptions = {}): ModalOverlay {
-  const unregister = registerModal();
-  const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let closed = false;
-  let trapInstalled = false;
+  let registration: ReturnType<typeof registerModal> | null = null;
 
   const overlay = document.createElement('div');
   overlay.className = 'fx-overlay';
@@ -102,18 +81,21 @@ export function createModalOverlay(dialogMaxWidth = '420px', options: ModalOverl
   dialog.className = 'fx-dialog';
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.tabIndex = -1;
   dialog.style.setProperty('--fx-dialog-max-width', dialogMaxWidth);
   if (options.label) dialog.setAttribute('aria-label', options.label);
   if (options.labelledBy) dialog.setAttribute('aria-labelledby', options.labelledBy);
 
   overlay.appendChild(dialog);
 
-  const restoreFocus = () => {
-    if (!previouslyFocused || previouslyFocused === document.body) return;
-    if (!previouslyFocused.isConnected) return;
-    previouslyFocused.focus({ preventScroll: true });
-  };
+  function close(): void {
+    if (closed) return;
+    closed = true;
+    registration?.unregister();
+    registration = null;
+    closeWithAnimation(overlay, () => {});
+  }
+
+  registration = registerModal({ onEscape: close });
 
   // Callers build their content after this function returns, so pick up the
   // dialog title (if any) as the accessible name once the overlay is mounted.
@@ -128,96 +110,21 @@ export function createModalOverlay(dialogMaxWidth = '420px', options: ModalOverl
     dialog.setAttribute('aria-labelledby', heading.id);
   };
 
-  const focusInitial = () => {
-    const [first] = getTabbableElements(dialog);
-    (first ?? dialog).focus({ preventScroll: true });
-  };
-
-  const restoreFocusAfterExit = () => {
-    // A dialog opened by the same click must keep focus; only reclaim it when
-    // focus is still nowhere or inside the closing overlay.
-    const active = document.activeElement;
-    if (!active || active === document.body || overlay.contains(active)) restoreFocus();
-  };
-
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    document.removeEventListener('keydown', onKeyDown);
-    unregister();
-    closeWithAnimation(overlay, restoreFocusAfterExit);
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (closed) return;
-    if (!overlay.isConnected) {
-      document.removeEventListener('keydown', onKeyDown);
-      return;
-    }
-    // Only the dialog that actually contains the focused element reacts, so
-    // stacked dialogs (e.g. a confirm opened from a modal) do not both fire.
-    const target = event.target;
-    if (!(target instanceof Node) || !dialog.contains(target)) return;
-
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-      return;
-    }
-
-    if (event.key !== 'Tab') return;
-
-    const tabbables = getTabbableElements(dialog);
-    if (tabbables.length === 0) {
-      event.preventDefault();
-      dialog.focus({ preventScroll: true });
-      return;
-    }
-
-    const first = tabbables[0];
-    const last = tabbables[tabbables.length - 1];
-    const active = document.activeElement;
-    const activeIndex = active instanceof HTMLElement ? tabbables.indexOf(active) : -1;
-
-    if (activeIndex === -1) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus();
-      return;
-    }
-    if (!event.shiftKey && activeIndex === tabbables.length - 1) {
-      event.preventDefault();
-      first.focus();
-      return;
-    }
-    if (event.shiftKey && activeIndex === 0) {
-      event.preventDefault();
-      last.focus();
-    }
-  };
-
-  const activate = (): boolean => {
-    if (closed || trapInstalled || !overlay.isConnected) return false;
-    trapInstalled = true;
-    labelFromHeading();
-    document.addEventListener('keydown', onKeyDown);
-    focusInitial();
-    return true;
-  };
-
   // Call sites mount the overlay right after creating it, so wait for the
-  // current task to finish before installing the trap and moving focus.
+  // current task to finish before labelling the dialog.
   queueMicrotask(() => {
-    if (activate() || closed) return;
-    requestAnimationFrame(() => {
-      activate();
-    });
+    if (closed || !overlay.isConnected) {
+      if (!closed) requestAnimationFrame(() => labelFromHeading());
+      return;
+    }
+    labelFromHeading();
   });
 
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) close();
   });
 
-  return { overlay, dialog, unregister, close };
+  return { overlay, dialog, unregister: () => registration?.unregister(), close };
 }
 
 export interface MenuItemConfig {

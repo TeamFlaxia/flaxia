@@ -1525,19 +1525,22 @@ test('the post modal keeps the composer open while a confirm dialog is on top', 
     await page.locator('.post-modal-drafts button').nth(1).click();
     await page.waitForSelector('.fx-confirm-overlay', { timeout: 10_000 });
 
-    // Escape on the stacked confirm dialog. Dispatch the keydown explicitly:
-    // headless CI occasionally drops OS-level key events between stacked layers.
+    // One Escape in a mixed stack (confirm listens on window, composer on
+    // document) must close exactly the topmost confirm and leave the composer.
+    // Dispatching on document reaches both listener paths; a single shared
+    // capture handler consumes the event after closing only the top modal.
     await page.evaluate(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     });
     await page.waitForSelector('.fx-confirm-overlay', { state: 'detached', timeout: 10_000 });
+    await page.waitForTimeout(150);
     assert.ok(
       await page.waitForSelector('.post-modal-overlay', { state: 'attached', timeout: 5_000 }),
-      'Escape must not close the composer behind the confirm',
+      'one Escape closes only the confirm and must not double-close the composer behind it',
     );
 
     await page.evaluate(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     });
     await page.waitForSelector('.post-modal-overlay', { state: 'detached', timeout: 10_000 });
     assert.deepEqual(pageErrors, []);
@@ -1604,7 +1607,7 @@ test('the reload dropdown anchors to its trigger and fires the reload request', 
   });
 });
 
-test('the share modal mounts, traps focus and closes with Escape', {
+test('the share modal closes with Escape without stealing focus', {
   timeout: 90_000,
 }, async () => {
   await withServer(async ({ browser, origin }) => {
@@ -1621,14 +1624,80 @@ test('the share modal mounts, traps focus and closes with Escape', {
     assert.equal(await page.locator('.fx-share__grid .share-icon').count(), 6, 'every platform tile is present');
     assert.equal(
       await page.evaluate(() => Boolean(document.activeElement?.closest('.fx-share-modal'))),
-      true,
-      'focus starts inside the dialog',
+      false,
+      'opening the dialog does not move focus into it',
     );
 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
     assert.equal(await page.$('.fx-share-overlay'), null, 'Escape closes the share dialog');
     assert.equal(await page.evaluate(() => document.body.style.position), '', 'closing unlocks body scroll');
+    assert.deepEqual(pageErrors, []);
+    await page.close();
+  });
+});
+
+test('the command palette focuses its search input and closes on Escape', { timeout: 90_000 }, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const { page, pageErrors } = await openApp(browser, `${origin}/`, GUEST_STUBS);
+    await page.waitForSelector('.main-container', { timeout: 30_000 });
+    await page.waitForSelector('#initial-loader', { state: 'detached', timeout: 15_000 });
+
+    await page.keyboard.press('Control+k');
+    await page.waitForSelector('.fx-cmdk__input', { timeout: 10_000 });
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.classList.contains('fx-cmdk__input')),
+      true,
+      'Ctrl+K moves focus into the palette search input',
+    );
+
+    const before = await page.locator('.fx-cmdk__input').getAttribute('aria-activedescendant');
+    await page.keyboard.press('ArrowDown');
+    const after = await page.locator('.fx-cmdk__input').getAttribute('aria-activedescendant');
+    assert.notEqual(before, after, 'keyboard navigation still moves the active row');
+
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.fx-cmdk__input', { state: 'detached', timeout: 10_000 });
+    assert.deepEqual(pageErrors, []);
+    await page.close();
+  });
+});
+
+test('the command palette closes before stacked dialogs on Escape', { timeout: 90_000 }, async () => {
+  await withServer(async ({ browser, origin }) => {
+    const { page, pageErrors } = await openApp(browser, `${origin}/`, SIGNED_IN_STUBS);
+    await page.waitForSelector('.post-card', { timeout: 30_000 });
+
+    await page.click('.post-card .action-button--reload');
+    await page.waitForSelector('.post-action-dropdown-item');
+    await page.locator('.post-action-dropdown-item').nth(1).click();
+    await page.waitForSelector('.post-modal-overlay', { timeout: 10_000 });
+    await page.locator('.post-modal-drafts button').nth(1).click();
+    await page.waitForSelector('.fx-confirm-overlay', { timeout: 10_000 });
+
+    await page.keyboard.press('Control+k');
+    await page.waitForSelector('.fx-cmdk__input', { timeout: 10_000 });
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.classList.contains('fx-cmdk__input')),
+      true,
+      'the palette input takes focus over stacked modals',
+    );
+
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.fx-cmdk__input', { state: 'detached', timeout: 10_000 });
+    assert.ok(await page.$('.fx-confirm-overlay'), 'Escape closes the palette before the confirm dialog');
+    assert.ok(await page.$('.post-modal-overlay'), 'the composer behind the stacked dialogs stays open');
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await page.waitForSelector('.fx-confirm-overlay', { state: 'detached', timeout: 10_000 });
+    assert.ok(await page.$('.post-modal-overlay'), 'Escape then closes the confirm before the composer');
+
+    await page.evaluate(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await page.waitForSelector('.post-modal-overlay', { state: 'detached', timeout: 10_000 });
     assert.deepEqual(pageErrors, []);
     await page.close();
   });
@@ -1681,26 +1750,26 @@ test('post modal drafts save, reload and delete through the Svelte panel', {
   });
 });
 
-test('closing the post modal restores focus and body scrolling', { timeout: 90_000 }, async () => {
+test('closing the post modal restores body scrolling without stealing focus', { timeout: 90_000 }, async () => {
   await withServer(async ({ browser, origin }) => {
     const { page, pageErrors } = await openApp(browser, `${origin}/`, SIGNED_IN_STUBS, { width: 390, height: 844 });
     await page.waitForSelector('.timeline-fab', { timeout: 30_000 });
     // The FAB is hidden while the lead composer is in view; reveal it for the
-    // opener/focus check.
+    // opener check.
     await page.evaluate(() => document.querySelector('.timeline-fab')?.classList.add('visible'));
     await page.click('.timeline-fab');
     await page.waitForSelector('.post-modal-overlay', { timeout: 10_000 });
     assert.equal(await page.evaluate(() => document.body.style.position), 'fixed', 'an open modal locks scroll');
+    assert.equal(
+      await page.evaluate(() => Boolean(document.activeElement?.closest('.post-modal-overlay'))),
+      false,
+      'opening the post modal does not move focus inside it',
+    );
 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
     assert.equal(await page.$('.post-modal-overlay'), null);
     assert.equal(await page.evaluate(() => document.body.style.position), '', 'closing restores body scrolling');
-    assert.equal(
-      await page.evaluate(() => document.activeElement?.classList.contains('timeline-fab') ?? false),
-      true,
-      'focus returns to the opener',
-    );
     assert.deepEqual(pageErrors, []);
     await page.close();
   });

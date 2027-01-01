@@ -142,7 +142,7 @@ test('home feed owns the composer through a Svelte mount point', async () => {
   const modal = await read('src/lib/svelte/PostModal.svelte');
   assert.match(modal, /post-modal-overlay/);
   assert.match(modal, /ComposerDraftsPanel/);
-  assert.match(modal, /getModalCount\(\) > 1/);
+  assert.match(modal, /registerModal\(\{\s*onEscape:/);
   const adapter = await read('src/lib/post-modal.ts');
   assert.match(adapter, /mount\(PostModalView/);
   assert.doesNotMatch(adapter, /document\.createElement\('div'\)[\s\S]*createElement/, 'the modal DOM lives in Svelte');

@@ -129,15 +129,10 @@ function avatarUrl(user: UserListItem): string | null {
 }
 
 onMount(() => {
-  const unregister = registerModal();
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') onClose();
-  };
-  document.addEventListener('keydown', onKey);
+  const registration = registerModal({ onEscape: onClose });
   void load(true);
   return () => {
-    document.removeEventListener('keydown', onKey);
-    unregister();
+    registration.unregister();
   };
 });
 </script>

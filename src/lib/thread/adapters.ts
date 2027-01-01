@@ -56,10 +56,10 @@ export function mountReplyComposer(
     onCancel: () => void;
     currentUser?: Record<string, unknown> | null;
   },
-): { element: HTMLElement; focus: () => void; destroy: () => void } {
+): { element: HTMLElement; destroy: () => void } {
   const composer = createReplyComposer(options as never);
   host.replaceChildren(composer.getElement());
-  return { element: host, focus: () => composer.focus(), destroy: () => composer.destroy() };
+  return { element: host, destroy: () => composer.destroy() };
 }
 
 // SvelteKit's per-route <svelte:head> owns the thread metadata on both the

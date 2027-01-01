@@ -53,7 +53,7 @@ let composerHost: HTMLDivElement;
 let repliesHost: HTMLDivElement;
 let rootCard: { update: (p: Partial<Post>) => void; destroy: () => void } | null = null;
 let rootPost: Post | null = null;
-let rootComposer: { focus: () => void; destroy: () => void } | null = null;
+let rootComposer: { destroy: () => void } | null = null;
 let nodeHandles: Array<{ destroy: () => void }> = [];
 let replies = $state<Post[]>([]);
 let entries = $state<Entry[]>([]);
@@ -96,7 +96,6 @@ function addReply(reply: Post): void {
 
 function toggleComposer(): void {
   composerOpen = !composerOpen;
-  if (composerOpen) queueMicrotask(() => rootComposer?.focus());
 }
 
 function handleRootReply(reply: Post): void {

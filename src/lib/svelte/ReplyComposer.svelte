@@ -192,7 +192,6 @@ function selectSuggestion(index: number): void {
   textarea.setSelectionRange(newPos, newPos);
   hideDropdown();
   queueMicrotask(autosize);
-  textarea.focus();
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -301,10 +300,6 @@ async function submit(): Promise<void> {
   }
 }
 
-export function focus(): void {
-  textarea?.focus();
-}
-
 export function insertText(value: string): void {
   const start = textarea.selectionStart;
   const end = textarea.selectionEnd;
@@ -315,7 +310,6 @@ export function insertText(value: string): void {
   const pos = start + value.length;
   textarea.setSelectionRange(pos, pos);
   queueMicrotask(autosize);
-  textarea.focus();
 }
 </script>
 

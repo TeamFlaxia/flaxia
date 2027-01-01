@@ -649,11 +649,6 @@ span.settings-title-icon {
   cursor: not-allowed;
 }
 
-.title-picker-trigger:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 .title-picker-icon,
 .title-picker-option-icon {
   width: 2rem;
@@ -1214,15 +1209,6 @@ h1 {
 .settings-category:hover,
 .settings-back:hover {
   background: var(--bg-hover);
-}
-
-.settings-page :is(button, input, select, textarea, a):focus-visible {
-  outline: 2px solid var(--accent-dark);
-  outline-offset: 3px;
-}
-
-.settings-category:focus-visible {
-  outline-offset: -3px;
 }
 
 .settings-page .settings-section {
@@ -5268,10 +5254,6 @@ html {
   transition: border-color 0.2s ease;
 }
 
-.reply-composer-textarea:focus {
-  border-color: var(--accent);
-}
-
 .reply-composer-textarea::placeholder {
   color: var(--text-muted);
 }
@@ -6628,16 +6610,6 @@ audio.audio-player-element {
 :root .katex-error {
   /* biome-ignore lint/complexity/noImportantStyles: KaTeX sets color inline */
   color: var(--danger-text) !important;
-}
-
-/* ---------- Keyboard focus ---------- */
-
-/* Must stay after the earlier `outline: none` form-control rules
-   (.composer-textarea, .search-input, .hashtag-input-field): same
-   specificity, so later source order wins. */
-:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
 }
 
 /* ---------- Reduced motion ---------- */

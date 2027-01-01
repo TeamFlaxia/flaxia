@@ -20,7 +20,6 @@ export interface ReplyComposerProps {
 }
 
 interface Instance {
-  focus: () => void;
   insertText: (value: string) => void;
 }
 
@@ -45,10 +44,6 @@ export class ReplyComposer {
 
   getElement(): HTMLElement {
     return this.element;
-  }
-
-  focus(): void {
-    this.instance?.focus();
   }
 
   insertText(text: string): void {

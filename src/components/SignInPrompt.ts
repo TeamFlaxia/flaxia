@@ -17,7 +17,7 @@ interface Instance {
 }
 
 export function createSignInPrompt(props: SignInPromptProps = {}) {
-  const unregister = registerModal();
+  let registration: ReturnType<typeof registerModal> | null = null;
   const subtitle = props.subtitle || t('auth.sign_up_subtitle');
 
   let instance: (Instance & Parameters<typeof unmount>[0]) | null = null;
@@ -25,8 +25,11 @@ export function createSignInPrompt(props: SignInPromptProps = {}) {
   const destroy = (): void => {
     if (instance) void unmount(instance);
     instance = null;
-    unregister();
+    registration?.unregister();
+    registration = null;
   };
+
+  registration = registerModal({ onEscape: () => destroy() });
 
   instance = mount(SignInPrompt, {
     target: document.body,
