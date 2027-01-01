@@ -38,7 +38,9 @@ accountProfile.patch('/users/me', requireAuth, async (c) => {
     if (contentType?.includes('multipart/form-data')) {
       const formData = await c.req.formData();
       display_name = (formData.get('display_name') as string | null) || undefined;
-      bio = (formData.get('bio') as string | null) || undefined;
+      // Absent means "leave unchanged"; an empty string clears the bio.
+      const rawBio = formData.get('bio');
+      if (typeof rawBio === 'string') bio = rawBio;
       avatarFile = (formData.get('avatar') as File | null) || undefined;
       headerFile = (formData.get('header') as File | null) || undefined;
       removeHeader = formData.get('remove_header') === '1' || formData.get('remove_header') === 'true';

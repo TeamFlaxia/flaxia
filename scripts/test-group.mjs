@@ -160,6 +160,8 @@ const groups = {
     'theia-native-host',
     'vault-device',
     'vault-items',
+    // Guardrails: pure direct-route test (no dev server required).
+    'profile-bio-multipart',
     // Federated prior reflection (pure unit test, no dev server required).
     'federated',
   ],
