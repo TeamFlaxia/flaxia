@@ -91,18 +91,24 @@ The unkernel client (`js/core/net-wisp.ts`) implements **Wisp v1**:
 
 ## 4. Authentication and origin checks
 
-- Before upgrading, the Worker requires a **short-lived Wisp ticket** issued by
+- Before upgrading, the Worker requires a **session Wisp ticket** issued by
   the main Flaxia app to the signed-in user: `POST /api/theia/wisp-ticket`
   (session-authenticated via `requireAuth`, 30 requests / 60 s per user with a
-  fail-closed rate limit; returns `{ ticket, expiresAt, ttlSeconds: 300,
+  fail-closed rate limit; returns `{ ticket, expiresAt, ttlSeconds: 43200,
   wispUrl, llmBaseUrl }`). The ticket is
   `v1.<payload-b64url>.<sig-b64url>` — HMAC-SHA256 over the payload with the
   shared `WISP_TICKET_SECRET` — with payload
-  `{ sub: userId, aud: 'theia', iat, exp }` in Unix seconds. **TTL is 300 s**;
-  `expiresAt` is Unix seconds. Missing secret → 503
-  `{ error: 'wisp_ticket_unconfigured' }`. The Worker verifies it with the same
-  shared secret and rejects invalid/expired/missing tickets with HTTP 401
-  `{ error: 'wisp_unauthorized' }`.
+  `{ sub: userId, aud: 'theia', iat, exp }` in Unix seconds. **TTL is
+  43200 s (12 h)**: Theia embeds the ticket in the guest's Wisp server URL at
+  kernel boot, and unkernel's Wisp client reconnects with that same static URL
+  and has no ticket-refresh hook, so the earlier 300 s TTL broke reconnects
+  after 5 minutes with HTTP 401 `wisp_unauthorized` (the guest still mapped DNS
+  locally but every TCP connect stalled). One 12 hour ticket covers a whole
+  workspace session; tickets stay user-bound, origin-gated and subject to the
+  destination/egress policy below. `expiresAt` is Unix seconds. Missing secret
+  → 503 `{ error: 'wisp_ticket_unconfigured' }`. The Worker verifies it with
+  the same shared secret and rejects invalid/expired/missing tickets with HTTP
+  401 `{ error: 'wisp_unauthorized' }`.
 - WebSocket upgrade passes the ticket as the **`?ticket=` query parameter**
   (`wss://wisp.flaxia.app/?ticket=...`); browsers cannot add custom headers to a
   WebSocket handshake. The LLM forwarder uses **`X-Flaxia-Ticket`** (section 10).
@@ -195,6 +201,13 @@ The policy lives in a testable module separate from the WebSocket plumbing.
 
 - Theia runtime uses `wispBackend("wss://wisp.flaxia.app/")`; keep the URL in the
   Theia config (`COMPUTERS_*` equivalents) with a dev/test override.
+- Theia resolves the Wisp ticket at boot with bounded retries (3 attempts):
+  408, 429, 5xx, network failures and unreadable or ticket-less responses are
+  retried; `Retry-After` is honoured (clamped to 2 s), otherwise backoff is
+  exponential (250 ms doubling, capped at 2 s). If a ticket still cannot be
+  obtained, the runtime logs and surfaces a user notice
+  (`Wisp ticket unavailable…`) and boots with the bare server URLs instead of
+  silently leaving the guest with DNS but no TCP.
 - `policyBackend` on the client remains as an extra local guard.
 - CSP: `connect-src` already allows `wss:`; verify no CSP change is needed and
   keep `tests/csp-hashes.test.ts` passing.
@@ -254,8 +267,9 @@ gated behind the experimental flag and is separate from the Wisp TCP proxy.
   `Vary: Origin`, `Access-Control-Allow-Headers` including `Authorization`, `Content-Type`,
   `Accept`, `X-Flaxia-Ticket`, `X-Flaxia-Session`, `X-Flaxia-Upstream-Base`
   and the provider headers).
-- Auth: the same short-lived Flaxia ticket as the Wisp upgrade, sent as the
-  **`X-Flaxia-Ticket`** header (TTL 300 s; see section 4), plus the `Origin`
+- Auth: the same session Flaxia ticket as the Wisp upgrade, sent as the
+  **`X-Flaxia-Ticket`** header (shares the 43200 s / 12 h session lifetime;
+  user-bound + origin allowlist + egress policy; see section 4), plus the `Origin`
   allowlist. Missing secret → 503 `{ error: 'wisp_ticket_unconfigured' }`;
   missing/invalid/expired ticket → 401 `{ error: 'wisp_unauthorized' }`;
   disallowed/missing origin → 403 `{ error: 'origin_forbidden' }`. The `userId`

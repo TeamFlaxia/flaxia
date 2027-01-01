@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { describe, it } from 'node:test';
 import { Hono } from 'hono';
-import { createWispTicket, verifyWispTicket, WISP_TICKET_AUDIENCE } from '../shared/wisp-ticket.ts';
+import {
+  createWispTicket,
+  verifyWispTicket,
+  WISP_TICKET_AUDIENCE,
+  WISP_TICKET_DEFAULT_TTL_SECONDS,
+} from '../shared/wisp-ticket.ts';
 
 const SECRET = 'test-wisp-secret';
 const encoder = new TextEncoder();
@@ -68,12 +73,15 @@ describe('Wisp ticket signing', () => {
     assert.deepEqual(await verifyWispTicket(SECRET, ticket, 1299), { userId: 'user-1', expiresAt: 1300 });
   });
 
-  it('defaults to a 300 second TTL', async () => {
+  it('defaults to a 12 hour session TTL so guest reconnects stay authenticated', async () => {
+    assert.equal(WISP_TICKET_DEFAULT_TTL_SECONDS, 43200);
     const now = 2000;
     const { ticket, expiresAt } = await createWispTicket(SECRET, 'user-2', { now });
-    assert.equal(expiresAt, now + 300);
-    const verified = await verifyWispTicket(SECRET, ticket, now);
-    assert.equal(verified?.expiresAt, now + 300);
+    assert.equal(expiresAt, now + WISP_TICKET_DEFAULT_TTL_SECONDS);
+    assert.equal(expiresAt, now + 43200);
+    assert.deepEqual(await verifyWispTicket(SECRET, ticket, now), { userId: 'user-2', expiresAt });
+    assert.deepEqual(await verifyWispTicket(SECRET, ticket, now + 6 * 3600), { userId: 'user-2', expiresAt });
+    assert.equal(await verifyWispTicket(SECRET, ticket, now + 43200), null);
   });
 
   it('rejects expired tickets', async () => {
@@ -169,14 +177,16 @@ describe('POST /api/theia/wisp-ticket', () => {
     assert.deepEqual(await response.json(), { error: 'wisp_ticket_unconfigured' });
   });
 
-  it('issues a signed ticket and returns endpoint metadata', async () => {
+  it('issues a signed ticket for a whole-session TTL and returns endpoint metadata', async () => {
     const { kv, puts } = makeKv();
+    const before = Math.floor(Date.now() / 1000);
     const response = await appForUser(USER).request('/api/theia/wisp-ticket', { method: 'POST' }, {
       WISP_TICKET_SECRET: SECRET,
       WISP_URL: 'wss://wisp.example/',
       WISP_LLM_URL: 'https://wisp.example/llm',
       CACHE: kv,
     } as never);
+    const after = Math.floor(Date.now() / 1000);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
     const body = (await response.json()) as {
@@ -186,7 +196,12 @@ describe('POST /api/theia/wisp-ticket', () => {
       wispUrl: string;
       llmBaseUrl: string;
     };
-    assert.equal(body.ttlSeconds, 300);
+    assert.equal(body.ttlSeconds, WISP_TICKET_DEFAULT_TTL_SECONDS);
+    assert.equal(body.ttlSeconds, 43200);
+    assert.ok(
+      body.expiresAt >= before + 43200 && body.expiresAt <= after + 43200,
+      `expiresAt ${body.expiresAt} should match the default TTL around ${before}..${after}`,
+    );
     assert.equal(body.wispUrl, 'wss://wisp.example/');
     assert.equal(body.llmBaseUrl, 'https://wisp.example/llm');
     assert.ok(body.expiresAt > Math.floor(Date.now() / 1000));
