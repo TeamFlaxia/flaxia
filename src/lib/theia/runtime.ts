@@ -22,7 +22,6 @@ import {
   THEIA_NET_ROUTES,
   theiaCpus,
   theiaDiskName,
-  theiaWispServerWithTicket,
 } from './config.ts';
 import { isDataDiskResetError } from './disk-errors.ts';
 import { DiskLock } from './disk-lock.ts';
@@ -35,6 +34,7 @@ import {
 } from './native-host.ts';
 import type { TheiaPhase, TheiaRuntimeOptions, TheiaStatus } from './runtime-types.ts';
 import { openTerminal, type TheiaTerminal } from './terminal.ts';
+import { resolveTheiaWispServers } from './wisp-servers.ts';
 
 type UnkernelModule = typeof import('unkernel/web');
 
@@ -81,29 +81,14 @@ export class TheiaRuntime {
 
   /** Ask the Pages API for a Wisp ticket and attach it to the server URLs. */
   async #resolveWispServers(): Promise<string[]> {
-    const configured = [...this.#wispServers];
-    const endpoint = isNativeApp() ? `${API_ORIGIN}/api/theia/wisp-ticket` : '/api/theia/wisp-ticket';
-    let ticket = '';
-    let advertised = '';
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-      });
-      if (response.ok) {
-        const data = (await response.json().catch(() => null)) as { ticket?: unknown; wispUrl?: unknown } | null;
-        if (data && typeof data.ticket === 'string') ticket = data.ticket.trim();
-        if (data && typeof data.wispUrl === 'string') advertised = data.wispUrl.trim();
-      } else {
-        this.log(`Wisp ticket unavailable (HTTP ${response.status}); guest networking may be offline.`);
-      }
-    } catch {
-      this.log('Wisp ticket unavailable; guest networking may be offline.');
-    }
-    const servers = advertised && !configured.includes(advertised) ? [advertised, ...configured] : configured;
-    if (!ticket) return servers;
-    return servers.map((server) => theiaWispServerWithTicket(server, ticket));
+    const resolution = await resolveTheiaWispServers({
+      configured: [...this.#wispServers],
+      endpoint: isNativeApp() ? `${API_ORIGIN}/api/theia/wisp-ticket` : '/api/theia/wisp-ticket',
+      fetchImpl: fetch,
+      log: (line) => this.log(line),
+      notice: this.#onNotice,
+    });
+    return resolution.servers;
   }
 
   /** The running kernel, for guest commands. Null while it boots or after it stops. */

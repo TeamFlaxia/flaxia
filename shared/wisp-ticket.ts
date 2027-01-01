@@ -11,10 +11,16 @@
 
 export const WISP_TICKET_AUDIENCE = 'theia';
 export const WISP_TICKET_VERSION = 'v1';
-export const WISP_TICKET_DEFAULT_TTL_SECONDS = 300;
+// Theia embeds the ticket in the guest's Wisp server URL for the lifetime of
+// the kernel; unkernel's Wisp client reconnects with that same URL and has no
+// ticket-refresh hook. A 5 minute TTL made reconnects after 5 minutes fail
+// with 401 while the guest still looked online (local DNS, fake IPs,
+// optimistic TCP), so the default covers a whole 12 hour workspace session.
+// Tickets stay user-bound and origin-gated; never log them.
+export const WISP_TICKET_DEFAULT_TTL_SECONDS = 43200;
 
 export interface WispTicketOptions {
-  /** Lifetime in seconds. Defaults to 300. */
+  /** Lifetime in seconds. Defaults to 43200 (12 hours). */
   ttlSeconds?: number;
   /** Override the issuance clock (Unix seconds). Mainly for tests. */
   now?: number;

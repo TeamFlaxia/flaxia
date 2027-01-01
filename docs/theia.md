@@ -82,9 +82,14 @@
     bridge (workspace-only, symlink refusal, atomic replace, bounded bytes and
     entry counts) rather than shell-stitched file access;
   - networking: Wisp v1 through `wss://wisp.flaxia.app/` (see `docs/wisp.md`).
-    The runtime requests a short-lived ticket from `POST /api/theia/wisp-ticket`
-    at boot and appends `?ticket=…` to each Wisp server URL (browsers cannot
-    add custom headers to WebSocket upgrades).
+    The runtime requests a session ticket (TTL 43200 s / 12 h, covering the
+    whole workspace because the guest reconnects with the same ticket-bearing
+    URL) from `POST /api/theia/wisp-ticket` at boot, retrying transient failures
+    (up to 3 attempts with `Retry-After` or exponential backoff), and appends
+    `?ticket=…` to each Wisp server URL (browsers cannot add custom headers to
+    WebSocket upgrades). If ticket resolution still fails, it logs and surfaces
+    a user notice (`Wisp ticket unavailable…`) and boots with the bare server
+    URLs.
     UDP streams are unavailable on Cloudflare Workers and are refused by the
     proxy; no Wisp DNS (the guest uses the 198.18.0.0/15 placeholder range and
     the proxy resolves hostnames).
@@ -103,8 +108,9 @@
   (`src/lib/theia/native-host.ts`, `docs/native-compute.md`). Its data disk is
   a sparse native file created from the kernel's bundled template, the distro
   image is downloaded and cached from the HTTPS image route, and the guest stays
-  headless. The Wisp ticket is requested before boot and appended to the Wisp
-  server URLs. The native host does not depend on the WebView path's COOP/COEP
+  headless. The Wisp ticket is requested before boot (with the same retries
+  and failure notice) and appended to the Wisp server URLs. The native host
+  does not depend on the WebView path's COOP/COEP
   or JSPI requirements. The WebView path remains for browsers and when no native
   host is available; Capacitor needs a future plugin
   (`window.Capacitor.Plugins.FlaxiaCompute`) and otherwise falls back/reports

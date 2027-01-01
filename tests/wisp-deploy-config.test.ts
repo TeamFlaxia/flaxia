@@ -70,7 +70,7 @@ describe('Wisp deployment config and wiring', () => {
     assert.match(doc, /X-Flaxia-Ticket/);
     assert.match(doc, /X-Flaxia-Session/);
     assert.match(doc, /X-Flaxia-Upstream-Base/);
-    assert.match(doc, /300 s/);
+    assert.match(doc, /43200 s/);
     assert.match(doc, /opencode-go/);
     assert.match(doc, /commandcode/);
     assert.match(doc, /openrouter/);

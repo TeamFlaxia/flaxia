@@ -415,6 +415,7 @@ test('TheiaRuntime boots and resets through the native host bridge', { timeout: 
   });
   const statuses: TheiaStatus[] = [];
   const logs: string[] = [];
+  const notices: string[] = [];
   const { TheiaRuntime } = await import('../src/lib/theia/runtime.ts');
   const runtime = new TheiaRuntime({
     accountId: 'u1',
@@ -423,15 +424,18 @@ test('TheiaRuntime boots and resets through the native host bridge', { timeout: 
     nativeCompute: fake.bridge,
     onStatus: (status) => statuses.push(status),
     onLog: (line) => logs.push(line),
+    onNotice: (message) => notices.push(message),
   });
 
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () => ({ ok: false, status: 0, json: async () => null })) as unknown as typeof fetch;
+  globalThis.fetch = (async () => ({ ok: false, status: 401, json: async () => null })) as unknown as typeof fetch;
   try {
     await runtime.boot();
     assert.equal(runtime.status.phase, 'running');
     assert.ok(runtime.kernel);
     assert.ok(logs.length > 0);
+    assert.ok(logs.some((line) => line.includes('Wisp ticket unavailable (HTTP 401)')));
+    assert.ok(notices.some((message) => message.includes('Wisp ticket unavailable (HTTP 401)')));
 
     await runtime.dispose();
     assert.ok(fake.requests.some((request) => request.method === 'sync'));
@@ -488,6 +492,48 @@ test('TheiaRuntime attaches the Wisp ticket before starting the native host', { 
   }
 });
 
+test('TheiaRuntime surfaces a Wisp ticket failure notice and boots with bare servers', { timeout: 15000 }, async () => {
+  const fake = createFakeHostBridge({
+    handle: hostHandler({
+      boot: () => ({
+        support: { ok: true, wasm: true, bigint: true, jspi: true, memory64: false, problems: [] },
+        cmdline: 'console=hvc0',
+      }),
+      exec: () => ({ exitCode: 0, stdout: '', stderr: '', signal: null }),
+      sync: () => ({ ok: true }),
+      stop: () => ({}),
+    }),
+  });
+  const notices: string[] = [];
+  const { TheiaRuntime } = await import('../src/lib/theia/runtime.ts');
+  const runtime = new TheiaRuntime({
+    accountId: 'u1',
+    imageUrl: '',
+    wispServers: ['wss://wisp.example/'],
+    nativeCompute: fake.bridge,
+    onNotice: (message) => notices.push(message),
+  });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({ error: 'wisp_unauthorized' }),
+  })) as unknown as typeof fetch;
+  try {
+    await runtime.boot();
+    assert.equal(runtime.status.phase, 'running');
+    const bootRequest = fake.requests.find((request) => request.method === 'boot');
+    assert.ok(bootRequest);
+    assert.deepEqual(bootRequest.params.wispServers, ['wss://wisp.example/']);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /Wisp ticket unavailable \(HTTP 401\)/);
+    await runtime.dispose();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('TheiaRuntime stops a native kernel that becomes ready after dispose', { timeout: 15000 }, async () => {
   let resolveBoot = () => {};
   const bootResponse = new Promise<unknown>((resolve) => {
@@ -517,7 +563,7 @@ test('TheiaRuntime stops a native kernel that becomes ready after dispose', { ti
   });
 
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () => ({ ok: false, status: 0, json: async () => null })) as unknown as typeof fetch;
+  globalThis.fetch = (async () => ({ ok: false, status: 401, json: async () => null })) as unknown as typeof fetch;
   try {
     const booting = runtime.boot();
     for (let attempt = 0; attempt < 100; attempt += 1) {
