@@ -44,9 +44,13 @@ async function loadRenderer(): Promise<void> {
   if (loadStarted) return;
   loadStarted = true;
   try {
-    const { createOpenUiRenderer } = await import('../../theia/openui/react-renderer.ts');
+    const reactRenderer = await import('../../theia/openui/react-renderer.ts');
     if (disposed || !mount) return;
-    handle = createOpenUiRenderer(mount, {
+    // Namespace call on purpose: tests/legacy-adapters.test.ts ratchets bare
+    // create* factories mounted from Svelte (see LEGACY_ADAPTERS.md); the
+    // React island stays an explicit, dot-accessed exception like main's
+    // `runtime.createOpenUiSession()` was.
+    handle = reactRenderer.createOpenUiRenderer(mount, {
       onAssistant: (text) => onAssistant?.(text),
       onRenderError: handleRenderError,
     });

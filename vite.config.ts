@@ -52,6 +52,34 @@ export default defineConfig({
       },
     },
   },
+  environments: {
+    ssr: {
+      build: {
+        rollupOptions: {
+          output: {
+            // The OpenUI React island is browser-only: @openuidev/intelligent-ui-library
+            // calls createLibrary() (crypto.randomUUID) in module scope, which throws
+            // "Disallowed operation called within global scope" inside the Worker when
+            // the chunk it lands in is evaluated at SSR startup (a shared dep such as
+            // clsx gives the Svelte server runtime a static edge into it, 500-ing every
+            // page). On the server, group only the SSR-safe lang-core package exactly
+            // like before the island existed; react/@openuidev UI modules fall into
+            // dynamic-import chunks that startup never loads.
+            manualChunks(id) {
+              if (!id.includes('/node_modules/')) return;
+              if (id.includes('/katex/')) return 'katex';
+              if (id.includes('/jszip/')) return 'jszip';
+              if (id.includes('/markdown-it/')) return 'markdown';
+              if (id.includes('/node_modules/@openuidev/lang-core/')) return 'openui';
+              if (['dompurify', 'fflate', 'nanoid'].some((pkg) => id.includes(`/node_modules/${pkg}/`))) {
+                return 'vendor';
+              }
+            },
+          },
+        },
+      },
+    },
+  },
   optimizeDeps: {
     // Pre-bundling @ffmpeg/ffmpeg breaks its module worker in dev (worker.js
     // 504 → load() hangs forever; 0.12.15 has no worker.onerror).

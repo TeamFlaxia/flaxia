@@ -1,5 +1,3 @@
-import type { Context } from 'hono';
-
 const CDNS = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh';
 
 // Trusted shell CSP for `/html-preview`: the shell loads `/html-preview.js`
@@ -42,13 +40,14 @@ export function withHtmlPreviewHeaders(response: Response): Response {
   });
 }
 
-export async function serveHtmlPreviewAsset<E extends AssetEnv>(
-  c: Context<{ Bindings: E }>,
+export async function serveHtmlPreviewAsset(
+  env: AssetEnv,
+  requestUrl: string,
   path: HtmlPreviewAssetPath,
 ): Promise<Response> {
-  if (!c.env.ASSETS) return c.text('HTML preview assets unavailable', 503);
-  const assetUrl = new URL(path, c.req.url);
-  const response = await c.env.ASSETS.fetch(new Request(assetUrl));
-  if (!response.ok) return c.text('HTML preview asset not found', 404);
+  if (!env.ASSETS) return new Response('HTML preview assets unavailable', { status: 503 });
+  const assetUrl = new URL(path, requestUrl);
+  const response = await env.ASSETS.fetch(new Request(assetUrl));
+  if (!response.ok) return new Response('HTML preview asset not found', { status: 404 });
   return withHtmlPreviewHeaders(response);
 }
