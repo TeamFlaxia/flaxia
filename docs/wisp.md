@@ -113,10 +113,17 @@ The unkernel client (`js/core/net-wisp.ts`) implements **Wisp v1**:
   (`wss://wisp.flaxia.app/?ticket=...`); browsers cannot add custom headers to a
   WebSocket handshake. The LLM forwarder uses **`X-Flaxia-Ticket`** (section 10).
 - Check the WebSocket `Origin` header against an allowlist: production Flaxia
-  origins from `WISP_ALLOWED_ORIGINS` (comma-separated, `https://flaxia.app`),
-  plus localhost origins when `ENVIRONMENT` is `development` or `test`. Reject
-  missing/other origins before upgrade with HTTP 403
-  `{ error: 'origin_forbidden' }`. Tickets are never logged.
+  origins from `WISP_ALLOWED_ORIGINS` (comma-separated,
+  `https://flaxia.app,tauri://localhost,http://tauri.localhost,https://tauri.localhost,https://localhost,capacitor://localhost`),
+  plus localhost origins when `ENVIRONMENT` is `development` or `test`. The
+  list includes the native app origins — Tauri (`tauri://localhost`,
+  `http://tauri.localhost`, `https://tauri.localhost`), Capacitor Android
+  (`https://localhost`) and Capacitor iOS (`capacitor://localhost`) — because
+  native WebViews send their app-scheme `Origin`. Custom-scheme URLs have an
+  opaque `URL.origin` (`'null'`), so the check canonicalizes scheme + host
+  itself and requires exact-string origin equality (no path, query, fragment,
+  credentials or trailing slash). Reject missing/other origins before upgrade
+  with HTTP 403 `{ error: 'origin_forbidden' }`. Tickets are never logged.
 - Wisp v1 has no in-protocol authentication; the upgrade check is the only gate.
   Do not rely on client-side policy (`policyBackend`) for server protection.
 - Unauthenticated clients never reach `connect()`.
@@ -262,7 +269,8 @@ gated behind the experimental flag and is separate from the Wisp TCP proxy.
   segments map to the provider's API family), GET/POST passthrough (including
   the `/models` list fetches used by the Theia composer model picker) with CORS
   preflight (`OPTIONS`). Unknown provider paths return 404. CORS is limited to
-  Flaxia origins (exact `Access-Control-Allow-Origin`,
+  Flaxia origins from `WISP_ALLOWED_ORIGINS` (including the native app origins in
+  section 4; exact `Access-Control-Allow-Origin`,
   `Access-Control-Allow-Credentials: true` for exact allowed origins,
   `Vary: Origin`, `Access-Control-Allow-Headers` including `Authorization`, `Content-Type`,
   `Accept`, `X-Flaxia-Ticket`, `X-Flaxia-Session`, `X-Flaxia-Upstream-Base`
@@ -270,7 +278,8 @@ gated behind the experimental flag and is separate from the Wisp TCP proxy.
 - Auth: the same session Flaxia ticket as the Wisp upgrade, sent as the
   **`X-Flaxia-Ticket`** header (shares the 43200 s / 12 h session lifetime;
   user-bound + origin allowlist + egress policy; see section 4), plus the `Origin`
-  allowlist. Missing secret → 503 `{ error: 'wisp_ticket_unconfigured' }`;
+  allowlist (including the native app origins listed in section 4). Missing
+  secret → 503 `{ error: 'wisp_ticket_unconfigured' }`;
   missing/invalid/expired ticket → 401 `{ error: 'wisp_unauthorized' }`;
   disallowed/missing origin → 403 `{ error: 'origin_forbidden' }`. The `userId`
   from the ticket is available for rate limits. No anonymous use.

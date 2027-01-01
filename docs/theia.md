@@ -89,7 +89,11 @@
     `?ticket=…` to each Wisp server URL (browsers cannot add custom headers to
     WebSocket upgrades). If ticket resolution still fails, it logs and surfaces
     a user notice (`Wisp ticket unavailable…`) and boots with the bare server
-    URLs.
+    URLs. The Wisp proxy and LLM forwarder origin allowlist includes the native
+    app WebView origins (`tauri://localhost`, `http://tauri.localhost`,
+    `https://tauri.localhost`, `https://localhost`, `capacitor://localhost`;
+    see `docs/wisp.md` §4), so Tauri and Capacitor builds pass the `Origin`
+    checks.
     UDP streams are unavailable on Cloudflare Workers and are refused by the
     proxy; no Wisp DNS (the guest uses the 198.18.0.0/15 placeholder range and
     the proxy resolves hostnames).

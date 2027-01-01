@@ -9,7 +9,7 @@ routes = [
 
 [vars]
 ENVIRONMENT = "production"
-WISP_ALLOWED_ORIGINS = "https://flaxia.app"
+WISP_ALLOWED_ORIGINS = "https://flaxia.app,tauri://localhost,http://tauri.localhost,https://tauri.localhost,https://localhost,capacitor://localhost"
 
 # Wisp ticket signing secret (docs/wisp.md). Must be the same value as the
 # Pages project's WISP_TICKET_SECRET:
