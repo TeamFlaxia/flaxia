@@ -289,7 +289,12 @@
     open, rendered with `streaming={false}` once closed; bare programs hidden
     until completion; unclosed fence at turn end shows escaped source).
     React/upstream live in Vite's lazy `openui` manual chunk; main Theia/chat
-    bundles never eagerly load React.
+    bundles never eagerly load React. The grouping is client-only
+    (`environments.ssr` keeps the pre-island chunking): the Worker SSR entry
+    must never evaluate `@openuidev/intelligent-ui-library`, whose module
+    scope calls `createLibrary()` → `crypto.randomUUID()`, disallowed in the
+    Workers global scope and fatal for every SSR page if a shared module
+    (clsx) merges it into a statically loaded chunk.
   - Markdown stays safe: `TheiaMessageContent.svelte` keeps
     `TheiaChatContent`/`TheiaMarkdown`/ChatML rendering for text segments, and
     raw HTML blocks + fenced `html`/`htm` code blocks in Markdown still render

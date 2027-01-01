@@ -159,7 +159,11 @@ test('bundles stay within budget (initial entry + total JS)', async (t) => {
   // fetched when /maps opens, but it is still part of the shipped client JS.
   // omt-router adds the tile-graph A* fallback for /maps outside packed cities
   // (~606 KB minified / ~189 KB gzip), so the ceiling moved from 5 to 5.5 MiB.
-  assert.ok(total <= 5.5 * 1024 * 1024, `total client JS grew past budget: ${total} bytes`);
+  // Theia's OpenUI React island (@openuidev/intelligent-ui-library +
+  // react/react-dom 19, ~2.8 MB minified) shipped with it in the same way:
+  // entry stays ~12 KB and React loads only when a chat renders an openui
+  // block, but the lazy chunks are shipped, so the ceiling moved to 8.5 MiB.
+  assert.ok(total <= 8.5 * 1024 * 1024, `total client JS grew past budget: ${total} bytes`);
 });
 
 test('every env binding used in code exists in wrangler.toml (prod parity)', async () => {
