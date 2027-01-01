@@ -15,11 +15,17 @@ let {
   entries,
   liveText,
   running,
+  liveThinking,
+  liveThoughts,
+  liveTools,
   onUiAssistant,
 }: {
   entries: TheiaTranscriptEntry[];
   liveText: string;
   running: boolean;
+  liveThinking?: string;
+  liveThoughts?: number;
+  liveTools?: number;
   onUiAssistant?: (text: string) => void;
 } = $props();
 
@@ -168,9 +174,14 @@ onDestroy(() => {
   {#if running && (!liveText || liveLogs.length > 0)}
     <div class="theia-thinking-slot">
       <TheiaThinkingPanel
-        items={buildTheiaThinkingItems(liveLogs, { running: true, thinking: liveLogs.length === 0 })}
+        items={buildTheiaThinkingItems(liveLogs, {
+          running: true,
+          thinking: liveLogs.length === 0 || Boolean((liveThinking ?? '').trim()),
+        })}
         running={true}
-        defaultOpen={true}
+        thoughts={liveThoughts}
+        tools={liveTools}
+        {liveThinking}
       />
       {#if !liveText}
         <div class="theia-generation-tail theia-generation-tail--thinking" aria-hidden="true">

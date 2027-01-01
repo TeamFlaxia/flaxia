@@ -2,12 +2,16 @@
 // least-privilege tool intersection, depth/fan-out/step caps, abort
 // propagation and a separate non-persisted SessionLog.
 import type { TheiaAgent, TheiaAgentOptions, TheiaAgentTurnRequest } from './agent.ts';
+import {
+  parseSubagentMeta,
+  sanitizeSubagentSteps,
+  THEIA_MAX_SUBAGENT_DEPTH,
+  THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS,
+} from './chat-transcript.ts';
 import { SessionLog, type TheiaSessionEvent } from './events.ts';
 import { THEIA_SPAWN_SUBAGENT_TOOL_NAME } from './subagent.ts';
 import { TheiaToolError, TheiaToolRuntime } from './tools.ts';
 import type { TheiaAgentPreset, TheiaSubagentRequest, TheiaSubagentResult, TheiaSubagentStep } from './types.ts';
-
-const SUBAGENT_STEPS_LIMIT = 32;
 
 export interface TheiaSubagentOptions {
   /** Maximum nesting depth; root is 0, so the default 1 allows one child level. */
@@ -31,18 +35,32 @@ export interface TheiaSubagentRunDeps {
   createChild: (options: TheiaAgentOptions) => TheiaAgent;
 }
 
-function buildSubagentSteps(events: readonly TheiaSessionEvent[]): TheiaSubagentStep[] {
+/**
+ * Collect the child agent's tool steps into a bounded recursive tree. A nested
+ * `spawn_subagent` result whose `meta.subagent` carries child steps becomes a
+ * step with recursive `children`; the shared sanitizer enforces the transcript
+ * depth (4) and total-tree (32) caps while dropping malformed entries.
+ */
+export function buildSubagentSteps(events: readonly TheiaSessionEvent[]): TheiaSubagentStep[] {
   const calls = new Map<string, string>();
-  const steps: TheiaSubagentStep[] = [];
+  const raw: unknown[] = [];
   for (const event of events) {
     if (event.type === 'tool/call') {
       calls.set(event.callId, event.tool);
     } else if (event.type === 'tool/result') {
       const tool = event.tool || calls.get(event.callId) || 'unknown';
-      steps.push({ tool, status: event.isError ? 'error' : 'ok' });
+      const step: Record<string, unknown> = { tool, status: event.isError ? 'error' : 'ok' };
+      if (tool === THEIA_SPAWN_SUBAGENT_TOOL_NAME) {
+        const nested = parseSubagentMeta(event.meta);
+        if (nested && nested.steps.length > 0) step.children = nested.steps;
+      }
+      raw.push(step);
     }
   }
-  return steps.slice(-SUBAGENT_STEPS_LIMIT);
+  // Keep the newest top-level steps, matching the previous flat-step behaviour.
+  const candidates =
+    raw.length > THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS ? raw.slice(-THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS) : raw;
+  return sanitizeSubagentSteps(candidates, THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS);
 }
 
 export async function runSubagentTurn(
@@ -55,11 +73,14 @@ export async function runSubagentTurn(
   if (!subagent) throw new TheiaToolError('denied', 'Subagents are not enabled');
   if (subRequest.signal.aborted) throw new TheiaToolError('aborted', 'Subagent was aborted');
   const depth = deps.depth + 1;
-  const maxDepth = Math.max(0, Math.floor(subagent.maxDepth ?? 1));
+  const rawMaxDepth = subagent.maxDepth ?? 1;
+  const configuredMaxDepth = Number.isFinite(rawMaxDepth) ? Math.max(0, Math.floor(rawMaxDepth)) : 1;
+  const maxDepth = Math.min(configuredMaxDepth, THEIA_MAX_SUBAGENT_DEPTH);
   if (depth > maxDepth) throw new TheiaToolError('denied', 'Subagent depth limit reached');
   const preset = subagent.resolvePreset?.(subRequest.presetId) ?? null;
   if (!preset) throw new TheiaToolError('denied', 'Unknown subagent preset');
-  const maxPerTurn = Math.max(1, Math.floor(subagent.maxPerTurn ?? 2));
+  const rawMaxPerTurn = subagent.maxPerTurn ?? 2;
+  const maxPerTurn = Number.isFinite(rawMaxPerTurn) ? Math.max(1, Math.floor(rawMaxPerTurn)) : 2;
   if (spawnCount.value >= maxPerTurn) {
     throw new TheiaToolError('denied', 'Subagent per-turn limit reached');
   }
@@ -76,8 +97,11 @@ export async function runSubagentTurn(
     return true;
   });
   const childAllowed = childDefs.map((tool) => tool.name);
-  const maxStepsLimit = Math.max(1, Math.floor(subagent.maxSteps ?? 4));
-  const childMaxSteps = Math.max(1, Math.floor(Math.min(preset.maxSteps ?? 4, maxStepsLimit)));
+  const rawMaxStepsLimit = subagent.maxSteps ?? 4;
+  const maxStepsLimit = Number.isFinite(rawMaxStepsLimit) ? Math.max(1, Math.floor(rawMaxStepsLimit)) : 4;
+  const rawPresetSteps = preset.maxSteps ?? 4;
+  const presetSteps = Number.isFinite(rawPresetSteps) ? Math.max(1, Math.floor(rawPresetSteps)) : 4;
+  const childMaxSteps = Math.max(1, Math.floor(Math.min(presetSteps, maxStepsLimit)));
   const childSessionId = `${request.sessionId ?? deps.sessionId}:subagent:${subRequest.operationId}`;
   const childLog = new SessionLog({ now: deps.now });
   const childRuntime = new TheiaToolRuntime({

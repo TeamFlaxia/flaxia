@@ -44,6 +44,7 @@ import {
   type TheiaSessionStore,
   type TheiaThreadMeta,
 } from '../../theia/session-store.ts';
+import { summarizeTheiaTurn } from '../../theia/thinking-timeline.ts';
 import {
   buildThreadJsonExport,
   buildThreadMarkdownExport,
@@ -91,6 +92,8 @@ let {
 let input = $state('');
 let running = $state(false);
 let liveText = $state('');
+let liveThinking = $state('');
+let thinkingActive = false;
 let errorText = $state<string | null>(null);
 let events = $state.raw<TheiaSessionEvent[]>([]);
 let optionsOpen = $state(false);
@@ -137,6 +140,7 @@ let toolRuntime = buildToolRuntime(sessionLog);
 let agent = buildAgent(sessionLog, toolRuntime);
 
 const transcript = $derived(buildTheiaTranscript(events));
+const liveCounts = $derived(summarizeTheiaTurn(events, running));
 const activeThread = $derived(threads.find((thread) => thread.id === activeThreadId) ?? null);
 const activeThreadTitle = $derived(activeThread?.title?.trim() || $translate('theia.thread_default_title'));
 const threadBusy = $derived(running || queue.items.length > 0);
@@ -189,7 +193,9 @@ function buildAgent(log: SessionLog, tools: TheiaToolRuntime): TheiaAgent {
     sessionId: SESSION_ID,
     stream: (request) => streamTheiaChatCompletion({ ...request, ticketProvider }),
     subagent: {
-      maxDepth: 1,
+      // Root (0) + nested child levels; the runner clamps to the parser's
+      // depth cap (4) and the transcript bounds the whole step tree at 32.
+      maxDepth: 3,
       maxSteps: 4,
       maxPerTurn: 2,
       resolvePreset: (presetId) => {
@@ -617,6 +623,8 @@ async function startTurn(text: string): Promise<void> {
   stopRequested = false;
   errorText = null;
   liveText = '';
+  liveThinking = '';
+  thinkingActive = false;
   optionsOpen = false;
   turnOutcome = null;
   turnStats = null;
@@ -640,10 +648,18 @@ async function startTurn(text: string): Promise<void> {
       onTextDelta: (delta) => {
         liveText += delta;
       },
+      onThinkingDelta: (delta) => {
+        thinkingActive = true;
+        liveThinking += delta;
+      },
       onEvent: (event) => {
         refreshEvents();
         if (event.type === 'assistant/message') {
           liveText = '';
+          if (thinkingActive) {
+            liveThinking = '';
+            thinkingActive = false;
+          }
         }
       },
     });
@@ -673,6 +689,8 @@ async function startTurn(text: string): Promise<void> {
   } finally {
     running = false;
     liveText = '';
+    liveThinking = '';
+    thinkingActive = false;
     abortController = null;
     refreshEvents();
     const wasStopped = stopRequested;
@@ -789,7 +807,15 @@ onDestroy(() => {
       onDismiss={() => (updatesDismissed = true)}
     />
   {/if}
-  <TheiaChatTranscript entries={transcript} {liveText} {running} onUiAssistant={handleUiAssistant} />
+  <TheiaChatTranscript
+    entries={transcript}
+    {liveText}
+    {running}
+    {liveThinking}
+    liveThoughts={liveCounts.thoughts}
+    liveTools={liveCounts.tools}
+    onUiAssistant={handleUiAssistant}
+  />
   {#if turnStats}
     <div class="theia-turn-stats" role="status" aria-live="polite">
       {$translate('theia.stats_speed', { speed: turnStats.speed ?? '—' })} · {$translate(

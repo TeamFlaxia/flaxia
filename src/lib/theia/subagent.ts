@@ -1,14 +1,15 @@
 // Flaxia Theia subagent tool: delegate a self-contained task to an isolated
 // child agent. Child output is untrusted data and is bounded before it reaches
 // the parent model; only a tiny step summary is attached to tool/result meta.
+import { sanitizeSubagentSteps, THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS } from './chat-transcript.ts';
 import { boundText, TheiaToolError } from './tools.ts';
-import type { TheiaSubagentStep, TheiaToolDefinition } from './types.ts';
+import type { TheiaToolDefinition } from './types.ts';
 
 export const THEIA_SPAWN_SUBAGENT_TOOL_NAME = 'spawn_subagent';
 export const THEIA_SUBAGENT_MAX_TASK_CHARS = 4000;
 export const THEIA_SUBAGENT_MAX_OUTPUT_CHARS = 8000;
 export const THEIA_SUBAGENT_DEFAULT_TIMEOUT_MS = 120_000;
-export const THEIA_SUBAGENT_MAX_STEPS_META = 32;
+export const THEIA_SUBAGENT_MAX_STEPS_META = THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS;
 
 export function createSpawnSubagentTool(): TheiaToolDefinition {
   return {
@@ -69,21 +70,21 @@ export function createSpawnSubagentTool(): TheiaToolDefinition {
         throw new TheiaToolError('aborted', 'Subagent was aborted');
       }
       const text = boundText(result.text ?? '', THEIA_SUBAGENT_MAX_OUTPUT_CHARS).text;
-      const steps: TheiaSubagentStep[] = result.steps
-        .slice(0, THEIA_SUBAGENT_MAX_STEPS_META)
-        .map((step) => ({ tool: step.tool, status: step.status === 'error' ? 'error' : 'ok' }));
+      const depth = Number.isFinite(result.depth) && result.depth >= 0 ? Math.floor(result.depth) : 0;
+      const status = typeof result.status === 'string' && result.status.trim() ? result.status.trim() : 'completed';
+      const steps = sanitizeSubagentSteps(result.steps, THEIA_SUBAGENT_MAX_STEPS_META);
       return {
         output: {
-          status: result.status,
+          status,
           text,
           usage: result.usage ?? null,
-          depth: result.depth,
+          depth,
           untrusted: true,
         },
         meta: {
           subagent: {
-            depth: result.depth,
-            status: result.status,
+            depth,
+            status,
             steps,
           },
         },

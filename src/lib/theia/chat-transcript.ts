@@ -7,6 +7,7 @@ import type { TheiaSessionEvent } from './events.ts';
 import type { TheiaApprovalDecision, TheiaSubagentStep } from './types.ts';
 
 export const THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS = 32;
+export const THEIA_MAX_SUBAGENT_DEPTH = 4;
 
 export type TheiaTranscriptRole = 'user' | 'assistant' | 'tool' | 'approval';
 
@@ -36,9 +37,55 @@ export interface TheiaTranscriptEntry {
 }
 
 /**
+ * Sanitize an arbitrary step list into a bounded recursive step tree: invalid
+ * entries are dropped, nesting is capped at depth 4 and at most `maxSteps`
+ * valid steps are kept across the whole tree.
+ */
+export function sanitizeSubagentSteps(
+  rawSteps: unknown,
+  maxSteps = THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS,
+): TheiaSubagentStep[] {
+  if (!Array.isArray(rawSteps)) return [];
+  const limit = Number.isFinite(maxSteps) ? Math.max(0, Math.floor(maxSteps)) : THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS;
+  const budget = { count: limit };
+  const parseStep = (value: unknown, stepDepth: number): TheiaSubagentStep | null => {
+    if (stepDepth > THEIA_MAX_SUBAGENT_DEPTH || budget.count <= 0) return null;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const step = value as Record<string, unknown>;
+    const tool = typeof step.tool === 'string' ? step.tool.trim() : '';
+    if (!tool) return null;
+    const stepStatus = step.status;
+    if (stepStatus !== 'ok' && stepStatus !== 'error') return null;
+    budget.count -= 1;
+    const parsed: TheiaSubagentStep = { tool, status: stepStatus };
+    if (stepDepth < THEIA_MAX_SUBAGENT_DEPTH && budget.count > 0) {
+      const rawChildren = Array.isArray(step.children) ? step.children : Array.isArray(step.steps) ? step.steps : null;
+      if (rawChildren) {
+        const children: TheiaSubagentStep[] = [];
+        for (const rawChild of rawChildren) {
+          if (budget.count <= 0) break;
+          const child = parseStep(rawChild, stepDepth + 1);
+          if (child) children.push(child);
+        }
+        if (children.length > 0) parsed.children = children;
+      }
+    }
+    return parsed;
+  };
+  const steps: TheiaSubagentStep[] = [];
+  for (const rawStep of rawSteps) {
+    if (budget.count <= 0) break;
+    const parsed = parseStep(rawStep, 0);
+    if (parsed) steps.push(parsed);
+  }
+  return steps;
+}
+
+/**
  * Safely extract the bounded `meta.subagent` summary from a tool/result event.
- * Malformed shapes are ignored (returns undefined); invalid steps are skipped
- * and at most 32 valid steps are kept.
+ * Nested step arrays (`children` or `steps`) are parsed recursively. Malformed
+ * shapes are ignored (returns undefined); invalid steps are skipped, nesting is
+ * capped at depth 4 and at most 32 valid steps are kept across the whole tree.
  */
 export function parseSubagentMeta(meta: Record<string, unknown> | undefined): TheiaTranscriptSubagent | undefined {
   try {
@@ -52,18 +99,11 @@ export function parseSubagentMeta(meta: Record<string, unknown> | undefined): Th
     if (typeof status !== 'string' || !status.trim()) return undefined;
     const rawSteps = record.steps;
     if (!Array.isArray(rawSteps)) return undefined;
-    const steps: TheiaSubagentStep[] = [];
-    for (const rawStep of rawSteps) {
-      if (steps.length >= THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS) break;
-      if (!rawStep || typeof rawStep !== 'object' || Array.isArray(rawStep)) continue;
-      const step = rawStep as Record<string, unknown>;
-      const tool = typeof step.tool === 'string' ? step.tool.trim() : '';
-      if (!tool) continue;
-      const stepStatus = step.status;
-      if (stepStatus !== 'ok' && stepStatus !== 'error') continue;
-      steps.push({ tool, status: stepStatus });
-    }
-    return { depth: Math.floor(depth), status, steps };
+    return {
+      depth: Math.floor(depth),
+      status,
+      steps: sanitizeSubagentSteps(rawSteps, THEIA_TRANSCRIPT_MAX_SUBAGENT_STEPS),
+    };
   } catch {
     return undefined;
   }
