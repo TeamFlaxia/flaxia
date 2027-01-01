@@ -71,6 +71,8 @@ export interface TheiaToolOutput {
 export interface TheiaSubagentStep {
   tool: string;
   status: 'ok' | 'error';
+  /** Bounded nested child steps when a subagent delegated further work. */
+  children?: TheiaSubagentStep[];
 }
 
 export interface TheiaSubagentResult {

@@ -136,6 +136,7 @@ const groups = {
     'theia-openui',
     'theia-openui-runtime',
     'theia-chat-transcript',
+    'theia-thinking-detail',
     'theia-chatml',
     'theia-markdown',
     'theia-goals',

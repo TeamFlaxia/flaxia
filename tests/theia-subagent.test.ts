@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { TheiaAgent, type TheiaSubagentOptions } from '../src/lib/theia/agent.ts';
 import { theiaGuestTools } from '../src/lib/theia/agent-wiring.ts';
+import { buildTheiaTranscript } from '../src/lib/theia/chat-transcript.ts';
 import { createRunCommandTool, THEIA_RUN_COMMAND_TOOL_NAME } from '../src/lib/theia/dev-tools.ts';
 import { SessionLog } from '../src/lib/theia/events.ts';
 import type { TheiaModelRequest, TheiaModelStreamEvent } from '../src/lib/theia/model-client.ts';
@@ -21,12 +22,14 @@ import {
   THEIA_SUBAGENT_MAX_OUTPUT_CHARS,
   THEIA_SUBAGENT_MAX_TASK_CHARS,
 } from '../src/lib/theia/subagent.ts';
+import { buildSubagentSteps } from '../src/lib/theia/subagent-runner.ts';
 import { TheiaToolError, TheiaToolRuntime } from '../src/lib/theia/tools.ts';
 import type {
   TheiaAgentPreset,
   TheiaProviderCredential,
   TheiaSubagentRequest,
   TheiaSubagentResult,
+  TheiaSubagentStep,
   TheiaToolDefinition,
 } from '../src/lib/theia/types.ts';
 
@@ -272,6 +275,102 @@ describe('spawn_subagent tool', () => {
     );
   });
 
+  it('preserves bounded nested child steps in meta and drops malformed entries', async () => {
+    const tool = createSpawnSubagentTool();
+    const controller = new AbortController();
+    const nestedChildren = Array.from({ length: 30 }, (_, index) => ({
+      tool: `grand_${index}`,
+      status: 'ok' as const,
+    }));
+    const result = {
+      status: 'completed',
+      text: 'ok',
+      depth: 2,
+      steps: [
+        { tool: 'spawn_subagent', status: 'ok', children: nestedChildren },
+        { tool: '', status: 'ok' },
+        { tool: 'read_file', status: 'weird' },
+        { tool: 'write_file', status: 'ok' },
+        { tool: 'ignored_after_cap', status: 'ok' },
+      ],
+    } as unknown as TheiaSubagentResult;
+    const output = await tool.execute(
+      {
+        signal: controller.signal,
+        operationId: 'op-nested',
+        tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+        runSubagent: async () => result,
+      },
+      { task: 'dig' },
+    );
+    const meta = output.meta as {
+      subagent?: { depth: number; status: string; steps: { tool: string; status: string; children?: unknown[] }[] };
+    };
+    assert.equal(meta.subagent?.depth, 2);
+    assert.equal(meta.subagent?.status, 'completed');
+    assert.equal(meta.subagent?.steps.length, 2);
+    assert.equal(meta.subagent?.steps[0]?.tool, 'spawn_subagent');
+    assert.equal(meta.subagent?.steps[0]?.children?.length, 30);
+    assert.deepEqual(meta.subagent?.steps[1], { tool: 'write_file', status: 'ok' });
+    const countTree = (nodes: unknown): number => {
+      if (!Array.isArray(nodes)) return 0;
+      let total = 0;
+      for (const node of nodes) {
+        total += 1;
+        const children = (node as { children?: unknown }).children;
+        total += countTree(children);
+      }
+      return total;
+    };
+    assert.equal(countTree(meta.subagent?.steps), 32);
+  });
+
+  it('caps nested subagent step depth and normalises invalid depth/status', async () => {
+    const tool = createSpawnSubagentTool();
+    const controller = new AbortController();
+    interface RawStep {
+      tool: string;
+      status: string;
+      children?: RawStep[];
+    }
+    const nodeAt = (depth: number): RawStep => ({
+      tool: `tool_${depth}`,
+      status: 'ok',
+      ...(depth < 6 ? { children: [nodeAt(depth + 1)] } : {}),
+    });
+    const result = {
+      status: '',
+      text: 'x',
+      depth: Number.NaN,
+      steps: [nodeAt(1), nodeAt(2), nodeAt(3), nodeAt(4), nodeAt(5)],
+    } as unknown as TheiaSubagentResult;
+    const output = await tool.execute(
+      {
+        signal: controller.signal,
+        operationId: 'op-deep',
+        tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+        runSubagent: async () => result,
+      },
+      { task: 'deep' },
+    );
+    const body = output.output as { status: string; depth: number };
+    assert.equal(body.status, 'completed');
+    assert.equal(body.depth, 0);
+    const meta = output.meta as {
+      subagent?: { depth: number; status: string; steps: { tool: string; children?: unknown[] }[] };
+    };
+    assert.equal(meta.subagent?.depth, 0);
+    assert.equal(meta.subagent?.status, 'completed');
+    let cursor = meta.subagent?.steps[0] as { tool: string; children?: { children?: unknown }[] } | undefined;
+    const tools: string[] = [];
+    while (cursor) {
+      tools.push(cursor.tool);
+      cursor = cursor.children?.[0] as typeof cursor;
+    }
+    assert.ok(tools.length > 0 && tools.length <= 5);
+    assert.deepEqual(tools, ['tool_1', 'tool_2', 'tool_3', 'tool_4', 'tool_5']);
+  });
+
   it('forwards runSubagent through the runtime and merges meta into tool/result', async () => {
     const runtime = new TheiaToolRuntime({ autoApprove: true, tools: [createSpawnSubagentTool()] });
     let called = 0;
@@ -312,6 +411,109 @@ describe('spawn_subagent tool', () => {
       });
       assert.equal(JSON.stringify(event.meta).includes('sk-test'), false);
     }
+  });
+});
+
+describe('buildSubagentSteps', () => {
+  it('builds flat steps from tool call/result pairs', () => {
+    const log = new SessionLog({ now: () => 100 });
+    log.append({ type: 'tool/call', callId: 'c1', tool: 'read_file', args: {} });
+    log.append({ type: 'tool/result', callId: 'c1', tool: 'read_file', output: {}, isError: false });
+    log.append({ type: 'tool/call', callId: 'c2', tool: 'run_command', args: {} });
+    log.append({ type: 'tool/result', callId: 'c2', tool: 'run_command', output: {}, isError: true });
+    assert.deepEqual(buildSubagentSteps(log.events), [
+      { tool: 'read_file', status: 'ok' },
+      { tool: 'run_command', status: 'error' },
+    ]);
+  });
+
+  it('nests child steps from spawn_subagent meta recursively', () => {
+    const log = new SessionLog({ now: () => 100 });
+    log.append({ type: 'tool/call', callId: 's1', tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME, args: {} });
+    log.append({
+      type: 'tool/result',
+      callId: 's1',
+      tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+      output: {},
+      meta: {
+        subagent: {
+          depth: 2,
+          status: 'completed',
+          steps: [
+            { tool: 'run_command', status: 'ok' },
+            {
+              tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+              status: 'ok',
+              children: [{ tool: 'read_file', status: 'error' }],
+            },
+          ],
+        },
+      },
+    });
+    assert.deepEqual(buildSubagentSteps(log.events), [
+      {
+        tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+        status: 'ok',
+        children: [
+          { tool: 'run_command', status: 'ok' },
+          {
+            tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+            status: 'ok',
+            children: [{ tool: 'read_file', status: 'error' }],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('ignores malformed nested meta and bounds the whole step tree', () => {
+    const malformed = new SessionLog({ now: () => 100 });
+    malformed.append({ type: 'tool/call', callId: 's1', tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME, args: {} });
+    malformed.append({
+      type: 'tool/result',
+      callId: 's1',
+      tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+      output: {},
+      meta: { subagent: { depth: 1, status: 'completed', steps: 'nope' } },
+    });
+    assert.deepEqual(buildSubagentSteps(malformed.events), [{ tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME, status: 'ok' }]);
+
+    const capped = new SessionLog({ now: () => 100 });
+    capped.append({ type: 'tool/call', callId: 's1', tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME, args: {} });
+    capped.append({
+      type: 'tool/result',
+      callId: 's1',
+      tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+      output: {},
+      meta: {
+        subagent: {
+          depth: 2,
+          status: 'completed',
+          steps: [
+            {
+              tool: 'spawn_subagent',
+              status: 'ok',
+              children: Array.from({ length: 40 }, (_, index) => ({
+                tool: `grand_${index}`,
+                status: 'ok',
+              })),
+            },
+          ],
+        },
+      },
+    });
+    const steps = buildSubagentSteps(capped.events);
+    const count = (nodes: readonly TheiaSubagentStep[]): number => {
+      let total = 0;
+      for (const node of nodes) {
+        total += 1;
+        if (node.children) total += count(node.children);
+      }
+      return total;
+    };
+    assert.equal(count(steps), 32);
+    assert.equal(steps[0]?.children?.length, 1);
+    assert.equal(steps[0]?.children?.[0]?.children?.length, 30);
   });
 });
 
@@ -438,6 +640,108 @@ describe('TheiaAgent subagent spawning', () => {
       log.events.some((entry) => entry.type === 'user/message' && entry.text === 'Start'),
       true,
     );
+  });
+
+  it('propagates nested grandchild steps through meta and the transcript timeline', async () => {
+    const requests: TheiaModelRequest[] = [];
+    const counters = { parent: 0, child: 0, grandchild: 0 };
+    async function* stream(request: TheiaModelRequest): AsyncGenerator<TheiaModelStreamEvent> {
+      requests.push(request);
+      const sessionId = request.sessionId ?? '';
+      if (sessionId.split(':subagent:').length === 3) {
+        const current = counters.grandchild;
+        counters.grandchild += 1;
+        if (current === 0) {
+          yield {
+            type: 'done',
+            content: '',
+            toolCalls: [{ callId: 'g-read', tool: 'read_file', args: { input: 'x' }, operationId: 'g-op' }],
+          };
+          return;
+        }
+        yield { type: 'done', content: 'Grandchild done', toolCalls: [] };
+        return;
+      }
+      if (sessionId.includes(':subagent:')) {
+        const current = counters.child;
+        counters.child += 1;
+        if (current === 0) {
+          yield {
+            type: 'done',
+            content: '',
+            toolCalls: [
+              {
+                callId: 'c-spawn',
+                tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+                args: { task: 'grandchild task' },
+                operationId: 'op-child-spawn',
+              },
+            ],
+          };
+          return;
+        }
+        yield { type: 'done', content: 'Child done', toolCalls: [] };
+        return;
+      }
+      const current = counters.parent;
+      counters.parent += 1;
+      if (current === 0) {
+        yield {
+          type: 'done',
+          content: '',
+          toolCalls: [
+            {
+              callId: 'p-spawn',
+              tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+              args: { task: 'child task' },
+              operationId: 'op-root-spawn',
+            },
+          ],
+        };
+        return;
+      }
+      yield { type: 'done', content: 'Parent done', toolCalls: [] };
+    }
+    const { agent, log } = setupAgent({
+      tools: [createSpawnSubagentTool(), makeTool('read_file', 'read', () => ({ content: 'ok' }))],
+      stream,
+      subagent: { maxDepth: 2, maxSteps: 4, maxPerTurn: 2, resolvePreset: () => preset() },
+    });
+    const result = await agent.runTurn({ userText: 'Start', credential });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.text, 'Parent done');
+    assert.equal(counters.grandchild, 2);
+    const grandchildRequests = requests.filter((request) => (request.sessionId ?? '').split(':subagent:').length === 3);
+    assert.ok(grandchildRequests.length >= 1);
+    assert.deepEqual(
+      grandchildRequests[0]?.tools?.map((tool) => tool.name),
+      ['read_file'],
+    );
+    const event = toolResultEvent(log, 'p-spawn');
+    assert.equal(event?.type, 'tool/result');
+    if (event?.type === 'tool/result') {
+      assert.deepEqual(event.meta?.subagent, {
+        depth: 1,
+        status: 'completed',
+        steps: [
+          {
+            tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+            status: 'ok',
+            children: [{ tool: 'read_file', status: 'ok' }],
+          },
+        ],
+      });
+    }
+    const entries = buildTheiaTranscript(log.events);
+    const spawnEntry = entries.find((entry) => entry.role === 'tool' && entry.text === THEIA_SPAWN_SUBAGENT_TOOL_NAME);
+    assert.ok(spawnEntry?.subagent);
+    assert.deepEqual(spawnEntry.subagent.steps, [
+      {
+        tool: THEIA_SPAWN_SUBAGENT_TOOL_NAME,
+        status: 'ok',
+        children: [{ tool: 'read_file', status: 'ok' }],
+      },
+    ]);
   });
 
   it('rejects unknown subagent presets', async () => {
