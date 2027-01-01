@@ -203,6 +203,14 @@ The policy lives in a testable module separate from the WebSocket plumbing.
   queues independent.
 - Payload logging is off. Keep counters (streams opened, bytes, failures) for
   observability without hostnames.
+- Binary WebSocket frames: Workers/workerd delivers server-side binary messages
+  as `Blob` by default (WHATWG `binaryType = 'blob'`), not `ArrayBuffer`. The
+  Worker sets `binaryType = 'arraybuffer'` when supported and still normalizes
+  `Blob`/`ArrayBuffer`/any `ArrayBufferView` to `Uint8Array` through
+  `wisp-worker/src/socket-message.ts`; conversions are awaited inside the
+  serialized message chain so `CONNECT`/`DATA` frames keep arrival order.
+  Dropping `Blob` frames leaves the opening `CONTINUE` delivered while every
+  TCP stream hangs (synthetic DNS + optimistic TCP in the guest).
 
 ## 7. Client integration
 
@@ -226,19 +234,30 @@ The policy lives in a testable module separate from the WebSocket plumbing.
 
 - Unit tests (implemented): `tests/wisp-protocol.test.ts`,
   `tests/wisp-policy.test.ts`, `tests/wisp-session.test.ts`,
+  `tests/wisp-origin.test.ts`, `tests/wisp-socket-message.test.ts`,
   `tests/wisp-ticket.test.ts`, `tests/wisp-llm.test.ts`,
   `tests/wisp-deploy-config.test.ts` — run with `npm run test:wisp` (no
   `cloudflare:sockets` in the test import graph). Coverage: packet codec,
   credit accounting, FIFO ordering, close-reason mapping, destination policy
-  (private/metadata/port/IP literals), BYOM URL validation, ticket
-  signing/verification, ticket route issuance, forwarder upstream/header/CORS
-  rules.
+  (private/metadata/port/IP literals), origin allowlist (including native app
+  custom schemes), binary frame extraction (Blob/ArrayBuffer/views), BYOM URL
+  validation, ticket signing/verification, ticket route issuance, forwarder
+  upstream/header/CORS rules.
 - Worker integration: WebSocket upgrade auth (missing/invalid/expired/valid),
   origin rejection, CONNECT to a local test TCP server (via test harness),
   DATA echo, CONTINUE replenishment, UDP refusal, stream/connection limits.
-- End-to-end: unkernel `wispBackend` client against the worker (or a test
-  adapter) — `withWisp()`-style tests, plus an Alpine guest test (`apk`/curl via
-  Wisp) in a browser test environment.
+- End-to-end (implemented): `tests/wisp-e2e.mjs` (`npm run test:wisp:e2e`)
+  spawns a real local Worker under `wrangler dev --local` (workerd), mints a
+  real ticket with the shared secret, checks 401/403 auth rejections, then
+  opens a Wisp WebSocket with the allowed Origin, consumes the opening
+  `CONTINUE(stream 0, credit 64)`, sends `CONNECT`/`DATA` for
+  `example.com:80` and asserts an `HTTP/1.1 200` DATA response over the real
+  Worker TCP socket (requires outbound internet on the CI runner). Runs in the
+  `.github/workflows/ci.yml` `wisp-e2e` job together with `npm run test:wisp`;
+  it reproduces the Blob-frame regression that unit tests miss.
+- Future: unkernel `wispBackend` client against the worker (or a test adapter)
+  — `withWisp()`-style tests, plus an Alpine guest test (`apk`/curl via Wisp)
+  in a browser test environment.
 - Forwarder tests (section 10): upstream allowlist rejects unknown providers,
   ticket/origin checks, header injection (`x-opencode-session` /
   `CommandCode-Session-Id`), user-key passthrough without logging, SSE streaming
