@@ -1,8 +1,11 @@
 // Origin allowlist and CORS helpers for the Wisp Worker.
 //
-// Production origins come from WISP_ALLOWED_ORIGINS (comma-separated). Local
-// development/test environments additionally allow localhost origins so the
-// SvelteKit dev server can talk to `wrangler dev` on another port.
+// Production origins come from WISP_ALLOWED_ORIGINS (comma-separated) and
+// include the native app origins (Tauri / Capacitor WebViews), whose custom
+// schemes have an opaque `URL.origin` (`'null'`), so exact-string canonical
+// origin matching is required. Local development/test environments additionally
+// allow http/https localhost origins so the SvelteKit dev server can talk to
+// `wrangler dev` on another port.
 
 export interface WispOriginEnv {
   ENVIRONMENT?: string;
@@ -24,17 +27,27 @@ export const CORS_ALLOW_HEADERS = [
   'X-OpenRouter-Title',
 ].join(', ');
 
-export function isAllowedOrigin(origin: string | null | undefined, env: WispOriginEnv): origin is string {
-  if (!origin) return false;
+// Serialize scheme + host, rejecting opaque/non-hierarchical URLs and embedded
+// credentials. `new URL('tauri://localhost').origin` is `'null'`, so building
+// this ourselves is the only way to canonicalize custom-scheme origins.
+function serializedOrigin(value: string): string | null {
+  if (!value || value.includes('?') || value.includes('#') || value.includes('@')) return null;
   let parsed: URL;
   try {
-    parsed = new URL(origin);
+    parsed = new URL(value);
   } catch {
-    return false;
+    return null;
   }
-  // Only a serialized origin (scheme + host + optional port), never a URL with
-  // a path, query or trailing slash.
-  if (parsed.origin !== origin) return false;
+  if (!parsed.host || parsed.username || parsed.password) return null;
+  return `${parsed.protocol}//${parsed.host}`;
+}
+
+export function isAllowedOrigin(origin: string | null | undefined, env: WispOriginEnv): origin is string {
+  if (!origin) return false;
+  const canonical = serializedOrigin(origin);
+  // Only an exact serialized origin (scheme + host + optional port), never a
+  // URL with a path, query, fragment, trailing slash or credentials.
+  if (!canonical || canonical !== origin) return false;
 
   const entries = (env.WISP_ALLOWED_ORIGINS ?? '')
     .split(',')
@@ -42,14 +55,11 @@ export function isAllowedOrigin(origin: string | null | undefined, env: WispOrig
     .filter((entry) => entry.length > 0);
   for (const entry of entries) {
     if (entry === origin) return true;
-    try {
-      if (new URL(entry).origin === origin) return true;
-    } catch {
-      // ignore malformed allowlist entries
-    }
+    if (serializedOrigin(entry) === canonical) return true;
   }
 
   if (env.ENVIRONMENT === 'development' || env.ENVIRONMENT === 'test') {
+    const parsed = new URL(origin);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
       const hostname = parsed.hostname.toLowerCase();
       if (LOCAL_DEV_HOSTNAMES.has(hostname) || hostname.endsWith('.localhost')) return true;

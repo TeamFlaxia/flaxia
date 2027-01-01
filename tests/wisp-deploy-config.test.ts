@@ -15,7 +15,10 @@ describe('Wisp deployment config and wiring', () => {
     assert.match(toml, /pattern\s*=\s*"wisp\.flaxia\.app"/);
     assert.match(toml, /custom_domain\s*=\s*true/);
     assert.match(toml, /\[vars\][\s\S]*^ENVIRONMENT = "production"$/m);
-    assert.match(toml, /^WISP_ALLOWED_ORIGINS = "https:\/\/flaxia\.app"$/m);
+    assert.match(
+      toml,
+      /^WISP_ALLOWED_ORIGINS = "https:\/\/flaxia\.app,tauri:\/\/localhost,http:\/\/tauri\.localhost,https:\/\/tauri\.localhost,https:\/\/localhost,capacitor:\/\/localhost"$/m,
+    );
     assert.match(toml, /wrangler secret put WISP_TICKET_SECRET --config wisp-worker\/wrangler\.toml/);
   });
 
