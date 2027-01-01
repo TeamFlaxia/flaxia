@@ -187,6 +187,9 @@ SRP-6a を採用し、パスワードはサーバーに送信されません。
 | POST | `/api/posts` | 必須 | 投稿作成（multipart） |
 | PUT | `/api/posts/:id` | 必須 | 投稿編集 |
 | DELETE | `/api/posts/:id` | 必須 | 投稿削除 |
+| GET | `/api/posts/scheduled` | 必須 | 予約投稿一覧（`scheduled_at` 昇順） |
+| POST | `/api/posts/:id/publish-now` | 必須 | 予約投稿を今すぐ公開（所有者のみ） |
+| PATCH | `/api/posts/:id/schedule` | 必須 | 予約投稿の本文編集・再予約（所有者のみ、`{ text?, scheduledAt? }`） |
 | POST | `/api/posts/:id/fresh` | 必須 | Fresh トグル |
 | POST | `/api/posts/fresh/batch` | 必須 | Fresh 一括 |
 | POST | `/api/posts/:id/reload` | 必須 | Reload（リツイート）トグル |
@@ -260,7 +263,7 @@ SRP-6a を採用し、パスワードはサーバーに送信されません。
 | メソッド | パス | 説明 |
 |---|---|---|
 | PUT | `/api/upload/:key` | R2 へ binary アップロード |
-| GET | `/api/images/*` | 画像 |
+| GET | `/api/images/*` | 画像（予約投稿の添付は所有者/管理者のみ、セッション付きで `Cache-Control: private, no-store`） |
 | GET | `/api/audio/*` | 音声 |
 | GET | `/api/video/*` | 動画 |
 | GET | `/api/documents/*` | PDF など |

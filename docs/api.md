@@ -255,7 +255,30 @@ handoff blob — never the shared secret (see `docs/e2ee.md`).
 - Immediately publishes one scheduled post via the same side-effect path as the due publisher
 - Returns `{ post }`; 404 for missing, 403 for non-owner, 400 when the post is not scheduled
 
+`PATCH /api/posts/:id/schedule` (auth, owner)
+- Body: `{ text?, scheduledAt? }` (JSON object; at least one field required)
+- `text` follows the normal edit rules: trimmed 1–200 characters, max 5 hashtags, and the
+  Flaxia+ color entitlement check applies when the text changes (422 `Text must be between 1
+  and 200 characters`, 422 `Maximum 5 hashtags allowed`, 403 `flaxia_plus_required`)
+- `scheduledAt` uses the same strict ISO 8601 + timezone + future/≤1 year validation as commit
+  (422 otherwise). An explicit `null` clears nothing and is rejected with 422
+- Preserves the post id, status (`scheduled`), visibility, polls, and attachments; only the
+  edited fields change. Changing text also updates hashtags/mentions and sets `edited_at`;
+  rescheduling alone leaves `edited_at` unchanged
+- Returns `{ post }` (enriched, with `scheduled_at` and `edited_at`); 404 for missing posts or
+  non-owners (no existence leak), 409 when the post is no longer scheduled (e.g. published or
+  deleted), 422 for invalid id/body/fields
+- The publisher rechecks `scheduled_at <= cutoff` in the claim UPDATE, so an edit that
+  reschedules a post into the future cannot be published by a stale due-list selection
+
 `DELETE /api/posts/:id` accepts scheduled posts owned by the caller, just like published posts.
+
+Scheduled post attachments are not public before publication. `GET /api/images/<r2_key>` (and
+the other media proxies) still serve them to the post owner (or an admin) when the request
+carries a valid session cookie, with `Cache-Control: private, no-store`; anonymous and other
+users get 404. Native/cross-origin `<img>` tags do not send the SameSite session cookie, so
+client code that previews a scheduled attachment outside the first-party origin must use a
+credentialed `fetch` and render the response as a blob URL.
 
 ### Add Attachment To Published Post
 `POST /api/posts/:id/prepare-media`

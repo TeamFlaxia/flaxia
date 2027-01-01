@@ -108,7 +108,9 @@ export async function publishDueScheduledPosts(
   let published = 0;
   for (const row of due.results ?? []) {
     try {
-      if (await publishScheduledPost(env, row.id)) published++;
+      // Recheck the cutoff in the claim UPDATE: the row may have been
+      // rescheduled into the future since the due SELECT above.
+      if (await publishScheduledPost(env, row.id, undefined, now)) published++;
     } catch (error) {
       console.error(`Failed to publish scheduled post ${row.id}:`, error);
     }
@@ -131,15 +133,27 @@ export async function publishScheduledPostNow(
   return publishScheduledPost(env, postId, userId);
 }
 
-async function publishScheduledPost(env: ScheduledPostsEnv, postId: string, userId?: string): Promise<boolean> {
+/**
+ * Claim and publish a scheduled row.
+ *
+ * When `dueBefore` is supplied the claim also requires `scheduled_at <= dueBefore`
+ * so a stale due selection cannot publish a post rescheduled after the cutoff.
+ */
+export async function publishScheduledPost(
+  env: ScheduledPostsEnv,
+  postId: string,
+  userId?: string,
+  dueBefore?: string,
+): Promise<boolean> {
   const publishedAt = new Date().toISOString();
   const sql = `UPDATE posts SET status = 'published', created_at = ?
-    WHERE id = ? AND status = 'scheduled'${userId ? ' AND user_id = ?' : ''}`;
-  const statement = env.DB.prepare(sql);
-  const result = await (userId
-    ? statement.bind(publishedAt, postId, userId)
-    : statement.bind(publishedAt, postId)
-  ).run();
+    WHERE id = ? AND status = 'scheduled'${userId ? ' AND user_id = ?' : ''}${dueBefore ? ' AND scheduled_at IS NOT NULL AND scheduled_at <= ?' : ''}`;
+  const bindings: string[] = [publishedAt, postId];
+  if (userId) bindings.push(userId);
+  if (dueBefore) bindings.push(dueBefore);
+  const result = await env.DB.prepare(sql)
+    .bind(...bindings)
+    .run();
   if (!result.success || (result.meta?.changes ?? 0) === 0) return false;
 
   await runPublishSideEffects(env, postId);
