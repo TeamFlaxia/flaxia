@@ -10,7 +10,6 @@ interface Props {
 }
 let { onUploaded, onClose }: Props = $props();
 
-let nameInput: HTMLInputElement;
 let fileInput: HTMLInputElement;
 let preview = $state<string | null>(null);
 let selectedFile = $state<File | null>(null);
@@ -70,15 +69,9 @@ async function upload(): Promise<void> {
 }
 
 onMount(() => {
-  const unregister = registerModal();
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') onClose();
-  };
-  document.addEventListener('keydown', onKey);
-  nameInput?.focus();
+  const registration = registerModal({ onEscape: onClose });
   return () => {
-    document.removeEventListener('keydown', onKey);
-    unregister();
+    registration.unregister();
   };
 });
 </script>
@@ -114,7 +107,7 @@ onMount(() => {
       />
 
       <label class="stamp-name" for="stamp-name">Name</label>
-      <input id="stamp-name" bind:this={nameInput} type="text" placeholder=":name:" bind:value={name} />
+      <input id="stamp-name" type="text" placeholder=":name:" bind:value={name} />
 
       <div class="stamp-message" role="status">{message}</div>
 

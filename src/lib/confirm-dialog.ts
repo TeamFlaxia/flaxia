@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { closeWithAnimation, getTabbableElements } from './modal-overlay.js';
+import { closeWithAnimation } from './modal-overlay.js';
 import { registerModal } from './modal-state.js';
 
 export interface ConfirmDialogOptions {
@@ -13,8 +13,7 @@ let confirmDialogId = 0;
 
 export function createConfirmDialog(message: string, options: ConfirmDialogOptions = {}): Promise<boolean> {
   return new Promise((resolve) => {
-    const unregister = registerModal();
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let registration: ReturnType<typeof registerModal> | null = null;
     confirmDialogId += 1;
     const titleId = 'confirm-dialog-title-' + String(confirmDialogId);
     const messageId = 'confirm-dialog-message-' + String(confirmDialogId);
@@ -27,7 +26,6 @@ export function createConfirmDialog(message: string, options: ConfirmDialogOptio
     dialog.className = 'fx-dialog fx-confirm';
     dialog.setAttribute('role', 'alertdialog');
     dialog.setAttribute('aria-modal', 'true');
-    dialog.tabIndex = -1;
     if (options.destructive) dialog.dataset.destructive = 'true';
 
     if (options.title) {
@@ -64,27 +62,10 @@ export function createConfirmDialog(message: string, options: ConfirmDialogOptio
     confirmBtn.className = 'fx-btn fx-btn--primary';
     confirmBtn.textContent = t('common.confirm') || 'OK';
 
-    const restoreFocus = () => {
-      if (!previouslyFocused || previouslyFocused === document.body) return;
-      if (!previouslyFocused.isConnected) return;
-      previouslyFocused.focus({ preventScroll: true });
-    };
-
-    const focusInitial = () => {
-      (options.destructive ? cancelBtn : confirmBtn).focus({ preventScroll: true });
-    };
-
     const handleKey = (e: KeyboardEvent) => {
       if (closed) return;
       if (!overlay.isConnected) {
         window.removeEventListener('keydown', handleKey);
-        return;
-      }
-      // Escape closes the confirm dialog even when focus was lost or sits on
-      // an element behind it; the modal underneath defers via modal count.
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        destroy(false);
         return;
       }
       // Ignore other keys typed outside this dialog (a stacked modal keeps its
@@ -92,39 +73,10 @@ export function createConfirmDialog(message: string, options: ConfirmDialogOptio
       const target = e.target;
       if (!(target instanceof Node) || !dialog.contains(target)) return;
       if (e.key === 'Enter') {
-        // Buttons activate natively; only confirm when focus is elsewhere in the dialog.
+        // Buttons activate natively; only confirm when the event is elsewhere in the dialog.
         if (target instanceof HTMLButtonElement) return;
         e.preventDefault();
         destroy(true);
-        return;
-      }
-      if (e.key !== 'Tab') return;
-
-      const tabbables = getTabbableElements(dialog);
-      if (tabbables.length === 0) {
-        e.preventDefault();
-        dialog.focus({ preventScroll: true });
-        return;
-      }
-
-      const first = tabbables[0];
-      const last = tabbables[tabbables.length - 1];
-      const active = document.activeElement;
-      const activeIndex = active instanceof HTMLElement ? tabbables.indexOf(active) : -1;
-
-      if (activeIndex === -1) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-        return;
-      }
-      if (!e.shiftKey && activeIndex === tabbables.length - 1) {
-        e.preventDefault();
-        first.focus();
-        return;
-      }
-      if (e.shiftKey && activeIndex === 0) {
-        e.preventDefault();
-        last.focus();
       }
     };
     window.addEventListener('keydown', handleKey);
@@ -133,15 +85,15 @@ export function createConfirmDialog(message: string, options: ConfirmDialogOptio
       if (closed) return;
       closed = true;
       window.removeEventListener('keydown', handleKey);
-      unregister();
+      registration?.unregister();
+      registration = null;
       // Resolve first so the caller's next step is not held up by the exit
       // animation; the overlay itself is removed once the animation ends.
       resolve(result);
-      closeWithAnimation(overlay, () => {
-        const active = document.activeElement;
-        if (!active || active === document.body || overlay.contains(active)) restoreFocus();
-      });
+      closeWithAnimation(overlay, () => {});
     }
+
+    registration = registerModal({ onEscape: () => destroy(false) });
 
     cancelBtn.addEventListener('click', () => destroy(false));
     confirmBtn.addEventListener('click', () => destroy(true));
@@ -155,6 +107,5 @@ export function createConfirmDialog(message: string, options: ConfirmDialogOptio
     dialog.appendChild(buttonRow);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
-    focusInitial();
   });
 }

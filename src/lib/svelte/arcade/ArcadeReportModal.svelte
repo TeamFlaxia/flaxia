@@ -4,7 +4,7 @@
 import { onMount } from 'svelte';
 import { submitArcadeReport } from '../../arcade/actions.ts';
 import { t } from '../../i18n.ts';
-import { registerModal } from '../../modal-state.ts';
+import { type ModalRegistration, registerModal } from '../../modal-state.ts';
 import { iconHtml } from '../../post/icon-html.ts';
 import { showToast } from '../../toast.ts';
 
@@ -40,13 +40,13 @@ const canSubmit = $derived(
   Boolean(selected) && (!isCopyright || (dmcaWork.trim().length > 0 && dmcaEmail.trim().length > 0 && dmcaSworn)),
 );
 
-let unregister: (() => void) | null = null;
+let registration: ModalRegistration | null = null;
 
 onMount(() => {
-  unregister = registerModal();
+  registration = registerModal({ onEscape: onClose });
   return () => {
-    unregister?.();
-    unregister = null;
+    registration?.unregister();
+    registration = null;
   };
 });
 

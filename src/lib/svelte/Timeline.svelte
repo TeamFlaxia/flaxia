@@ -336,7 +336,6 @@ async function showNewPosts(): Promise<void> {
   newPosts = [];
   await tick();
   postList?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
-  postList?.focus({ preventScroll: true });
 }
 
 function submitHashtag(): void {
@@ -509,7 +508,7 @@ function updateFab(): void {
     </button>
   {/if}
 
-  <div bind:this={postList} class="post-list" tabindex="-1">
+  <div bind:this={postList} class="post-list">
     {#each items as item (item.id)}
       <CardHost {item} options={cardOptions} />
     {/each}

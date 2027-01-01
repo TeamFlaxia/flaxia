@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { t } from '../i18n.ts';
-import { registerModal } from '../modal-state.ts';
+import { type ModalRegistration, registerModal } from '../modal-state.ts';
 
 export interface Props {
   onAccept: () => void;
@@ -11,13 +11,12 @@ export interface Props {
 
 let { onAccept, onReject, onDismiss }: Props = $props();
 
-let unregister: (() => void) | null = null;
+let registration: ModalRegistration | null = null;
 let settled = false;
 
 function close(): void {
-  unregister?.();
-  unregister = null;
-  window.removeEventListener('keydown', onKeydown);
+  registration?.unregister();
+  registration = null;
   onDismiss?.();
 }
 
@@ -35,16 +34,10 @@ function dismiss(): void {
   close();
 }
 
-function onKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') dismiss();
-}
-
 onMount(() => {
-  unregister = registerModal();
-  window.addEventListener('keydown', onKeydown);
+  registration = registerModal({ onEscape: dismiss });
   return () => {
-    unregister?.();
-    window.removeEventListener('keydown', onKeydown);
+    registration?.unregister();
   };
 });
 </script>

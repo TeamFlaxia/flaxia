@@ -1,6 +1,5 @@
 <script lang="ts">
-import { type Snippet, tick, untrack } from 'svelte';
-import { getTabbableElements } from '../../modal-overlay.ts';
+import { type Snippet } from 'svelte';
 import { registerModal } from '../../modal-state.ts';
 
 interface Props {
@@ -16,6 +15,12 @@ interface Props {
   closeOnBackdrop?: boolean;
   /** When set and returning false, close requests are refused (e.g. while submitting). */
   canClose?: () => boolean;
+  /**
+   * Intercepts Escape while this dialog is topmost. Return true when the
+   * callback consumed Escape (for example, a nested page going back) so the
+   * dialog stays open.
+   */
+  onEscape?: () => boolean;
   /**
    * Set false for keyboard-initiated surfaces (command palette): surfaces
    * opened hundreds of times a day must not animate.
@@ -34,6 +39,7 @@ let {
   ariaLabel,
   closeOnBackdrop = true,
   canClose,
+  onEscape,
   animate = true,
   class: className = '',
   bare = false,
@@ -43,22 +49,12 @@ let {
 let dialogEl = $state<HTMLDivElement>();
 let closing = $state(false);
 let closeTimer = 0;
-let previouslyFocused: HTMLElement | null = null;
-
-function restoreFocus(): void {
-  if (!previouslyFocused || previouslyFocused === document.body) return;
-  if (!previouslyFocused.isConnected) return;
-  previouslyFocused.focus({ preventScroll: true });
-}
 
 function finishClose(): void {
   window.clearTimeout(closeTimer);
   closeTimer = 0;
   closing = false;
   open = false;
-  const restore = previouslyFocused;
-  previouslyFocused = null;
-  if (restore?.isConnected) restore.focus({ preventScroll: true });
   onClose?.();
 }
 
@@ -74,70 +70,24 @@ function requestClose(): void {
   closeTimer = window.setTimeout(finishClose, 120);
 }
 
-// Scroll lock + focus capture for as long as the dialog is shown.
+// Scroll lock and Escape handling for as long as the dialog is shown. The
+// shared modal stack calls onEscape only for the topmost modal, so a stacked
+// confirm/prompt or command palette keeps Escape while it is on top.
 $effect(() => {
   if (!open) return;
-  previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const unregister = registerModal();
+  const reg = registerModal({
+    onEscape: () => {
+      if (closing) return;
+      if (onEscape?.() === true) return;
+      if (!closeOnBackdrop) return;
+      requestClose();
+    },
+  });
   return () => {
-    unregister();
+    reg.unregister();
     window.clearTimeout(closeTimer);
     closeTimer = 0;
   };
-});
-
-// Initial focus, Escape, and the Tab trap. Only the dialog that owns focus
-// reacts, so a stacked confirm/prompt dialog keeps its own Escape handling.
-$effect(() => {
-  if (!open || closing) return;
-  untrack(() => {
-    void tick().then(() => {
-      if (!dialogEl?.isConnected) return;
-      const target =
-        dialogEl.querySelector<HTMLElement>('[data-autofocus]') ?? getTabbableElements(dialogEl)[0] ?? dialogEl;
-      target.focus({ preventScroll: true });
-    });
-  });
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (closing) return;
-    const target = event.target;
-    if (!(target instanceof Node) || !dialogEl?.contains(target)) return;
-    if (event.key === 'Escape') {
-      if (!closeOnBackdrop) return;
-      event.preventDefault();
-      requestClose();
-      return;
-    }
-    if (event.key !== 'Tab') return;
-    const tabbables = dialogEl ? getTabbableElements(dialogEl) : [];
-    if (tabbables.length === 0) {
-      event.preventDefault();
-      dialogEl?.focus({ preventScroll: true });
-      return;
-    }
-    const first = tabbables[0];
-    const last = tabbables[tabbables.length - 1];
-    const active = document.activeElement;
-    const activeIndex = active instanceof HTMLElement ? tabbables.indexOf(active) : -1;
-    if (activeIndex === -1) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus();
-      return;
-    }
-    if (!event.shiftKey && activeIndex === tabbables.length - 1) {
-      event.preventDefault();
-      first.focus();
-      return;
-    }
-    if (event.shiftKey && activeIndex === 0) {
-      event.preventDefault();
-      last.focus();
-    }
-  };
-
-  window.addEventListener('keydown', onKeyDown);
-  return () => window.removeEventListener('keydown', onKeyDown);
 });
 
 /** Programmatic close for bind:this callers (script-side actions like submit-success). */
@@ -166,7 +116,6 @@ function onOverlayClick(event: MouseEvent): void {
       aria-modal="true"
       aria-labelledby={labelledBy}
       aria-label={labelledBy ? undefined : ariaLabel}
-      tabindex="-1"
     >
       {@render children({ close: requestClose })}
     </div>

@@ -208,6 +208,12 @@ $effect(() => {
   activeIndex = 0;
 });
 
+// The palette owns focus of its search input: Dialog no longer moves focus.
+$effect(() => {
+  if (!open) return;
+  inputEl?.focus({ preventScroll: true });
+});
+
 function runActive(): void {
   visible[clampedIndex]?.run();
 }
@@ -235,14 +241,6 @@ function onInputKeydown(event: KeyboardEvent): void {
     runActive();
     return;
   }
-  if (event.key === 'Escape' && page === 'theme') {
-    // Back to the root page; the Dialog must not also close.
-    event.stopPropagation();
-    page = 'root';
-    query = '';
-    activeIndex = 0;
-    return;
-  }
   if (event.key === 'Backspace' && page === 'theme' && query === '') {
     page = 'root';
     activeIndex = 0;
@@ -268,7 +266,21 @@ onMount(() => {
 });
 </script>
 
-<Dialog bind:open animate={false} class="fx-command-palette-dialog" ariaLabel={t('shortcuts.search')} onClose={resetPalette}>
+<Dialog
+  bind:open
+  animate={false}
+  class="fx-command-palette-dialog"
+  ariaLabel={t('shortcuts.search')}
+  onClose={resetPalette}
+  onEscape={() => {
+    // Escape on the theme subpage returns to the root page instead of closing.
+    if (page !== 'theme') return false;
+    page = 'root';
+    query = '';
+    activeIndex = 0;
+    return true;
+  }}
+>
   <div class="fx-cmdk">
     <input
       bind:this={inputEl}
@@ -287,7 +299,6 @@ onMount(() => {
         query = e.currentTarget.value;
       }}
       onkeydown={onInputKeydown}
-      data-autofocus
     />
     <ul id={listId} role="listbox" class="fx-cmdk__list" aria-label={t('shortcuts.search')}>
       {#each rows as row (row.type === 'heading' ? `h:${row.label}` : row.item.id)}

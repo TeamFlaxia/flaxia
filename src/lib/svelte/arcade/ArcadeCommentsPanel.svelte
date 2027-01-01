@@ -36,17 +36,12 @@ const entries = $derived(buildTree(replies).map((node) => ({ key: node.post.id, 
 const headerTitle = $derived(`${t('thread_view.title')} (${formatCount(replyCount)})`);
 
 onMount(() => {
-  const unregister = registerModal();
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') onClose();
-  };
-  document.addEventListener('keydown', onKeyDown);
+  const registration = registerModal({ onEscape: onClose });
   void loadThread();
 
   return () => {
     generation += 1;
-    document.removeEventListener('keydown', onKeyDown);
-    unregister();
+    registration.unregister();
   };
 });
 

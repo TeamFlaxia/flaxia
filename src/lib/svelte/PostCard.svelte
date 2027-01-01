@@ -96,7 +96,7 @@ let versionId: string | null = null;
 let currentPayloadKey = $state(props.post.payload_key ?? null);
 let stage: StageHandle | null = null;
 let stageMode = $state<PostCardMode>(props.initialMode ?? PostCardMode.PREVIEW);
-let replyComposer: { getElement: () => HTMLElement; focus: () => void; destroy: () => void } | null = null;
+let replyComposer: { getElement: () => HTMLElement; destroy: () => void } | null = null;
 let impressionSent = false;
 let linkPreviewLoaded = false;
 
@@ -318,10 +318,7 @@ function toggleReply(): void {
   // Thread/timeline shells open their own composer on this bubbling event.
   root?.dispatchEvent(new CustomEvent('replyToggle', { detail: { postId: props.post.id }, bubbles: true }));
   props.onReplyToggle?.(props.post.id);
-  if (replyOpen) {
-    ensureReplyComposer();
-    queueMicrotask(() => replyComposer?.focus());
-  }
+  if (replyOpen) ensureReplyComposer();
 }
 
 function handleQuote(): void {

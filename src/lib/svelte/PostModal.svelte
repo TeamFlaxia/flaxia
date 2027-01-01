@@ -3,7 +3,7 @@ import { mount, onDestroy, onMount, unmount } from 'svelte';
 import type { Post, QuotedPost } from '../../../shared/types/post.ts';
 import { t } from '../i18n.ts';
 import { closeWithAnimation } from '../modal-overlay.ts';
-import { getModalCount, registerModal } from '../modal-state.ts';
+import { type ModalRegistration, registerModal } from '../modal-state.ts';
 import { iconHtml } from '../post/icon-html.ts';
 import type { Draft } from './ComposerDraftsPanel.svelte';
 import ComposerDraftsPanel from './ComposerDraftsPanel.svelte';
@@ -18,7 +18,6 @@ interface CurrentUser {
 }
 
 interface ComposerApi {
-  focus: () => void;
   setText: (value: string) => void;
   getSavedDrafts: () => Draft[];
   deleteDraftPublic: (id: string) => void;
@@ -45,8 +44,7 @@ let overlayEl: HTMLDivElement;
 let composer: ComposerApi | null = null;
 let drafts = $state<Draft[]>([]);
 let closed = false;
-let previouslyFocused: HTMLElement | null = null;
-let unregister: (() => void) | null = null;
+let registration: ModalRegistration | null = null;
 // Only a pointer gesture that both starts and ends on the backdrop closes the
 // composer. A drag inside the dialog that happens to release over the backdrop
 // (for example selecting text) must not count as a backdrop click.
@@ -73,22 +71,11 @@ function close(): void {
   // Let the overlay exit play before the parent unmounts the composer.
   closeWithAnimation(overlayEl, () => {
     onClose();
-    if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
-    previouslyFocused = null;
   });
 }
 
-function onKeyDown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return;
-  // A confirm dialog (or any stacked modal) owns Escape while it is on top.
-  if (getModalCount() > 1) return;
-  event.preventDefault();
-  close();
-}
-
 onMount(() => {
-  previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  unregister = registerModal();
+  registration = registerModal({ onEscape: close });
   composer = mount(PostComposer, {
     target: composerHost,
     props: {
@@ -100,20 +87,15 @@ onMount(() => {
     },
   }) as unknown as ComposerApi;
   refreshDrafts();
-  composer.focus();
-  document.addEventListener('keydown', onKeyDown);
 });
 
 onDestroy(() => {
-  document.removeEventListener('keydown', onKeyDown);
   if (composer) {
     unmount(composer as never);
     composer = null;
   }
-  unregister?.();
-  unregister = null;
-  if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
-  previouslyFocused = null;
+  registration?.unregister();
+  registration = null;
 });
 </script>
 
@@ -140,7 +122,6 @@ onDestroy(() => {
       }}
       onLoad={(draft) => {
         composer?.setText(draft.text);
-        composer?.focus();
       }}
       onDelete={(id) => {
         composer?.deleteDraftPublic(id);

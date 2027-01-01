@@ -1,6 +1,5 @@
-// Post composer modal. The UI (overlay, drafts panel, Escape/overlay close and
-// focus restoration) is owned by PostModal.svelte; this keeps the old factory
-// API for callers.
+// Post composer modal. The UI (overlay, drafts panel, Escape/overlay close) is
+// owned by PostModal.svelte; this keeps the old factory API for callers.
 import { type Component, mount, unmount } from 'svelte';
 import type { Post, QuotedPost } from '../../shared/types/post.ts';
 import PostModalView from './svelte/PostModal.svelte';
@@ -12,7 +11,7 @@ export function openPostModal(opts: {
   initialText?: string;
 }): void {
   const target = document.createElement('div');
-  // Mount after attaching so the composer can focus its textarea.
+  // Mount after attaching so the overlay has its host in the document.
   document.body.appendChild(target);
 
   let closed = false;

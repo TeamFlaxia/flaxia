@@ -640,7 +640,7 @@ test('a modal opened mid-pull cancels the gesture', () => {
 
       root.emit('touchstart', makeTouchEvent(100, 100));
       root.emit('touchmove', makeTouchEvent(100, 230));
-      const unregister = registerModal();
+      const registration = registerModal();
       // Isolate the modal gate from the scroll-lock gate registerModal() sets.
       style.overflow = '';
       try {
@@ -648,7 +648,7 @@ test('a modal opened mid-pull cancels the gesture', () => {
         root.emit('touchend', makeTouchEvent(100, 240));
         assert.equal(refreshes, 0, 'opening a modal during the pull must cancel it');
       } finally {
-        unregister();
+        registration.unregister();
         cleanup();
       }
     });

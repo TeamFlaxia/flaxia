@@ -22,13 +22,6 @@
     border-color var(--duration-base) var(--ease-standard);
 }
 
-/* Focus = primary hairline + 2px neutral ring (outline, never a card shadow). */
-.post-composer:focus-within {
-  border-bottom-color: var(--primary);
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-
 /* Inside the post modal the dialog is already the surface: stay flat. */
 .post-modal-dialog .post-composer {
   margin: 0;
@@ -67,10 +60,6 @@
   border: 1px solid var(--border);
   border-radius: 50%;
   transition: border-color var(--duration-base) var(--ease-standard);
-}
-
-.post-composer:focus-within .composer-avatar {
-  border-color: var(--border-strong);
 }
 
 /* The avatar itself is a background-image div: without an explicit size it
@@ -713,11 +702,6 @@
     box-shadow var(--duration-base) var(--ease-standard);
 }
 
-.reply-composer:focus-within {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--ring);
-}
-
 /* Sticky reply bar: hairline rules only. */
 .thread-page .reply-composer {
   position: sticky;
@@ -730,12 +714,6 @@
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   border-radius: 0;
-  box-shadow: none;
-}
-
-.thread-page .reply-composer:focus-within {
-  border-color: var(--border);
-  border-bottom-color: var(--primary);
   box-shadow: none;
 }
 
@@ -784,10 +762,6 @@
 
 .reply-composer .reply-composer-textarea:focus-visible {
   outline: none;
-}
-
-.reply-composer-textarea:focus {
-  border-color: var(--primary);
 }
 
 .reply-composer-textarea::placeholder {
@@ -1058,29 +1032,12 @@
   margin-top: 2px;
 }
 
-/* The ring is only needed once the field has focus. */
-.post-composer:not(:focus-within) {
-  border-color: var(--border);
-}
-
+/* Stable layout: the textarea, progress rule and footer keep their size
+   regardless of focus so engaging or leaving the composer never shifts. */
 @media (max-width: 640px) {
   .post-composer {
     margin: 0;
   }
-}
-
-/* Draft state: a single input line. Toolbar and progress appear on engagement. */
-.post-composer:not(:focus-within):not(.is-expanded) .composer-textarea {
-  min-height: 2.25rem;
-  max-height: 2.25rem;
-}
-
-.post-composer:not(:focus-within) .composer-progress {
-  display: none;
-}
-
-.post-composer:not(:focus-within) .composer-footer {
-  margin-top: 0;
 }
 
 .post-composer .composer-footer {
@@ -1095,23 +1052,13 @@
    submit target stable while the autosize textarea grows. */
 .post-composer .composer-textarea {
   min-height: 3.25rem;
+  max-height: 12rem;
   letter-spacing: -0.006em;
-}
-
-.post-composer:focus-within .composer-textarea {
-  min-height: 4.5rem;
 }
 
 /* The ready-to-post state is the reward: one clear primary plate. */
 .post-composer .composer-submit:not(:disabled):not([aria-disabled="true"]) {
   box-shadow: 0 1px 0 rgb(0 0 0 / 0.08);
-}
-
-.post-composer .composer-submit:not(:disabled):not([aria-disabled="true"]):focus-visible {
-  outline: none;
-  box-shadow:
-    0 0 0 2px var(--bg-primary),
-    0 0 0 4px var(--ring);
 }
 
 /* Dragging a file is a deliberate, high-intent moment: show a full-card
@@ -1146,8 +1093,5 @@
 @media (max-width: 640px) {
   .post-composer .composer-textarea {
     min-height: 3rem;
-  }
-  .post-composer:focus-within .composer-textarea {
-    min-height: 3.75rem;
   }
 }

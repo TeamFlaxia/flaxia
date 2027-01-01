@@ -71,6 +71,9 @@ const groups = {
     'shortcuts',
     // Guard against native alert/confirm/prompt regressions in src/.
     'ui-dialog-guard',
+    // Guard against programmatic focus management and visible focus rings returning.
+    'focus-behavior',
+    'modal-state',
     'no-npm-publish',
     'crowd-node-entry',
     'upload-limits',
