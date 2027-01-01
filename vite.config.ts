@@ -37,10 +37,45 @@ export default defineConfig({
           if (id.includes('/katex/')) return 'katex';
           if (id.includes('/jszip/')) return 'jszip';
           if (id.includes('/markdown-it/')) return 'markdown';
-          if (id.includes('/node_modules/@openuidev/lang-core/')) return 'openui';
+          if (id.includes('/node_modules/@openuidev/')) return 'openui';
+          if (
+            ['react', 'react-dom', 'scheduler', 'goober', 'zustand', 'use-sync-external-store'].some((pkg) =>
+              id.includes(`/node_modules/${pkg}/`),
+            )
+          ) {
+            return 'openui';
+          }
           if (['dompurify', 'fflate', 'nanoid'].some((pkg) => id.includes(`/node_modules/${pkg}/`))) {
             return 'vendor';
           }
+        },
+      },
+    },
+  },
+  environments: {
+    ssr: {
+      build: {
+        rollupOptions: {
+          output: {
+            // The OpenUI React island is browser-only: @openuidev/intelligent-ui-library
+            // calls createLibrary() (crypto.randomUUID) in module scope, which throws
+            // "Disallowed operation called within global scope" inside the Worker when
+            // the chunk it lands in is evaluated at SSR startup (a shared dep such as
+            // clsx gives the Svelte server runtime a static edge into it, 500-ing every
+            // page). On the server, group only the SSR-safe lang-core package exactly
+            // like before the island existed; react/@openuidev UI modules fall into
+            // dynamic-import chunks that startup never loads.
+            manualChunks(id) {
+              if (!id.includes('/node_modules/')) return;
+              if (id.includes('/katex/')) return 'katex';
+              if (id.includes('/jszip/')) return 'jszip';
+              if (id.includes('/markdown-it/')) return 'markdown';
+              if (id.includes('/node_modules/@openuidev/lang-core/')) return 'openui';
+              if (['dompurify', 'fflate', 'nanoid'].some((pkg) => id.includes(`/node_modules/${pkg}/`))) {
+                return 'vendor';
+              }
+            },
+          },
         },
       },
     },
@@ -145,6 +180,7 @@ export default defineConfig({
             'https://*.flaxia.app',
             'https://googleads.g.doubleclick.net',
             'https://www.youtube.com',
+            'https://www.youtube-nocookie.com',
             'https://ep2.adtrafficquality.google',
             'https://www.google.com',
           ],

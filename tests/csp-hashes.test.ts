@@ -60,6 +60,17 @@ test('SvelteKit CSP keeps the worker, blob and wasm allowances', async () => {
   assert.match(directive('connect-src'), /'wss:'/);
 });
 
+test('SvelteKit CSP frame-src allows the safe YouTube nocookie embed', async () => {
+  const config = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
+  const cspStart = config.indexOf('csp: {');
+  assert.ok(cspStart !== -1, 'csp block must exist');
+  const csp = config.slice(cspStart, config.indexOf('docsManifestPlugin()', cspStart));
+  const frameSrc = csp.match(/['"]frame-src['"]\s*:\s*\[([\s\S]*?)\]/);
+  assert.ok(frameSrc, "csp.directives must declare 'frame-src'");
+  assert.match(frameSrc[1], /'https:\/\/www\.youtube-nocookie\.com'/);
+  assert.match(frameSrc[1], /'https:\/\/www\.youtube\.com'/);
+});
+
 test('the static _headers file does not shadow the SvelteKit CSP', async () => {
   const headers = await readFile(new URL('../_headers', import.meta.url), 'utf8');
   // Only hash-free static HTML assets may have a path-scoped static CSP; a

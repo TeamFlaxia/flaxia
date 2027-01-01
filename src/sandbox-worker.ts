@@ -18,6 +18,7 @@ import { serveGameLoaderAsset } from './lib/game-loader-routes';
 import { GAME_SDK_IIFE } from './lib/game-sdk.generated';
 import { MULTIPLAYER_SDK_IIFE } from './lib/multiplayer-sdk.generated';
 import { pdfViewerAssetBody, pdfViewerAssetHeaders } from './lib/pdf-viewer-page';
+import { serveHtmlPreviewAsset } from './lib/sandbox-html-preview';
 
 type Bindings = {
   BUCKET: R2Bucket;
@@ -154,6 +155,9 @@ app.get('/zip-preview', (c) => serveZipPreviewAsset(c, '/zip-preview.html'));
 app.get('/zip-preview.html', (c) => serveZipPreviewAsset(c, '/zip-preview.html'));
 app.get('/zip-preview.js', (c) => serveZipPreviewAsset(c, '/zip-preview.js'));
 app.get('/zip-preview-protocol.js', (c) => serveZipPreviewAsset(c, '/zip-preview-protocol.js'));
+app.get('/html-preview', (c) => serveHtmlPreviewAsset(c.env, c.req.url, '/html-preview.html'));
+app.get('/html-preview.html', (c) => serveHtmlPreviewAsset(c.env, c.req.url, '/html-preview.html'));
+app.get('/html-preview.js', (c) => serveHtmlPreviewAsset(c.env, c.req.url, '/html-preview.js'));
 
 // Only the HTML entry carries `?version=<id>`; sub-resources inherit the
 // `__wvfs__<etag>/` revision segment from the injected base href (see

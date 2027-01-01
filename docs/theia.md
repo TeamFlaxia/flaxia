@@ -1,6 +1,6 @@
 # Flaxia Theia
 
-- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/receipts (Alpine guest tools auto-approved inside the VM without a host prompt), and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, a collapsible thinking timeline, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. OpenUI generative UI (Phase 2) is implemented: pinned `@openuidev/lang-core@1.1.1` + `zod@4.6.6`, a tight Flaxia component/function/action library and versioned prompt (`src/lib/theia/openui/`), fenced/bare `openui-lang` detection, the built-in **Interactive** preset especially (`ui: true`, also available as an alias; OpenUI prompt delivery applies to all presets unless `ui: false`), the `ui` plugin manifest, and a lazy-loaded Svelte 5 renderer/runtime for the 17-component subset (including `HtmlView`) with safe actions, fallback, and always-visible sandboxed HTML previews for raw/fenced HTML (`TheiaHtmlPreview.svelte`, ZIP-equivalent sandbox, no `allow-same-origin`). Next: Mail/Search/Video/routines.
+- Status: foundation B implemented (2026-12-27): foundation A (`/theia` route, Alpine runtime/terminal/display, R2 range proxy, nav/i18n/headers/design wiring, harness core and Dev run-command console) plus Vault-backed BYOK credentials (`theia_provider_credential`), ticket-cached wisp-worker model client (`/llm/<provider>`), event-sourced in-browser agent loop with tool events/receipts (Alpine guest tools auto-approved inside the VM without a host prompt), and the Theia Agent UI/model-connection panel. UX refactor: `/theia` is chat-only (terminal/display/log/plugins/dev-console panels removed), model connections and OS settings moved to Settings > Theia, and the workspace auto-loads on opening `/theia` by default. Chat composer model picker (`/models` catalog via the forwarder, per-credential persistence) and agent presets (built-in Standard/Plan/Chat plus custom presets in Settings > Theia) are implemented; the Alpine image is built from the pinned unkernel tag's bundled kernel and published to `flaxia-content` at `theia/alpine.erofs`. The `/theia` UI is now a calm Muse-inspired minimal chat shell (round header controls, centered avatar, soft grey/blue bubbles, a collapsible thinking timeline, pill composer with plus options tray, icon-only top tab pill), and Settings > Theia connection setup picks the default model from the provider's fetched `/models` list instead of a text input. Memory manager (`theia_memory` vault items with bounded fail-soft prompt injection) and event-sourced conversation compaction (`compaction/summary` with budget-triggered summarization) are implemented. OpenUI generative UI (Phase 2) is implemented: exact upstream `@openuidev/intelligent-ui-library@0.0.8` + `@openuidev/react-lang@1.4.3` + `@openuidev/react-components@0.0.9` + `react@19` / `react-dom@19` (with `zod@4.6.6` and upgraded `@openuidev/lang-core@1.4.3`), the full 52-component/59-function library (root `Col`, upstream `componentGroups`, schemas and `promptOptions`/examples) extended immutably with the `CopyToClipboard` action and a safe `YouTube` override (no `allow-same-origin`), full upstream system prompt generation (bounded <= 80k chars, agent uiPrompt cap 80k), fenced/bare `openui-lang` detection, the built-in **Interactive** preset especially (`ui: true`, also available as an alias; OpenUI prompt delivery applies to all presets unless `ui: false`), the `ui` plugin manifest, and a lazy-loaded browser-only React island (`TheiaOpenUiMessage.svelte` + dynamic `react-renderer.ts`) mounting upstream `ThemeProvider`/`Renderer` with `publishObservability={false}`, safe actions and fallback, while Markdown raw/fenced HTML previews stay on the sandboxed Svelte `TheiaHtmlPreview.svelte` (ZIP-equivalent sandbox, no `allow-same-origin`). Next: Mail/Search/Video/routines.
 - Page: `/theia`
 - Scope: an in-browser Alpine Linux agent workspace that replaces Flaxia Computers.
 - Reference analysis: `docs/theia-references.md` (DeepSeek Harness, OpenMuse/OpenFuse, OpenBot, open-intelligent-ui)
@@ -212,99 +212,156 @@
 - The workspace must be embeddable in the 3-column shell without breaking the
   route-scoped isolation rules.
 
-### Generative UI (OpenUI Lang subset)
+### Generative UI (OpenUI Intelligent UI)
 
-- **Status: Phase 2 implemented (2026-12-29).** Pinned
-  `@openuidev/lang-core@1.1.1` (MIT) plus explicit `zod@4.6.6`. The package
-  ships a `postinstall.cjs` telemetry hook; install flows skip lifecycle
-  scripts (`npm install --ignore-scripts` / `npm ci --ignore-scripts` as used
-  by `npm run setup`, CI and deploy/release workflows), and manual installs can
-  pass `--ignore-scripts` or set `OPENUI_TELEMETRY_DISABLED=1` /
-  `DO_NOT_TRACK=1`. Vite puts `@openuidev/lang-core` in its own
-  `openui` chunk. Pure modules in `src/lib/theia/openui/`: `manifest.ts`
-  (string lists only, no lang-core), `library.ts` (memoized Flaxia library
-  `flaxia-openui-1`, root `Card`, JSON Schema/spec exports), `prompt.ts`
-  (`flaxia-openui-1` system prompt via `generateSystemPrompt`, inline mode,
-  bindings, builtin functions, bounded <= 16k chars), `detect.ts`
-  (`splitOpenUiSegments` / `hasOpenUiProgram` / `openUiRenderDecision` /
-  `shouldRenderOpenUiSegment` for fenced `openui-lang`, tildes,
-  streaming-unclosed fences and bare `root = Card(...)` responses; openui
-  segments carry `closed` and `fenced`), and
-  `runtime.ts` (lazy-loaded pure session: streaming parser, store
-  initialization from `stateDeclarations`, evaluated tree with reactive
-  `StateField` bindings, bounded errors, no throws on malformed/partial input,
-  and safe action processing). The built-in **Interactive** preset (`ui: true`,
-  `run_command` + `spawn_subagent`, max 8 steps) and every other built-in/custom
-  preset unless `ui: false` dynamically import the prompt in
-  `TheiaAgentChat.svelte` and pass `uiPrompt` to the agent, which appends it
-  (truncated to 20k chars) after memories; `agent.ts` never statically imports
-  lang-core/zod. The default Standard prompt also mentions the OpenUI fence so
-  models know interactive cards are available. The `ui` plugin manifest
-  publishes the component/function/action lists.
-- **Renderer (Svelte 5):** flat components in `src/lib/svelte/theia/`:
-  `TheiaOpenUiMessage.svelte` lazily imports `runtime.ts` in an effect (so
-  Standard chat never loads lang-core) and recursively renders the 17-component
-  subset with design-token CSS; `TheiaMessageContent.svelte` splits fenced or
-  bare programs via `splitOpenUiSegments` and gates each openui segment with
-  `openUiRenderDecision`, and `TheiaChatTranscript.svelte` renders assistant
-  history and live streaming bubbles through it while keeping safe Markdown
-  (`TheiaMarkdown.svelte` over `src/lib/theia/markdown.ts`) and ChatML block
-  rendering for text segments. Raw HTML blocks and fenced `html`/`htm` code
-  blocks render through the always-visible `TheiaHtmlPreview.svelte` iframe
-  (Blob URL, `sandbox="allow-scripts allow-pointer-lock allow-forms
-  allow-popups"` equivalent to Flaxia ZIP games, never `allow-same-origin`;
-  `referrerpolicy="no-referrer"`, `allow="fullscreen"`), as does the OpenUI
-  `HtmlView` component; inline HTML stays escaped text. Content over the 512 KiB
-  preview cap (or empty HTML previews) falls back to escaped `<pre>` text
-  (`src/lib/theia/html-preview.ts`). Non-SSE model responses whose body looks
-  like SSE are sniffed and streamed incrementally too. Fenced ```openui-lang
-  regions are hidden while
-  their fence is still open (no raw source, partial widget or loading box) and
-  render as the widget with `streaming={false}` once the closing fence arrives;
-  bare `root = ...` programs stay hidden during streaming and render when the
-  turn completes. A turn that ends with an unclosed fence shows escaped
-  `<pre class="theia-openui-fallback">` source instead of a partial interactive
-  render; malformed programs or runtime load failures also fall back to escaped
-  source (the runtime/renderer still support closed-fence partial trees).
-  Interactive controls bind reactive fields (`Input`/`TextArea`/`Checkbox`/
-  `Select`) and run `@Set`, `@Reset`, `@ToAssistant` (routed into the normal
-  agent send/queue path), `@OpenUrl` and `@CopyToClipboard`. URL actions and
-  `Link` render/execute only `http:`/`https:` URLs; everything else is dropped
-  or rendered as an inert label. The renderer never uses `eval`, dynamic
-  `innerHTML`, `{@html}` or `allow-same-origin`. `tests/theia-openui.test.ts`
-  (Phase 1) and `tests/theia-openui-runtime.test.ts` (Phase 2 runtime,
-  actions, streaming/malformed input, subscriptions/dispose and lazy-import
-  guardrails) cover the pipeline.
-- MVP subset (17 components): `Card`, `Col`, `Row`, `Title`, `Text`, `Caption`,
-  `Badge`, `List`, `Table`, `Button`, `Input`, `TextArea`, `Checkbox`,
-  `Select`, `Divider`, `Link`, `HtmlView`; functions `Clamp`, `Percent`,
-  `Default` (alongside lang-core built-ins); custom action `CopyToClipboard`
-  (alongside `@Set`, `@Reset`, `@ToAssistant`, `@OpenUrl`). Raw HTML is allowed
-  only through `HtmlView` and renders in the always-visible sandboxed preview
-  iframe. No `Svg`, maps, charts, generic iframes, `Query`/`Mutation` or `@Run`
-  support yet.
+- **Status: Phase 2 implemented (2026-12-29); upstream parity port (2026-12-30).**
+  - Dependencies are pinned exact: `@openuidev/intelligent-ui-library@0.0.8`,
+    `@openuidev/react-lang@1.4.3`, `@openuidev/react-components@0.0.9`,
+    `@openuidev/lang-core@1.4.3` (upgraded from 1.1.1), `react@19` and
+    `react-dom@19` (with `zod@4.6.6`). React is required for exact parity with
+    the upstream library/runtime/components. `@openuidev/lang-core` (and the
+    sibling `@openuidev/react-*` packages) ship a `postinstall.cjs` telemetry
+    hook; install flows skip lifecycle scripts (`npm install
+    --ignore-scripts` / `npm ci --ignore-scripts` as used by `npm run setup`,
+    CI and deploy/release workflows), and manual installs can pass
+    `--ignore-scripts` or set `OPENUI_TELEMETRY_DISABLED=1` /
+    `DO_NOT_TRACK=1`. The upstream Renderer also receives
+    `publishObservability={false}` so no telemetry/devtools network behavior runs.
+  - Pure/lazy modules in `src/lib/theia/openui/`: `manifest.ts` (exact 52
+    component names, 59 function names, `CopyToClipboard` action, root `Col`,
+    prompt cap — strings only, no upstream/zod import so plugin metadata stays
+    lazy), `library.ts` (imports the upstream `@openuidev/intelligent-ui-library`
+    `library`, extends it immutably with `defineAction` `CopyToClipboard`, and
+    overrides `YouTube` and `HtmlView`: `YouTube` keeps the same
+    schema/description with `sandbox="allow-scripts allow-popups"` and a
+    `credentialless` iframe; `HtmlView` is the COEP-safe port in
+    `html-view-safe.ts`, which posts model HTML to the trusted sandbox-origin
+    `/html-preview` shell (like `/zip-preview`) and renders it in a nested
+    `sandbox="allow-scripts"` iframe with upstream's strict meta CSP,
+    auto-height reporter, theme/data messaging and height clamp; neither uses
+    same-origin access), and
+    `prompt.ts` (upstream `promptOptions` `additionalRules` and examples,
+    `generateSystemPrompt` over `library.toSpec()`, inline mode, bindings,
+    builtin functions, tool calls disabled, plus a short rule keeping Theia's
+    fenced ```openui-lang requirement; full prompt ~41k chars, bound
+    `THEIA_OPENUI_PROMPT_MAX_CHARS = 80000`). `detect.ts` stays unchanged
+    (`splitOpenUiSegments` / `hasOpenUiProgram` / `openUiRenderDecision` /
+    `shouldRenderOpenUiSegment` for fenced `openui-lang`, tildes,
+    streaming-unclosed fences and bare `root = ...` responses).
+  - `actions.ts` holds pure safe action helpers shared by the renderer: only
+    `http:`/`https:` URLs for `open_url`, bounded clipboard text for
+    `CopyToClipboard`, and a bounded/key-filtered `context and form values`
+    summary appended to `continue_conversation` (`@ToAssistant` / form submit)
+    messages so form state travels with the first-person message.
+  - The built-in **Interactive** preset (`ui: true`, `run_command` +
+    `spawn_subagent`, max 8 steps) and every other built-in/custom preset
+    unless `ui: false` dynamically import the prompt in `TheiaAgentChat.svelte`
+    and pass `uiPrompt` to the agent, which appends it (truncated to 80k chars)
+    after memories; `agent.ts` never statically imports OpenUI/React/zod. The
+    default Standard prompt also mentions the OpenUI fence so models know
+    interactive cards are available. The `ui` plugin manifest publishes the
+    exact upstream component/function lists and `CopyToClipboard` action.
+  - **COEP compatibility (`/theia` sets `Cross-Origin-Embedder-Policy:
+    require-corp`):** both the safe `YouTube` iframe (`youtube-nocookie.com`
+    embeds — the SvelteKit `frame-src` CSP allows
+    `https://www.youtube-nocookie.com`) and the `HtmlView` /
+    `TheiaHtmlPreview` sandbox-origin `/html-preview` shell iframes carry
+    Chromium's `credentialless` empty boolean attribute via the typed
+    `withCredentiallessIframe` helper (Svelte spreads
+    `THEIA_HTML_PREVIEW_CREDENTLESS_ATTRIBUTE`), so cross-origin embeds and the
+    preview shell load under `require-corp`. The sandbox worker serves
+    `/html-preview`, `/html-preview.html` and `/html-preview.js` from ASSETS
+    with `HTML_PREVIEW_CSP`, `Cross-Origin-Embedder-Policy: credentialless`,
+    `Cross-Origin-Resource-Policy: cross-origin` and `no-store`; the shell's
+    nested content iframe is `sandbox="allow-scripts"` with upstream HtmlView's
+    strict meta CSP, so inline model scripts/CDNs run there while the parent
+    `/theia` hash CSP keeps applying only to the parent document. Containers
+    for `/html-preview` must embed the sandbox origin (`https://*.flaxia.app` is
+    in the SvelteKit `frame-src`), and deploying this feature depends on the
+    sandbox worker (`npm run deploy:sandbox`) shipping `sandbox/html-preview.*`.
+    When `window.crossOriginIsolated` is
+    true but `HTMLIFrameElement.prototype` lacks `credentialless` support,
+    `YouTube` renders a safe fallback card with a `https://www.youtube.com/watch?v=<id>`
+    anchor (`start` preserved, `target="_blank"`,
+    `rel="noopener noreferrer"`, label text) and `HtmlView` renders an
+    escaped-source fallback card instead of an iframe. Both overrides keep
+    their upstream schemas/descriptions. `TheiaHtmlPreview.svelte` uses the
+    same `/html-preview` shell (postMessage `THEIA_HTML_PREVIEW` with theme and
+    height forwarding, nested `allow-scripts`, no same-origin access) instead
+    of a Blob URL.
+  - **Renderer (lazy browser React island):** `TheiaOpenUiMessage.svelte`
+    (props unchanged: `source`, `streaming?`, `onAssistant?`) dynamically
+    imports `react-renderer.ts` only inside a browser effect (never SSR),
+    mounts React 19 `createRoot` into a container and renders upstream
+    `<ThemeProvider mode={light|dark}><Renderer response library={theiaLibrary}
+    isStreaming publishObservability={false} onAction onError /></ThemeProvider>`
+    using `createElement`; a `MutationObserver` on
+    `document.documentElement[data-theme]` keeps the upstream theme in sync with
+    Flaxia's light/dark theme. `createOpenUiRenderer()` returns
+    `{ update(source, streaming), setTheme(mode), destroy() }`. The `onAction`
+    handler maps `continue_conversation` to `onAssistant`, validates `open_url`
+    before `window.open(url, '_blank', 'noopener,noreferrer')`, and runs the
+    custom `CopyToClipboard` action through `navigator.clipboard.writeText`
+    (bounded); unsafe/unknown events are ignored. Mount failure or React
+    uncaught errors fall back to escaped `<pre>` source;
+    `TheiaMessageContent.svelte` keeps splitting/gating segments via
+    `splitOpenUiSegments` / `openUiRenderDecision` (fenced segments hidden while
+    open, rendered with `streaming={false}` once closed; bare programs hidden
+    until completion; unclosed fence at turn end shows escaped source).
+    React/upstream live in Vite's lazy `openui` manual chunk; main Theia/chat
+    bundles never eagerly load React. The grouping is client-only
+    (`environments.ssr` keeps the pre-island chunking): the Worker SSR entry
+    must never evaluate `@openuidev/intelligent-ui-library`, whose module
+    scope calls `createLibrary()` → `crypto.randomUUID()`, disallowed in the
+    Workers global scope and fatal for every SSR page if a shared module
+    (clsx) merges it into a statically loaded chunk.
+  - Markdown stays safe: `TheiaMessageContent.svelte` keeps
+    `TheiaChatContent`/`TheiaMarkdown`/ChatML rendering for text segments, and
+    raw HTML blocks + fenced `html`/`htm` code blocks in Markdown still render
+    through the always-visible `TheiaHtmlPreview.svelte` (outer iframe
+    `src=${sandboxOrigin}/html-preview`, `credentialless` spread attribute,
+    `referrerpolicy="no-referrer"`, `allow="fullscreen"`, same-origin access
+    never granted; 512 KiB preview cap in `src/lib/theia/html-preview.ts`,
+    postMessage protocol in `src/lib/theia/html-preview.ts`, height message
+    forwarded from the shell). OpenUI `HtmlView` uses the same sandbox-origin
+    `/html-preview` shell with the upstream-compatible strict-CSP nested
+    `sandbox="allow-scripts"` iframe. Model HTML therefore executes inline
+    scripts, games and CDN code under the shell CSP while `/theia`'s strict
+    hash CSP only governs the parent; the Svelte renderer never uses `eval`,
+    dynamic `innerHTML`, `{@html}` or same-origin access.
+  - Tests: `tests/theia-openui.test.ts` covers upstream 52/59/root parity,
+    immutability, schema parity, safe YouTube override, `CopyToClipboard`,
+    upstream examples parsing with one-shot/streaming parsers, full prompt
+    contents/length, detect/gating, safe action helpers, plugin/preset parity,
+    agent uiPrompt truncation and lazy/SSR guardrails. The old custom
+    `runtime.ts` / `tests/theia-openui-runtime.test.ts` were removed.
 - Agent responses may stream as declarative **OpenUI Lang** programs instead of
-  pure Markdown, rendered as interactive Flaxia components ("intelligent UI").
-- Use the framework-agnostic `@openuidev/lang-core` parser / streaming parser /
-  prompt generator / evaluator (MIT) and implement the renderer in Svelte 5.
-  The React `@openuidev/react-*` packages are not used. See
-  `docs/theia-references.md` §4.
+  pure Markdown, rendered as interactive upstream Intelligent UI pages
+  ("intelligent UI"); the full 52-component/59-function upstream library
+  (including `YouTube`, `Svg` drawing, `Chart`, `Flashcard`, `Celebration`,
+  `HtmlView`) is available, plus the `CopyToClipboard` action alongside `@Set`,
+  `@Reset`, `@ToAssistant` and `@OpenUrl`.
 - Component/function/action specs come from the plugin manifest
-  (`uiComponents`, `uiFunctions`, `uiActions`); the build produces a versioned
-  JSON spec and prompt fragments. Keep the MVP component/function set tight
-  (roughly 20-30 each) to contain prompt cost (the reference prompt is ~8k
-  tokens).
-- Incomplete/malformed programs render completed nodes only; missing required
-  props are nulled/dropped with errors surfaced in the trace, falling back to
-  Markdown/text. Stored conversations carry a spec/format version.
+  (`uiComponents` 52, `uiFunctions` 59, `uiActions` `CopyToClipboard`) and the
+  upstream library's schemas/spec; the prompt is the upstream full prompt plus
+  Theia preamble/fence rule (~41k chars, <= 80k cap).
+- Incomplete/malformed programs are handled by upstream Renderer/parser
+  (completed nodes render, errors surfaced via `onError`; mount failures fall
+  back to escaped source); stored conversations carry a spec/format version
+  (`openui-intelligent-ui-0.0.8`).
 - `@Set`/`@Reset` update client state without a model round-trip;
-  `@ToAssistant` re-enters the agent; `Query`/`Mutation` call Theia tool
-  providers (Mail/Search/plugins); URL actions allow `http:`/`https:` only.
-- HTML/embedded interactive content uses sandboxed iframes
-  (`sandbox="allow-scripts"` plus pointer-lock/forms/popups as for ZIP games,
-  opaque origin, restricted connect-src) or the existing sandbox origin /
-  unkernel guest — never `allow-same-origin`. Theia `TheiaHtmlPreview` follows
-  the ZIP sandbox contract and caps preview source size (512 KiB).
+  `@ToAssistant` re-enters the agent (form values summarized into the message);
+  `Query`/`Mutation` tool providers remain unused (tool calls disabled);
+  URL actions allow `http:`/`https:` only.
+- HTML/embedded interactive content uses the sandbox-origin `/html-preview`
+  shell (trusted outer page, nested `sandbox="allow-scripts"` iframe with
+  upstream CSP, opaque origin, restricted connect-src) or the existing sandbox
+  origin / unkernel guest — never same-origin access. Upstream `YouTube` is
+  overridden to keep the same schema but drop same-origin access; `YouTube`,
+  `HtmlView` and `TheiaHtmlPreview` are COEP-compatible via `credentialless`
+  iframes plus explicit fallbacks when unsupported. `TheiaHtmlPreview` uses
+  the `/html-preview` shell contract and caps Markdown preview source size
+  (512 KiB).
 
 ## 4. Plugin harness (in-house, lightweight)
 
@@ -556,7 +613,9 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
 - HTML/page embeds use sandboxed iframes with `sandbox="allow-scripts"`
   (opaque origin, restricted CSP/`connect-src`) or the existing sandbox origin
   / unkernel guest; never `allow-same-origin`.
-- CSP is header-driven (hash mode in `vite.config.ts`); `connect-src` already
+- CSP is header-driven (hash mode in `vite.config.ts`); `frame-src` allows
+  `https://www.youtube.com` and `https://www.youtube-nocookie.com` (the safe
+  `YouTube` override); `connect-src` already
   allows `wss:` for `wss://wisp.flaxia.app/`. `worker-src`/`script-src` already
   include blob/worker needs for unkernel; pin tests in `tests/csp-hashes.test.ts`.
 - Route-scoped COOP/COEP/CORP only on `/theia` (verify `/theia/*` assets too).
@@ -621,11 +680,13 @@ Reference-informed contracts (see `docs/theia-references.md` §1, §3, §5):
      budget-triggered summarization in the agent loop, transcript ignores it).
 4. **Reference-informed integrations**: action-review wiring for Mail/outbound
    writes, skills/grants and per-run tool narrowing, OpenUI generative UI
-   (implemented: `@openuidev/lang-core` parser/prompt/detect/runtime, the
-   Svelte 5 renderer, prompt delivery for all presets and HTML preview /
-   `HtmlView`), page-artifact sandbox protocol, token usage and route policy.
-   Evaluate prompt budget and model compliance before expanding the
-   generative UI subset.
+   (implemented: exact upstream `@openuidev/intelligent-ui-library@0.0.8` /
+   `@openuidev/react-lang@1.4.3` / `react@19` via a lazy browser island,
+   `@openuidev/lang-core@1.4.3` prompt/detect, 52 components / 59 functions,
+   full promptOptions, safe YouTube/HtmlView sandboxing, `publishObservability`
+   off, prompt delivery for all presets and Markdown HTML preview), page-artifact
+   sandbox protocol, token usage and route policy. Evaluate full upstream prompt
+   (~41k chars) model compliance before relying on generative UI by default.
 5. **Later**: durable routines (DO alarm/Cron + D1 leases), video plugin (reuse
    `src/lib/editor/*`), snapshots/rewind, cross-device VM/plugin sync (chat
    thread sync is implemented, see §10), additional plugins, external
@@ -701,8 +762,9 @@ them (threat model in `docs/e2ee.md`).
   defer external harness registration until later.
 - Background routines vs Vault-locked BYOK keys: client-online-only routines, or
   an explicit short-lived model pass/grant.
-- OpenUI component/function subset, prompt budget, and model-compliance
-  evaluation for the chosen providers before generative UI is on by default.
+- OpenUI full upstream Intelligent UI prompt (~41k chars, <= 80k cap)
+  model-compliance and token-budget evaluation for the chosen providers before
+  generative UI is on by default.
 - Session storage transition from local IndexedDB to D1/Durable Object, plus
   retention and format migration (chat thread sync to E2EE D1 rows is now in
   place; VM/plugin state remains local).
