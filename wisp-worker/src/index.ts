@@ -11,7 +11,7 @@
 import { connect } from 'cloudflare:sockets';
 import { verifyWispTicket } from '../../shared/wisp-ticket.ts';
 import { handleLlmRequest, type WispWorkerEnv } from './llm.ts';
-import { isAllowedOrigin } from './origin.ts';
+import { applyCorsHeaders, isAllowedOrigin, preflightHeaders } from './origin.ts';
 import { createWispSession, type WispConnectParams, type WispSocket } from './wisp.ts';
 
 export type Env = WispWorkerEnv;
@@ -96,6 +96,13 @@ export default {
     if (url.pathname === '/llm' || url.pathname.startsWith('/llm/')) {
       return handleLlmRequest(request, env);
     }
-    return json({ error: 'not_found' }, 404);
+    const origin = request.headers.get('Origin');
+    const corsOrigin = isAllowedOrigin(origin, env) ? origin : null;
+    if (corsOrigin && request.method.toUpperCase() === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: preflightHeaders(corsOrigin) });
+    }
+    const missing = json({ error: 'not_found' }, 404);
+    if (corsOrigin) applyCorsHeaders(missing.headers, corsOrigin);
+    return missing;
   },
 };

@@ -60,6 +60,7 @@ export function isAllowedOrigin(origin: string | null | undefined, env: WispOrig
 
 export function applyCorsHeaders(headers: Headers, origin: string): void {
   headers.set('Access-Control-Allow-Origin', origin);
+  headers.set('Access-Control-Allow-Credentials', 'true');
   headers.set('Vary', 'Origin');
 }
 

@@ -14,7 +14,6 @@ import {
   THEIA_MEMORY_MIB,
   THEIA_NET_ROUTES,
   THEIA_WISP_SERVERS,
-  THEIA_WISP_TICKET_URL,
   theiaAccountKey,
   theiaCpus,
   theiaDeviceOverride,
@@ -24,7 +23,6 @@ import {
   theiaImageUrl,
   theiaWispServers,
   theiaWispServerWithTicket,
-  theiaWispTicketEndpoint,
 } from '../src/lib/theia/config.ts';
 import { isDataDiskResetError } from '../src/lib/theia/disk-errors.ts';
 import { theiaDiskResetOptions } from '../src/lib/theia/os-settings.ts';
@@ -107,21 +105,6 @@ describe('image and Wisp overrides', () => {
     );
     assert.equal(theiaWispServerWithTicket('wss://wisp.example/ws?x=1', 'tkt'), 'wss://wisp.example/ws?x=1&ticket=tkt');
     assert.equal(theiaWispServerWithTicket('wss://wisp.example/', '  '), 'wss://wisp.example/');
-  });
-
-  it('pins the ticket endpoint on the Flaxia Wisp domain', () => {
-    assert.equal(THEIA_WISP_TICKET_URL, 'https://wisp.flaxia.app/api/theia/wisp-ticket');
-  });
-
-  it('derives the HTTP ticket endpoint from a Wisp server URL', () => {
-    assert.equal(theiaWispTicketEndpoint('wss://wisp.flaxia.app/'), 'https://wisp.flaxia.app/api/theia/wisp-ticket');
-    assert.equal(theiaWispTicketEndpoint('wss://wisp.example/ws?x=1'), 'https://wisp.example/api/theia/wisp-ticket');
-    assert.equal(theiaWispTicketEndpoint('ws://localhost:8791/'), 'http://localhost:8791/api/theia/wisp-ticket');
-    assert.equal(theiaWispTicketEndpoint('https://wisp.example/'), 'https://wisp.example/api/theia/wisp-ticket');
-    assert.equal(theiaWispTicketEndpoint(), 'https://wisp.flaxia.app/api/theia/wisp-ticket');
-    assert.equal(theiaWispTicketEndpoint('   '), 'https://wisp.flaxia.app/api/theia/wisp-ticket');
-    assert.equal(theiaWispTicketEndpoint('not a url'), 'https://wisp.flaxia.app/api/theia/wisp-ticket');
-    assert.equal(theiaWispTicketEndpoint('ftp://wisp.example/'), 'https://wisp.flaxia.app/api/theia/wisp-ticket');
   });
 });
 

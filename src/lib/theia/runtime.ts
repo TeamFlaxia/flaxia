@@ -23,7 +23,6 @@ import {
   theiaCpus,
   theiaDiskName,
   theiaWispServerWithTicket,
-  theiaWispTicketEndpoint,
 } from './config.ts';
 import { isDataDiskResetError } from './disk-errors.ts';
 import { DiskLock } from './disk-lock.ts';
@@ -80,42 +79,27 @@ export class TheiaRuntime {
     return this.#nativeComputeOverride !== undefined ? this.#nativeComputeOverride : getDefaultNativeComputeBridge();
   }
 
-  /** Ask the Wisp domain for a Wisp ticket and attach it to the server URLs. */
+  /** Ask the Pages API for a Wisp ticket and attach it to the server URLs. */
   async #resolveWispServers(): Promise<string[]> {
     const configured = [...this.#wispServers];
-    const primary = theiaWispTicketEndpoint(configured[0]);
-    const fallback = isNativeApp() ? `${API_ORIGIN}/api/theia/wisp-ticket` : '/api/theia/wisp-ticket';
-    const endpoints = primary === fallback ? [primary] : [primary, fallback];
+    const endpoint = isNativeApp() ? `${API_ORIGIN}/api/theia/wisp-ticket` : '/api/theia/wisp-ticket';
     let ticket = '';
     let advertised = '';
-    let lastStatus: number | null = null;
-    for (const endpoint of endpoints) {
-      try {
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { Accept: 'application/json' },
-        });
-        if (!response.ok) {
-          lastStatus = response.status;
-          continue;
-        }
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (response.ok) {
         const data = (await response.json().catch(() => null)) as { ticket?: unknown; wispUrl?: unknown } | null;
-        const candidate = data && typeof data.ticket === 'string' ? data.ticket.trim() : '';
-        if (!candidate) continue;
-        ticket = candidate;
+        if (data && typeof data.ticket === 'string') ticket = data.ticket.trim();
         if (data && typeof data.wispUrl === 'string') advertised = data.wispUrl.trim();
-        break;
-      } catch {
-        // Network failure: try the next endpoint.
+      } else {
+        this.log(`Wisp ticket unavailable (HTTP ${response.status}); guest networking may be offline.`);
       }
-    }
-    if (!ticket) {
-      this.log(
-        lastStatus !== null
-          ? `Wisp ticket unavailable (HTTP ${lastStatus}); guest networking may be offline.`
-          : 'Wisp ticket unavailable; guest networking may be offline.',
-      );
+    } catch {
+      this.log('Wisp ticket unavailable; guest networking may be offline.');
     }
     const servers = advertised && !configured.includes(advertised) ? [advertised, ...configured] : configured;
     if (!ticket) return servers;
