@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { getSessionToken } from '../../lib/auth';
 import { createMultiplayerTicket } from '../../lib/multiplayer-ticket.ts';
-import { clampLimit } from '../../lib/pagination';
 import { checkRateLimit, getClientIp } from '../../lib/rate-limit';
 import { requireAuth } from '../helpers';
 import type { Bindings, Variables } from '../types';
@@ -230,30 +229,85 @@ multiplayer.post('/rooms/:id/join', requireAuth, async (c) => {
       if (!member) return c.json({ error: 'Forbidden' }, 403);
     }
 
-    const playerCount = (await c.env.DB.prepare(
-      'SELECT COUNT(*) as count FROM multiplayer_room_participants WHERE room_id = ? AND left_at IS NULL',
+    const now = new Date().toISOString();
+    // `is_host` is derived from the room row: re-joining the host must not
+    // clear the host flag (the previous `INSERT OR REPLACE ... is_host = 0`
+    // wiped it, leaving an unstartable room).
+    const isHost = room.host_id === user.id;
+    const alreadyMember = (await c.env.DB.prepare(
+      'SELECT left_at FROM multiplayer_room_participants WHERE room_id = ? AND user_id = ?',
     )
-      .bind(roomId)
-      .first()) as { count: number };
+      .bind(roomId, user.id)
+      .first()) as { left_at: string | null } | null;
 
-    if (playerCount.count >= (room.max_players as number)) {
+    const wsUrl = `/api/ws/multiplayer?roomId=${roomId}&gameId=${room.game_id as string}`;
+
+    if (alreadyMember) {
+      if (alreadyMember.left_at === null) {
+        // Already active: refresh profile fields without consuming another slot.
+        await c.env.DB.prepare(
+          'UPDATE multiplayer_room_participants SET username = ?, display_name = ?, avatar_key = ?, is_host = ? WHERE room_id = ? AND user_id = ?',
+        )
+          .bind(user.username, user.display_name || null, user.avatar_key || null, isHost ? 1 : 0, roomId, user.id)
+          .run();
+        return c.json({ success: true, roomId, userId: user.id, wsUrl });
+      }
+
+      // Rejoining after leaving: only take an open slot, atomically. A plain
+      // UPDATE here would let a former member re-enter a room that has since
+      // filled up above max_players.
+      const rejoin = await c.env.DB.prepare(`
+        UPDATE multiplayer_room_participants
+        SET left_at = NULL, joined_at = ?, username = ?, display_name = ?, avatar_key = ?, is_host = ?
+        WHERE room_id = ? AND user_id = ? AND left_at IS NOT NULL
+          AND (SELECT COUNT(*) FROM multiplayer_room_participants WHERE room_id = ? AND left_at IS NULL)
+              < COALESCE((SELECT max_players FROM multiplayer_rooms WHERE id = ?), 8)
+      `)
+        .bind(
+          now,
+          user.username,
+          user.display_name || null,
+          user.avatar_key || null,
+          isHost ? 1 : 0,
+          roomId,
+          user.id,
+          roomId,
+          roomId,
+        )
+        .run();
+      if (!rejoin.meta?.changes) {
+        return c.json({ error: 'Room is full' }, 400);
+      }
+      return c.json({ success: true, roomId, userId: user.id, wsUrl });
+    }
+
+    // One statement decides and performs the join. A separate COUNT-then-INSERT
+    // lets two concurrent joins both see `count < max` and overfill the room.
+    const result = await c.env.DB.prepare(`
+      INSERT OR IGNORE INTO multiplayer_room_participants
+        (room_id, user_id, username, display_name, avatar_key, joined_at, is_host)
+      SELECT ?, ?, ?, ?, ?, ?, ?
+      WHERE (SELECT COUNT(*) FROM multiplayer_room_participants WHERE room_id = ? AND left_at IS NULL)
+            < COALESCE((SELECT max_players FROM multiplayer_rooms WHERE id = ?), 8)
+    `)
+      .bind(
+        roomId,
+        user.id,
+        user.username,
+        user.display_name || null,
+        user.avatar_key || null,
+        now,
+        isHost ? 1 : 0,
+        roomId,
+        roomId,
+      )
+      .run();
+
+    if (!result.meta?.changes) {
       return c.json({ error: 'Room is full' }, 400);
     }
 
-    const now = new Date().toISOString();
-    await c.env.DB.prepare(`
-      INSERT OR REPLACE INTO multiplayer_room_participants (room_id, user_id, username, display_name, avatar_key, joined_at, is_host)
-      VALUES (?, ?, ?, ?, ?, ?, 0)
-    `)
-      .bind(roomId, user.id, user.username, user.display_name || null, user.avatar_key || null, now)
-      .run();
-
-    return c.json({
-      success: true,
-      roomId,
-      userId: user.id,
-      wsUrl: `/api/ws/multiplayer?roomId=${roomId}&gameId=${room.game_id as string}`,
-    });
+    return c.json({ success: true, roomId, userId: user.id, wsUrl });
   } catch (error: unknown) {
     console.error('Join room error:', error);
     return c.json({ error: 'Failed to join room' }, 500);
@@ -358,112 +412,6 @@ multiplayer.post('/matchmaking', requireAuth, async (c) => {
   } catch (error: unknown) {
     console.error('Matchmaking error:', error);
     return c.json({ error: 'Failed to process matchmaking' }, 500);
-  }
-});
-
-// POST /api/multiplayer/scores - Submit a score
-multiplayer.post('/scores', requireAuth, async (c) => {
-  try {
-    const user = c.get('user')!;
-    const { gameId, score, label, metadata } = (await c.req.json()) as {
-      gameId: string;
-      score: number;
-      label?: string;
-      metadata?: Record<string, unknown>;
-    };
-
-    if (!gameId || typeof score !== 'number' || Number.isNaN(score)) {
-      return c.json({ error: 'Invalid score data' }, 400);
-    }
-    if (typeof gameId !== 'string' || gameId.length === 0 || gameId.length > 128) {
-      return c.json({ error: 'Invalid gameId' }, 400);
-    }
-    // Scores are client-asserted (no server-side game result exists yet):
-    // bound them so forged leaderboard entries stay within sane ranges.
-    if (!Number.isFinite(score) || score < 0 || score > 1000000000) {
-      return c.json({ error: 'Invalid score value' }, 400);
-    }
-    if (label !== undefined && (typeof label !== 'string' || label.length > 64)) {
-      return c.json({ error: 'Invalid label' }, 400);
-    }
-    if (metadata !== undefined) {
-      let metadataSize = 0;
-      try {
-        metadataSize = JSON.stringify(metadata).length;
-      } catch {
-        return c.json({ error: 'Invalid metadata' }, 400);
-      }
-      if (metadataSize > 2048) {
-        return c.json({ error: 'Metadata too large' }, 400);
-      }
-    }
-    if (!(await checkRateLimit(c.env.CACHE, `mp:scores:${user.id}`, { maxRequests: 30, windowSeconds: 60 }))) {
-      return c.json({ error: 'Rate limit exceeded' }, 429);
-    }
-
-    // #122: bound rows per user/game/day on top of the rate limit so a
-    // sustained script cannot grow the table without bound.
-    const todayCount = (await c.env.DB.prepare(
-      `SELECT COUNT(*) as n FROM multiplayer_scores
-       WHERE user_id = ? AND game_id = ? AND created_at >= date('now')`,
-    )
-      .bind(user.id, gameId)
-      .first()) as { n: number } | null;
-    if ((todayCount?.n ?? 0) >= 100) {
-      return c.json({ error: 'Daily score limit reached' }, 429);
-    }
-
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-
-    await c.env.DB.prepare(`
-      INSERT INTO multiplayer_scores (id, game_id, user_id, score, label, metadata, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `)
-      .bind(id, gameId, user.id, score, label || null, metadata ? JSON.stringify(metadata) : null, now)
-      .run();
-
-    return c.json({ id, score, label: label || null }, 201);
-  } catch (error: unknown) {
-    console.error('Score submit error:', error);
-    return c.json({ error: 'Failed to submit score' }, 500);
-  }
-});
-
-// GET /api/multiplayer/scores/:gameId - Get leaderboard
-multiplayer.get('/scores/:gameId', async (c) => {
-  try {
-    const gameId = c.req.param('gameId');
-    const limit = clampLimit(c.req.query('limit'), 50, 100);
-    const userId = c.req.query('userId');
-
-    let query = `
-      SELECT s.id, s.game_id, s.user_id, s.score, s.label, s.metadata, s.created_at,
-             u.username, u.display_name, u.avatar_key, u.badge_type, u.name_color
-      FROM multiplayer_scores s
-      JOIN users u ON u.id = s.user_id
-      WHERE s.game_id = ?
-    `;
-    const params: unknown[] = [gameId];
-
-    if (userId) {
-      query += ' AND s.user_id = ?';
-      params.push(userId);
-    }
-
-    query += ' ORDER BY s.score DESC LIMIT ?';
-    params.push(limit);
-
-    const result = (await c.env.DB.prepare(query)
-      .bind(...params)
-      .all()) as {
-      results: Record<string, unknown>[];
-    };
-
-    return c.json({ scores: result.results || [] });
-  } catch (error: unknown) {
-    console.error('Leaderboard error:', error);
-    return c.json({ error: 'Failed to fetch leaderboard' }, 500);
   }
 });
 

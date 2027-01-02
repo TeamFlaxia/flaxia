@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js >= 18
+- Node.js >= 26 (see `.nvmrc`)
 - npm >= 10
 - Wrangler CLI (included via `wrangler` dev dependency)
 
@@ -104,11 +104,12 @@ Tests use Node.js native test runner with experimental TypeScript stripping.
 npm test
 
 # Run individual test suites
-npm test:auth
-npm test:posts
-npm test:users
-npm test:notifications
-npm test:tags
+npm run test:group -- guardrails
+npm run test:group -- auth-vault
+npm run test:group -- posts-feeds
+npm run test:group -- media-games
+npm run test:group -- activitypub
+npm run test:group -- platform-ui
 ```
 
 ## Local Test Accounts

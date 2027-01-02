@@ -21,7 +21,7 @@ Issue は GitHub の [Issues](https://github.com/TeamFlaxia/flaxia/issues) か�
 
 必要なソフトウェア:
 
-- Node.js **22**（`.nvmrc` 推奨）
+- Node.js **26**（`.nvmrc` 推奨）
 - npm（Node.js に同梱）
 
 ```bash
@@ -104,14 +104,14 @@ npm run typecheck
 # 全テスト
 npm test
 
-# CI と同じ種類別グループ実行（auth-vault / posts-feeds / media-games / platform-ui）
+# CI と同じ種類別グループ実行（guardrails / auth-vault / posts-feeds / media-games / activitypub / platform-ui）
 npm run test:group -- auth-vault
 
 # 必要に応じてビルド
 npm run build
 ```
 
-CI（[.github/workflows/ci.yml](./.github/workflows/ci.yml)）では lint・typecheck・test・build のすべてが実行されます。テストは種類別に 4 つのグループへ分かれ、それぞれ独立したサーバーと D1 で並列実行されます。
+CI（[.github/workflows/ci.yml](./.github/workflows/ci.yml)）では lint・typecheck・test・build のすべてが実行されます。テストは種類別に 6 つのグループへ分かれ、それぞれ独立したサーバーと D1 で並列実行されます。
 
 ## コミットメッセージ
 

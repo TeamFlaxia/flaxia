@@ -204,12 +204,12 @@ feed.get('/posts', async (c) => {
       // Username filter - show posts from specific user
       if (cursor) {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.username = ? AND p.actor_id IS NULL AND p.hidden = 0 AND p.status = 'published' ${EXACT_DUPLICATE_FILTER} AND p.created_at < ? ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
-        params = [username, cursor, ...visibility.params, limit];
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.username = ? AND p.actor_id IS NULL AND p.hidden = 0 AND p.status = 'published' ${feedFilter} AND p.created_at < ? ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
+        params = [username, ...blockParam, cursor, ...visibility.params, limit];
       } else {
         query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count,           COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at FROM posts p LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.username = ? AND p.actor_id IS NULL AND p.hidden = 0 AND p.status = 'published' ${EXACT_DUPLICATE_FILTER} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
-        params = [username, ...visibility.params, limit];
+          LEFT JOIN titles t ON t.id = u.equipped_title_id WHERE p.username = ? AND p.actor_id IS NULL AND p.hidden = 0 AND p.status = 'published' ${feedFilter} ${visibility.sql} ORDER BY p.created_at DESC LIMIT ?`;
+        params = [username, ...blockParam, ...visibility.params, limit];
       }
     } else {
       // Global timeline is local-only. Mirrored remote rows exist solely to
@@ -270,9 +270,9 @@ feed.get('/posts', async (c) => {
     // Return total count when filtering by hashtag
     if (hashtag) {
       const countResult = await c.env.DB.prepare(`
-        SELECT COUNT(*) as count FROM posts p WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL AND EXISTS (SELECT 1 FROM json_each(p.hashtags) WHERE value = ?) ${EXACT_DUPLICATE_FILTER} ${visibility.sql}
+        SELECT COUNT(*) as count FROM posts p WHERE p.status = 'published' AND p.hidden = 0 AND p.parent_id IS NULL AND p.actor_id IS NULL AND EXISTS (SELECT 1 FROM json_each(p.hashtags) WHERE value = ?) ${feedFilter} ${visibility.sql}
       `)
-        .bind(hashtag, ...visibility.params)
+        .bind(hashtag, ...blockParam, ...visibility.params)
         .first<{ count: number }>();
       return c.json({ posts, count: countResult?.count || 0, next_cursor: nextCursor });
     }

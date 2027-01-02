@@ -4,6 +4,7 @@ import { normalizeReactionEmoji, REMOTE_LIKE_EMOJI } from '../../../lib/activity
 import { enrichPostsWithAttachments } from '../../../lib/attachments';
 import { sendPushToAll, waitUntil } from '../../../lib/notify';
 import { clampLimit } from '../../../lib/pagination';
+import { blockedAuthorFilter } from '../../../lib/post-visibility-filter.ts';
 import { enrichPostsWithQuotes, enrichPostsWithReactions } from '../../feed-enrichment';
 import { requireAuth } from '../../helpers';
 import type { Bindings, PostRow, Variables } from '../../types';
@@ -27,11 +28,12 @@ engagement.post('/posts/:id/fresh', requireAuth, async (c) => {
   // visibility is enforced here too, so a restricted post cannot be liked by
   // guessing its id.
   const v = visibilityFilter(userId);
+  const b = blockedAuthorFilter(userId);
   const post = (await c.env.DB.prepare(
     `SELECT p.id, p.user_id, p.actor_id, p.username, p.text, p.ap_object_id, p.visibility
-     FROM posts p WHERE p.id = ? AND p.status = 'published' ${v.sql}`,
+     FROM posts p WHERE p.id = ? AND p.status = 'published' ${v.sql} ${b.sql}`,
   )
-    .bind(postId, ...v.params)
+    .bind(postId, ...v.params, ...b.params)
     .first()) as {
     id: string;
     user_id: string;
@@ -56,7 +58,7 @@ engagement.post('/posts/:id/fresh', requireAuth, async (c) => {
     await c.env.DB.prepare('DELETE FROM freshs WHERE post_id = ? AND user_id = ?').bind(postId, userId).run();
 
     const result = await c.env.DB.prepare(
-      'UPDATE posts SET fresh_count = MAX(0, fresh_count - 1), engagement_hotness = engagement_hotness - 2.0 WHERE id = ? RETURNING fresh_count',
+      'UPDATE posts SET fresh_count = MAX(0, fresh_count - 1), engagement_hotness = MAX(0, engagement_hotness - 2.0) WHERE id = ? RETURNING fresh_count',
     )
       .bind(postId)
       .first<{ fresh_count: number }>();
@@ -140,8 +142,11 @@ engagement.post('/posts/:id/bookmark', requireAuth, async (c) => {
   const userId = c.get('user')?.id || '';
 
   const v = visibilityFilter(userId);
-  const post = (await c.env.DB.prepare(`SELECT p.id FROM posts p WHERE p.id = ? AND p.status = 'published' ${v.sql}`)
-    .bind(postId, ...v.params)
+  const b = blockedAuthorFilter(userId);
+  const post = (await c.env.DB.prepare(
+    `SELECT p.id FROM posts p WHERE p.id = ? AND p.status = 'published' ${v.sql} ${b.sql}`,
+  )
+    .bind(postId, ...v.params, ...b.params)
     .first()) as { id: string } | null;
 
   if (!post) {
@@ -193,11 +198,12 @@ engagement.post('/posts/:id/reactions', requireAuth, async (c) => {
     if (emojiError) return c.json({ error: emojiError.error }, emojiError.status);
 
     const v = visibilityFilter(userId);
+    const b = blockedAuthorFilter(userId);
     const post = (await c.env.DB.prepare(
       `SELECT p.id, p.user_id, p.actor_id, p.username, p.ap_object_id, p.visibility
-       FROM posts p WHERE p.id = ? AND p.status = 'published' ${v.sql}`,
+       FROM posts p WHERE p.id = ? AND p.status = 'published' ${v.sql} ${b.sql}`,
     )
-      .bind(postId, ...v.params)
+      .bind(postId, ...v.params, ...b.params)
       .first()) as {
       id: string;
       user_id: string;
@@ -255,39 +261,22 @@ engagement.get('/bookmarks', requireAuth, async (c) => {
     const limit = clampLimit(c.req.query('limit'), 20, 50);
     const userId = c.get('user')?.id || '';
     const visibility = visibilityFilter(userId);
+    const blocked = blockedAuthorFilter(userId);
 
     let query: string;
     const params: Array<unknown> = [userId];
 
     if (cursor) {
       params.push(cursor);
-      query = `
-        SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count,
-        COALESCE(p.reply_count, 0) as reply_count,
-        COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at
-        FROM posts p
-        LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id
-        INNER JOIN bookmarks b ON b.post_id = p.id AND b.user_id = ?
-        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL AND p.created_at < ? ${visibility.sql}
-        ORDER BY p.created_at DESC
-        LIMIT ?
-      `;
-      params.push(...visibility.params, limit);
+      query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at
+        FROM posts p LEFT JOIN users u ON p.user_id = u.id LEFT JOIN titles t ON t.id = u.equipped_title_id INNER JOIN bookmarks b ON b.post_id = p.id AND b.user_id = ?
+        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL AND p.created_at < ? ${visibility.sql} ${blocked.sql} ORDER BY p.created_at DESC LIMIT ?`;
+      params.push(...visibility.params, ...blocked.params, limit);
     } else {
-      query = `
-        SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count,
-        COALESCE(p.reply_count, 0) as reply_count,
-        COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at
-        FROM posts p
-        LEFT JOIN users u ON p.user_id = u.id
-          LEFT JOIN titles t ON t.id = u.equipped_title_id
-        INNER JOIN bookmarks b ON b.post_id = p.id AND b.user_id = ?
-        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL ${visibility.sql}
-        ORDER BY p.created_at DESC
-        LIMIT ?
-      `;
-      params.push(...visibility.params, limit);
+      query = `SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count, COALESCE(p.reply_count, 0) as reply_count, COALESCE(p.impressions, 0) as impressions, p.parent_id, p.root_id, COALESCE(p.depth, 0) as depth, COALESCE(p.status, 'published') as status, p.created_at
+        FROM posts p LEFT JOIN users u ON p.user_id = u.id LEFT JOIN titles t ON t.id = u.equipped_title_id INNER JOIN bookmarks b ON b.post_id = p.id AND b.user_id = ?
+        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL ${visibility.sql} ${blocked.sql} ORDER BY p.created_at DESC LIMIT ?`;
+      params.push(...visibility.params, ...blocked.params, limit);
     }
 
     const result = await c.env.DB.prepare(query)
@@ -333,6 +322,7 @@ engagement.get('/freshs', requireAuth, async (c) => {
     const limit = clampLimit(c.req.query('limit'), 20, 50);
     const userId = c.get('user')?.id || '';
     const visibility = visibilityFilter(userId);
+    const blocked = blockedAuthorFilter(userId);
 
     let query: string;
     const params: Array<unknown> = [userId];
@@ -347,11 +337,11 @@ engagement.get('/freshs', requireAuth, async (c) => {
         LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
         INNER JOIN freshs f ON f.post_id = p.id AND f.user_id = ?
-        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL AND p.created_at < ? ${visibility.sql}
+        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL AND p.created_at < ? ${visibility.sql} ${blocked.sql}
         ORDER BY p.created_at DESC
         LIMIT ?
       `;
-      params.push(...visibility.params, limit);
+      params.push(...visibility.params, ...blocked.params, limit);
     } else {
       query = `
         SELECT p.id, p.user_id, p.username, u.display_name, u.avatar_key, u.badge_type, u.name_color, u.equipped_title_id, t.name AS title_name, t.name_ja AS title_name_ja, t.icon AS title_icon, u.language as author_language, p.text, p.hashtags, p.mentions, p.gif_key, p.payload_key, p.swf_key, p.thumbnail_key, p.fresh_count, COALESCE(p.reload_count, 0) as reload_count, COALESCE(p.bookmark_count, 0) as bookmark_count,
@@ -361,11 +351,11 @@ engagement.get('/freshs', requireAuth, async (c) => {
         LEFT JOIN users u ON p.user_id = u.id
           LEFT JOIN titles t ON t.id = u.equipped_title_id
         INNER JOIN freshs f ON f.post_id = p.id AND f.user_id = ?
-        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL ${visibility.sql}
+        WHERE p.status = 'published' AND p.hidden = 0 AND p.actor_id IS NULL ${visibility.sql} ${blocked.sql}
         ORDER BY p.created_at DESC
         LIMIT ?
       `;
-      params.push(...visibility.params, limit);
+      params.push(...visibility.params, ...blocked.params, limit);
     }
 
     const result = await c.env.DB.prepare(query)
@@ -440,12 +430,13 @@ engagement.post('/posts/fresh/batch', requireAuth, async (c) => {
     // viewer filter keeps restricted posts out of both the counters and the
     // outbound activities.
     const v = visibilityFilter(userId);
+    const b = blockedAuthorFilter(userId);
     const posts = await c.env.DB.prepare(`
       SELECT p.id, p.user_id, p.username, p.actor_id, p.ap_object_id, p.visibility
       FROM posts p
-      WHERE p.id IN (${post_ids.map(() => '?').join(',')}) AND p.status = 'published' AND p.hidden = 0 ${v.sql}
+      WHERE p.id IN (${post_ids.map(() => '?').join(',')}) AND p.status = 'published' AND p.hidden = 0 ${v.sql} ${b.sql}
     `)
-      .bind(...post_ids, ...v.params)
+      .bind(...post_ids, ...v.params, ...b.params)
       .all();
 
     const validPostIds = posts.results?.map((p) => p.id) || [];
@@ -620,11 +611,12 @@ const toggleReload = async (c: PostsContext, legacyAlias = false) => {
     if (!currentUser) return c.json({ error: 'Unauthorized' }, 401);
 
     const v = visibilityFilter(currentUser.id);
+    const b = blockedAuthorFilter(currentUser.id);
     const post = (await c.env.DB.prepare(
       `SELECT p.id, p.user_id, p.actor_id, p.ap_object_id, p.username, p.text, p.visibility
-       FROM posts p WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 ${v.sql}`,
+       FROM posts p WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 ${v.sql} ${b.sql}`,
     )
-      .bind(postId, ...v.params)
+      .bind(postId, ...v.params, ...b.params)
       .first()) as {
       id: string;
       user_id: string;

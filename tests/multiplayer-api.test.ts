@@ -1,6 +1,13 @@
 import assert from 'node:assert';
+import { createRequire } from 'node:module';
 import { beforeEach, describe, it } from 'node:test';
 import { BASE_URL, resetDb, seedUserAndLogin } from './helpers/setup.ts';
+
+const require = createRequire(import.meta.url);
+const WsWebSocket = require('ws') as new (
+  url: string | URL,
+  options?: { headers?: Record<string, string> },
+) => WebSocket;
 
 describe('POST /api/multiplayer/rooms', () => {
   beforeEach(resetDb);
@@ -492,8 +499,9 @@ function sessionToken(cookie: string): string {
   return decodeURIComponent(token);
 }
 
-// Opens a multiplayer socket the way the client does (session token in the
-// query). Resolves true when the server upgrades the connection.
+// Opens a multiplayer socket the way the browser client does: the session
+// cookie is sent on the WebSocket upgrade (the long-lived token query
+// parameter was removed).
 function connectMultiplayer(
   roomId: string,
   gameId: string,
@@ -503,9 +511,8 @@ function connectMultiplayer(
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('roomId', roomId);
   url.searchParams.set('gameId', gameId);
-  url.searchParams.set('token', sessionToken(cookie));
 
-  const socket = new WebSocket(url);
+  const socket = new WsWebSocket(url.toString(), { headers: { Cookie: cookie } }) as unknown as WebSocket;
   const opened = new Promise<boolean>((resolve) => {
     let settled = false;
     const finish = (accepted: boolean) => {
@@ -599,6 +606,74 @@ describe('WebSocket /api/ws/multiplayer — membership gate', () => {
 
     host.socket.close();
     member.socket.close();
+  });
+
+  it('rejects a former member rejoining after the room filled up', async () => {
+    const { cookie } = await seedUserAndLogin('err-rejoin');
+    const createRes = await fetch(`${BASE_URL}/api/multiplayer/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ gameId: 'rejoin-game', maxPlayers: 2 }),
+    });
+    const { roomId } = (await createRes.json()) as { roomId: string };
+
+    const { cookie: second } = await seedUserAndLogin('err-rejoin2');
+    const joinSecond = await fetch(`${BASE_URL}/api/multiplayer/rooms/${roomId}/join`, {
+      method: 'POST',
+      headers: { Cookie: second },
+    });
+    assert.equal(joinSecond.status, 200);
+
+    // The second player leaves, a third player fills the slot, then the former
+    // member tries to rejoin: the room is full and must reject.
+    const leave = await fetch(`${BASE_URL}/api/multiplayer/rooms/${roomId}/leave`, {
+      method: 'POST',
+      headers: { Cookie: second },
+    });
+    assert.equal(leave.status, 200);
+
+    const { cookie: third } = await seedUserAndLogin('err-rejoin3');
+    const joinThird = await fetch(`${BASE_URL}/api/multiplayer/rooms/${roomId}/join`, {
+      method: 'POST',
+      headers: { Cookie: third },
+    });
+    assert.equal(joinThird.status, 200);
+
+    const rejoin = await fetch(`${BASE_URL}/api/multiplayer/rooms/${roomId}/join`, {
+      method: 'POST',
+      headers: { Cookie: second },
+    });
+    assert.equal(rejoin.status, 400);
+
+    const roomRes = await fetch(`${BASE_URL}/api/multiplayer/rooms/${roomId}`, {
+      headers: { Cookie: cookie },
+    });
+    const roomData = (await roomRes.json()) as { participants: Array<{ username: string }> };
+    assert.equal(roomData.participants.length, 2);
+  });
+
+  it('rejects a long-lived session token in the URL query', async () => {
+    const { cookie } = await seedUserAndLogin('ws-token');
+    const roomId = await createWsRoom(cookie, 'ws-token-game', 4);
+    const url = new URL(`${BASE_URL}/api/ws/multiplayer`);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('roomId', roomId);
+    url.searchParams.set('gameId', 'ws-token-game');
+    url.searchParams.set('token', sessionToken(cookie));
+    const status = await new Promise<number>((resolve, reject) => {
+      const socket = new WsWebSocket(url.toString());
+      socket.on('unexpected-response', (_req, res) => {
+        res.resume();
+        socket.terminate();
+        resolve(res.statusCode ?? 0);
+      });
+      socket.on('open', () => {
+        socket.close();
+        reject(new Error('unexpected WebSocket upgrade'));
+      });
+      socket.on('error', () => {});
+    });
+    assert.equal(status, 401);
   });
 });
 

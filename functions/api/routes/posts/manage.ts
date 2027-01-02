@@ -17,7 +17,7 @@ import {
   validateAttachmentInputs,
 } from '../../../lib/attachments';
 import { embedPost, isImageKey, screenPostImages } from '../../../lib/crowd';
-import { deletePollImageObjects, pollForViewer } from '../../../lib/polls.ts';
+import { pollForViewer } from '../../../lib/polls.ts';
 import { runInBackground } from '../../../lib/scan/index';
 import { deleteGameTitlesForPosts } from '../../../lib/titles';
 import { refreshUserTrustSafe } from '../../../lib/trust';
@@ -72,46 +72,10 @@ manage.delete('/posts/:id', requireAuth, async (c) => {
       return c.json({ error: 'Forbidden' }, 403);
     }
 
-    // Delete associated files from R2
-    if (c.env.BUCKET) {
-      for (const key of await collectAttachmentKeys(c.env.DB, [post.id])) {
-        try {
-          await c.env.BUCKET.delete(key);
-        } catch (e) {
-          console.error('Failed to delete attachment file:', e);
-        }
-      }
-      if (post.gif_key) {
-        try {
-          await c.env.BUCKET.delete(post.gif_key);
-        } catch (e) {
-          console.error('Failed to delete gif file:', e);
-        }
-      }
-      if (post.payload_key) {
-        try {
-          await c.env.BUCKET.delete(post.payload_key);
-        } catch (e) {
-          console.error('Failed to delete payload file:', e);
-        }
-      }
-      if (post.swf_key) {
-        try {
-          await c.env.BUCKET.delete(post.swf_key);
-        } catch (e) {
-          console.error('Failed to delete SWF file:', e);
-        }
-      }
-      if (post.thumbnail_key) {
-        try {
-          await c.env.BUCKET.delete(post.thumbnail_key);
-        } catch (e) {
-          console.error('Failed to delete thumbnail file:', e);
-        }
-      }
-    }
-
-    // Delete all replies (and their replies) to this post using recursive CTE
+    // Collect all reply descendants using a recursive CTE first. We must
+    // collect all file keys and delete database records before purging R2.
+    // Purging R2 before D1 delete succeeds would leave live posts with 404
+    // media if the database operation fails.
     const descendantResult = await c.env.DB.prepare(`
       WITH RECURSIVE tree AS (
         SELECT id, gif_key, payload_key, swf_key, thumbnail_key FROM posts WHERE parent_id = ?
@@ -129,62 +93,38 @@ manage.delete('/posts/:id', requireAuth, async (c) => {
         thumbnail_key: string | null;
       }>();
     const descendants = descendantResult.results || [];
-
-    // Delete descendant reply files from R2
-    if (c.env.BUCKET) {
-      for (const key of await collectAttachmentKeys(
-        c.env.DB,
-        descendants.map((r) => r.id),
-      )) {
-        try {
-          await c.env.BUCKET.delete(key);
-        } catch (e) {
-          console.error('Failed to delete descendant attachment file:', e);
-        }
-      }
-      for (const desc of descendants) {
-        if (desc.gif_key) {
-          try {
-            await c.env.BUCKET.delete(desc.gif_key);
-          } catch (e) {
-            console.error('Failed to delete descendant gif file:', e);
-          }
-        }
-        if (desc.payload_key) {
-          try {
-            await c.env.BUCKET.delete(desc.payload_key);
-          } catch (e) {
-            console.error('Failed to delete descendant payload file:', e);
-          }
-        }
-        if (desc.swf_key) {
-          try {
-            await c.env.BUCKET.delete(desc.swf_key);
-          } catch (e) {
-            console.error('Failed to delete descendant SWF file:', e);
-          }
-        }
-        if (desc.thumbnail_key) {
-          try {
-            await c.env.BUCKET.delete(desc.thumbnail_key);
-          } catch (e) {
-            console.error('Failed to delete descendant thumbnail file:', e);
-          }
-        }
-      }
-    }
-
     const descendantIds = descendants.map((r) => r.id);
+    const allPostIds = [post.id, ...descendantIds];
 
-    // Poll images live in their own column (not post_attachments), so remove
-    // their R2 objects explicitly with the posts that reference them.
+    // Gather keys to delete from R2 after database records are removed.
+    const r2KeysToDelete: string[] = [];
     if (c.env.BUCKET) {
-      await deletePollImageObjects(c.env.DB, c.env.BUCKET, [post.id, ...descendantIds]);
+      const attachmentKeys = await collectAttachmentKeys(c.env.DB, allPostIds);
+      r2KeysToDelete.push(...attachmentKeys);
+      for (const p of [post, ...descendants]) {
+        if (p.gif_key) r2KeysToDelete.push(p.gif_key);
+        if (p.payload_key) r2KeysToDelete.push(p.payload_key);
+        if (p.swf_key) r2KeysToDelete.push(p.swf_key);
+        if (p.thumbnail_key) r2KeysToDelete.push(p.thumbnail_key);
+      }
     }
 
+    // Poll images live in their own column (not post_attachments), so collect
+    // their R2 keys for deletion after database rows are removed.
+    if (c.env.BUCKET && allPostIds.length > 0) {
+      const placeholders = allPostIds.map(() => '?').join(',');
+      const pollRows = await c.env.DB.prepare(
+        `SELECT image_key FROM polls WHERE post_id IN (${placeholders}) AND image_key IS NOT NULL`,
+      )
+        .bind(...allPostIds)
+        .all<{ image_key: string }>();
+      for (const row of pollRows.results || []) {
+        if (row.image_key) r2KeysToDelete.push(row.image_key);
+      }
+    }
     // Game achievements are scoped to their game post. Remove them with the
     // post so the public title catalog cannot retain orphaned definitions.
-    await deleteGameTitlesForPosts(c.env.DB, [post.id, ...descendantIds]);
+    await deleteGameTitlesForPosts(c.env.DB, allPostIds);
 
     if (descendantIds.length > 0) {
       const placeholders = descendantIds.map(() => '?').join(',');
@@ -193,13 +133,24 @@ manage.delete('/posts/:id', requireAuth, async (c) => {
         .run();
     }
 
-    await deleteAttachmentRows(c.env.DB, [post.id, ...descendantIds]);
+    await deleteAttachmentRows(c.env.DB, allPostIds);
 
-    // Delete the post
+    // Delete the post in D1
     const result = await c.env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(postId).run();
 
     if (!result.success) {
       return c.json({ error: 'Failed to delete post' }, 500);
+    }
+
+    // Clean up R2 objects now that the D1 rows are deleted.
+    if (c.env.BUCKET && r2KeysToDelete.length > 0) {
+      for (const key of r2KeysToDelete) {
+        try {
+          await c.env.BUCKET.delete(key);
+        } catch (e) {
+          console.error('Failed to delete file from bucket:', key, e);
+        }
+      }
     }
 
     // Decrement parent's reply count and engagement hotness if this post was a reply

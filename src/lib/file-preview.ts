@@ -233,22 +233,23 @@ async function runHtmlPreview(file: File, gameStage: HTMLElement): Promise<{ des
 }
 
 function showGameError(gameStage: HTMLElement, error: unknown): void {
-  gameStage.innerHTML = `
-    <div style="
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      height: 100%;
-      padding: 20px;
-      text-align: center;
-      color: var(--text-muted, #64748b);
-      font-size: 0.875rem;
-    ">
-      <div>${t('composer.preview_play_failed')}</div>
-      <div style="font-size: 0.75rem; margin-top: 4px;">${error instanceof Error ? error.message : ''}</div>
-    </div>
-  `;
+  // Errors can carry untrusted ZIP entry paths from the sandbox preview bridge
+  // (e.g. `File type not allowed: <img src=x onerror=...>`). Never interpolate
+  // them into innerHTML on the main app origin — build the nodes with textContent.
+  gameStage.replaceChildren();
+  const card = document.createElement('div');
+  card.setAttribute(
+    'style',
+    'display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 20px; text-align: center; color: var(--text-muted, #64748b); font-size: 0.875rem;',
+  );
+  const title = document.createElement('div');
+  title.textContent = t('composer.preview_play_failed');
+  const detail = document.createElement('div');
+  detail.setAttribute('style', 'font-size: 0.75rem; margin-top: 4px;');
+  detail.textContent = error instanceof Error ? error.message : '';
+  card.appendChild(title);
+  card.appendChild(detail);
+  gameStage.appendChild(card);
 }
 
 function formatPreviewSize(bytes: number): string {
