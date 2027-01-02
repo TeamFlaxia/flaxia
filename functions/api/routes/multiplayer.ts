@@ -231,24 +231,64 @@ multiplayer.post('/rooms/:id/join', requireAuth, async (c) => {
     }
 
     const now = new Date().toISOString();
-    // One statement decides and performs the join. A separate COUNT-then-INSERT
-    // lets two concurrent joins both see `count < max` and overfill the room.
     // `is_host` is derived from the room row: re-joining the host must not
     // clear the host flag (the previous `INSERT OR REPLACE ... is_host = 0`
     // wiped it, leaving an unstartable room).
-    const alreadyMember = await c.env.DB.prepare(
-      'SELECT 1 FROM multiplayer_room_participants WHERE room_id = ? AND user_id = ?',
+    const isHost = room.host_id === user.id;
+    const alreadyMember = (await c.env.DB.prepare(
+      'SELECT left_at FROM multiplayer_room_participants WHERE room_id = ? AND user_id = ?',
     )
       .bind(roomId, user.id)
-      .first();
+      .first()) as { left_at: string | null } | null;
 
-    const isHost = room.host_id === user.id;
+    const wsUrl = `/api/ws/multiplayer?roomId=${roomId}&gameId=${room.game_id as string}`;
+
+    if (alreadyMember) {
+      if (alreadyMember.left_at === null) {
+        // Already active: refresh profile fields without consuming another slot.
+        await c.env.DB.prepare(
+          'UPDATE multiplayer_room_participants SET username = ?, display_name = ?, avatar_key = ?, is_host = ? WHERE room_id = ? AND user_id = ?',
+        )
+          .bind(user.username, user.display_name || null, user.avatar_key || null, isHost ? 1 : 0, roomId, user.id)
+          .run();
+        return c.json({ success: true, roomId, userId: user.id, wsUrl });
+      }
+
+      // Rejoining after leaving: only take an open slot, atomically. A plain
+      // UPDATE here would let a former member re-enter a room that has since
+      // filled up above max_players.
+      const rejoin = await c.env.DB.prepare(`
+        UPDATE multiplayer_room_participants
+        SET left_at = NULL, joined_at = ?, username = ?, display_name = ?, avatar_key = ?, is_host = ?
+        WHERE room_id = ? AND user_id = ? AND left_at IS NOT NULL
+          AND (SELECT COUNT(*) FROM multiplayer_room_participants WHERE room_id = ? AND left_at IS NULL)
+              < COALESCE((SELECT max_players FROM multiplayer_rooms WHERE id = ?), 8)
+      `)
+        .bind(
+          now,
+          user.username,
+          user.display_name || null,
+          user.avatar_key || null,
+          isHost ? 1 : 0,
+          roomId,
+          user.id,
+          roomId,
+          roomId,
+        )
+        .run();
+      if (!rejoin.meta?.changes) {
+        return c.json({ error: 'Room is full' }, 400);
+      }
+      return c.json({ success: true, roomId, userId: user.id, wsUrl });
+    }
+
+    // One statement decides and performs the join. A separate COUNT-then-INSERT
+    // lets two concurrent joins both see `count < max` and overfill the room.
     const result = await c.env.DB.prepare(`
       INSERT OR IGNORE INTO multiplayer_room_participants
         (room_id, user_id, username, display_name, avatar_key, joined_at, is_host)
       SELECT ?, ?, ?, ?, ?, ?, ?
-      WHERE ? = 0
-         OR (SELECT COUNT(*) FROM multiplayer_room_participants WHERE room_id = ? AND left_at IS NULL)
+      WHERE (SELECT COUNT(*) FROM multiplayer_room_participants WHERE room_id = ? AND left_at IS NULL)
             < COALESCE((SELECT max_players FROM multiplayer_rooms WHERE id = ?), 8)
     `)
       .bind(
@@ -259,30 +299,16 @@ multiplayer.post('/rooms/:id/join', requireAuth, async (c) => {
         user.avatar_key || null,
         now,
         isHost ? 1 : 0,
-        Number(alreadyMember !== null),
         roomId,
         roomId,
       )
       .run();
 
-    if (result.meta?.changes) {
-      if (alreadyMember) {
-        await c.env.DB.prepare(
-          'UPDATE multiplayer_room_participants SET left_at = NULL, joined_at = ?, username = ?, display_name = ?, avatar_key = ? WHERE room_id = ? AND user_id = ?',
-        )
-          .bind(now, user.username, user.display_name || null, user.avatar_key || null, roomId, user.id)
-          .run();
-      }
-      return c.json({
-        success: true,
-        roomId,
-        userId: user.id,
-        wsUrl: `/api/ws/multiplayer?roomId=${roomId}&gameId=${room.game_id as string}`,
-      });
+    if (!result.meta?.changes) {
+      return c.json({ error: 'Room is full' }, 400);
     }
 
-    if (alreadyMember) return c.json({ error: 'Room is full' }, 400);
-    return c.json({ error: 'Failed to join room' }, 500);
+    return c.json({ success: true, roomId, userId: user.id, wsUrl });
   } catch (error: unknown) {
     console.error('Join room error:', error);
     return c.json({ error: 'Failed to join room' }, 500);

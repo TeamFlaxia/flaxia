@@ -1,6 +1,13 @@
 import assert from 'node:assert';
+import { createRequire } from 'node:module';
 import { beforeEach, describe, it } from 'node:test';
 import { BASE_URL, resetDb, seedUserAndLogin } from './helpers/setup.ts';
+
+const require = createRequire(import.meta.url);
+const WsWebSocket = require('ws') as new (
+  url: string | URL,
+  options?: { headers?: Record<string, string> },
+) => WebSocket;
 
 async function createPost(cookie: string, text: string): Promise<string> {
   const res = await fetch(`${BASE_URL}/api/posts/commit`, {
@@ -26,12 +33,12 @@ describe('notification WebSocket', () => {
   it('delivers a mention and unread count through the notification Worker', async (t) => {
     const recipient = await seedUserAndLogin('socket1');
     const sender = await seedUserAndLogin('socket2');
-    const token = recipient.cookie.match(/session=([^;]+)/)?.[1];
-    assert.ok(token);
     const url = new URL('/api/ws/notifications', BASE_URL);
     url.protocol = 'ws:';
-    url.searchParams.set('token', token);
-    const socket = new WebSocket(url);
+    // Browsers send the session cookie on the WebSocket upgrade automatically.
+    const socket = new WsWebSocket(url.toString(), {
+      headers: { Cookie: recipient.cookie },
+    }) as unknown as WebSocket;
     t.after(() => socket.close());
 
     const waitForEvent = (type: 'open' | 'message') =>
@@ -69,6 +76,29 @@ describe('notification WebSocket', () => {
     assert.equal(payload.type, 'notification');
     assert.equal(payload.unread_count, 1);
     assert.ok(JSON.stringify(payload.push).includes(id));
+  });
+
+  it('rejects a long-lived session token in the URL', async () => {
+    const recipient = await seedUserAndLogin('socket-token');
+    const token = recipient.cookie.match(/session=([^;]+)/)?.[1];
+    assert.ok(token);
+    const url = new URL('/api/ws/notifications', BASE_URL);
+    url.protocol = 'ws:';
+    url.searchParams.set('token', token);
+    const status = await new Promise<number>((resolve, reject) => {
+      const socket = new WsWebSocket(url.toString());
+      socket.on('unexpected-response', (_req, res) => {
+        res.resume();
+        socket.terminate();
+        resolve(res.statusCode ?? 0);
+      });
+      socket.on('open', () => {
+        socket.close();
+        reject(new Error('unexpected WebSocket upgrade'));
+      });
+      socket.on('error', () => {});
+    });
+    assert.equal(status, 401);
   });
 });
 
