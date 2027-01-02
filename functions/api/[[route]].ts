@@ -18,6 +18,7 @@ import mapsRouter from './routes/maps';
 import meRouter from './routes/me';
 import mediaRouter from './routes/media';
 import multiplayerRouter from './routes/multiplayer';
+import multiplayerScoresRouter from './routes/multiplayer-scores';
 import pollsRouter from './routes/polls';
 import postVersionsRouter from './routes/post-versions';
 import postsRouter from './routes/posts';
@@ -155,6 +156,7 @@ app.route('/api', adsRouter);
 
 // Multiplayer routes (extracted to routes/multiplayer.ts)
 app.route('/api/multiplayer', multiplayerRouter);
+app.route('/api/multiplayer', multiplayerScoresRouter);
 
 // Push routes (extracted to routes/push.ts)
 app.route('/api', pushRouter);
