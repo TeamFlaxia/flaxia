@@ -2,13 +2,14 @@ import { Hono } from 'hono';
 import { clampLimit } from '../../lib/pagination';
 import { checkRateLimit } from '../../lib/rate-limit';
 import { requireAuth } from '../helpers';
-import type { Bindings, Variables } from '../types';
+import { type Bindings, bindingsFromContext, type Variables } from '../types';
 
 const multiplayerScores = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
 // POST /api/multiplayer/scores - Submit a score
 multiplayerScores.post('/scores', requireAuth, async (c) => {
   try {
+    const env = bindingsFromContext(c);
     const user = c.get('user')!;
     const { gameId, score, label, metadata } = (await c.req.json()) as {
       gameId: string;
@@ -42,13 +43,13 @@ multiplayerScores.post('/scores', requireAuth, async (c) => {
         return c.json({ error: 'Metadata too large' }, 400);
       }
     }
-    if (!(await checkRateLimit(c.env.CACHE, `mp:scores:${user.id}`, { maxRequests: 30, windowSeconds: 60 }))) {
+    if (!(await checkRateLimit(env.CACHE, `mp:scores:${user.id}`, { maxRequests: 30, windowSeconds: 60 }))) {
       return c.json({ error: 'Rate limit exceeded' }, 429);
     }
 
     // #122: bound rows per user/game/day on top of the rate limit so a
     // sustained script cannot grow the table without bound.
-    const todayCount = (await c.env.DB.prepare(
+    const todayCount = (await env.DB.prepare(
       `SELECT COUNT(*) as n FROM multiplayer_scores
        WHERE user_id = ? AND game_id = ? AND created_at >= date('now')`,
     )
@@ -61,7 +62,7 @@ multiplayerScores.post('/scores', requireAuth, async (c) => {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
-    await c.env.DB.prepare(`
+    await env.DB.prepare(`
       INSERT INTO multiplayer_scores (id, game_id, user_id, score, label, metadata, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `)
@@ -78,6 +79,7 @@ multiplayerScores.post('/scores', requireAuth, async (c) => {
 // GET /api/multiplayer/scores/:gameId - Get leaderboard
 multiplayerScores.get('/scores/:gameId', async (c) => {
   try {
+    const env = bindingsFromContext(c);
     const gameId = c.req.param('gameId');
     const limit = clampLimit(c.req.query('limit'), 50, 100);
     const userId = c.req.query('userId');
@@ -99,7 +101,7 @@ multiplayerScores.get('/scores/:gameId', async (c) => {
     query += ' ORDER BY s.score DESC LIMIT ?';
     params.push(limit);
 
-    const result = (await c.env.DB.prepare(query)
+    const result = (await env.DB.prepare(query)
       .bind(...params)
       .all()) as {
       results: Record<string, unknown>[];
