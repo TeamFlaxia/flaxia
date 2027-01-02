@@ -156,7 +156,8 @@ type SeedPost = {
   mentions?: Array<{ username: string; user_id: string }>;
   quotedPostId?: string;
   hidden?: boolean;
-  status?: 'published' | 'pending';
+  status?: 'published' | 'pending' | 'scheduled';
+  scheduledAt?: string;
   thumbnailKey?: string;
 };
 
@@ -164,8 +165,8 @@ async function seedPost(post: SeedPost): Promise<void> {
   const author = post.author ?? ALICE;
   await db
     .prepare(
-      `INSERT INTO posts (id, user_id, username, text, hashtags, mentions, quoted_post_id, status, hidden, visibility, thumbnail_key, created_at)
-       VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (id, user_id, username, text, hashtags, mentions, quoted_post_id, status, hidden, visibility, thumbnail_key, created_at, scheduled_at)
+       VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       post.id,
@@ -179,6 +180,7 @@ async function seedPost(post: SeedPost): Promise<void> {
       post.visibility ?? 'public',
       post.thumbnailKey ?? null,
       NOW,
+      post.scheduledAt ?? null,
     )
     .run();
 }
@@ -365,6 +367,33 @@ describe('private/direct media authorization', () => {
 
     const author = await mediaGet(path, BOB);
     assert.equal(author.response.status, 200, await author.response.clone().text());
+    assertNoPublicCache(author.response);
+  });
+
+  it('serves a scheduled attachment only to its owner with private caching', async () => {
+    await seedPost({
+      id: 'scheduled-media',
+      author: BOB,
+      text: 'scheduled media',
+      status: 'scheduled',
+      scheduledAt: '2026-12-30T00:00:00.000Z',
+    });
+    await attach('scheduled-media', 'gif/scheduled-media/1.png', 'image', 1);
+    const path = '/api/images/gif/scheduled-media/1.png';
+
+    const anonymous = await mediaGet(path, null);
+    assert.equal(anonymous.response.status, 404, await anonymous.response.clone().text());
+    assert.deepEqual(await anonymous.response.json(), { error: 'Image not found' });
+    assert.deepEqual(anonymous.reads, [], 'no R2 read for an anonymous request');
+
+    const stranger = await mediaGet(path, DAVE);
+    assert.equal(stranger.response.status, 404, await stranger.response.clone().text());
+    assert.deepEqual(stranger.reads, []);
+
+    const author = await mediaGet(path, BOB);
+    assert.equal(author.response.status, 200, await author.response.clone().text());
+    assert.equal(await author.response.text(), MEDIA_BYTES);
+    assert.deepEqual(author.reads, ['gif/scheduled-media/1.png']);
     assertNoPublicCache(author.response);
   });
 

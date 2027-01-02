@@ -141,6 +141,7 @@ export type PostRow = {
   remote_text_complete?: boolean;
   created_at: string;
   scheduled_at?: string | null;
+  edited_at?: string | null;
   quoted_post_id?: string | null;
   quoted_post?: Record<string, unknown> | null;
   is_freshed?: boolean;

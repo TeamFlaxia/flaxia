@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   publishDueScheduledPosts,
+  publishScheduledPost,
   publishScheduledPostNow,
   type ScheduledPostsEnv,
 } from '../functions/lib/scheduled-posts.ts';
@@ -121,6 +122,52 @@ describe('scheduled post migration and publisher (unit)', () => {
       const publishedNow = await db
         .prepare('SELECT status FROM posts WHERE id = ?')
         .bind('future')
+        .first<{ status: string }>();
+      assert.equal(publishedNow?.status, 'published');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('does not claim a post rescheduled past the cutoff, while publish-now still publishes immediately', async () => {
+    const db = createTestDatabase();
+    const env: ScheduledPostsEnv = {
+      DB: db as unknown as ScheduledPostsEnv['DB'],
+      BASE_URL: 'http://localhost:8788',
+      CROWD_SCREENING_DISABLED: '1',
+    };
+    try {
+      await db
+        .prepare(
+          `INSERT INTO users (id, email, password_hash, username, display_name, bio, created_at)
+           VALUES ('u1', 'u1@test.com', '', 'u1', 'User One', '', '2026-01-01T00:00:00.000Z')`,
+        )
+        .run();
+      // The row was due at an earlier cutoff but has since been rescheduled into
+      // the future, so a stale due-list claim must not publish it.
+      await db
+        .prepare(
+          `INSERT INTO posts (id, user_id, username, text, hashtags, visibility, status, created_at, scheduled_at)
+           VALUES ('rescheduled', 'u1', 'u1', 'rescheduled post', '[]', 'public', 'scheduled', '2026-01-01T00:00:00.000Z', '2026-12-30T11:00:00.000Z')`,
+        )
+        .run();
+
+      assert.equal(
+        await publishScheduledPost(env, 'rescheduled', undefined, '2026-12-29T12:00:00.000Z'),
+        false,
+        'a future scheduled_at must not be claimed by an earlier due cutoff',
+      );
+      const stillScheduled = await db
+        .prepare('SELECT status FROM posts WHERE id = ?')
+        .bind('rescheduled')
+        .first<{ status: string }>();
+      assert.equal(stillScheduled?.status, 'scheduled');
+
+      // Immediate publishing ignores scheduled_at entirely.
+      assert.equal(await publishScheduledPostNow(env, 'rescheduled', 'u1'), true);
+      const publishedNow = await db
+        .prepare('SELECT status FROM posts WHERE id = ?')
+        .bind('rescheduled')
         .first<{ status: string }>();
       assert.equal(publishedNow?.status, 'published');
     } finally {
