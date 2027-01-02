@@ -109,7 +109,7 @@
     "@flaxia/mail-contract": "file:vendor/flaxia-mail-contract-0.1.1.tgz",
     "@flaxia/node": "file:vendor/flaxia-node-0.11.7.tgz",
     "@flaxia/sdk": "file:vendor/flaxia-sdk-0.9.1.tgz",
-    "@noble/curves": "^2.3.0",
+    "@noble/curves": "^2.5.2",
     "@noble/hashes": "^2.4.0",
     "@openuidev/intelligent-ui-library": "0.0.8",
     "@openuidev/lang-core": "1.4.3",
