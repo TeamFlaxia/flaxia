@@ -32,6 +32,7 @@ function pollBody(imageKey?: string) {
     question: 'Best?',
     options: ['A', 'B'],
     multipleChoice: false,
+    endsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     ...(imageKey !== undefined ? { imageKey } : {}),
   };
 }

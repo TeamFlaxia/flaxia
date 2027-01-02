@@ -58,6 +58,8 @@ const groups = {
     'notification-format',
     // Pure unit test for the global unread-badge store (fetch stubbed, no dev server required).
     'unread-badges',
+    // Pure unit test for custom stamp ownership helpers and reaction enrichment (no dev server required).
+    'custom-stamp-ownership',
     // Pure unit test for the analytics chart geometry (no dev server required).
     'analytics-chart',
     // Pure unit test for the Arcade view dwell clock (no dev server required).
@@ -166,6 +168,8 @@ const groups = {
     // Federated prior reflection (pure unit test, no dev server required).
     'federated',
   ],
+  // Attacking-client API regressions: bypass attempts that must stay server-blocked.
+  attack: ['attack-custom-stamps', 'attack-entitlements', 'attack-server-enforcement', 'attack-media-polls'],
   'auth-vault': [
     'auth',
     'auth-cache',

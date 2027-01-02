@@ -79,12 +79,24 @@ export async function enrichPostsWithReactions(
 
   const summaryResult = await db
     .prepare(
-      `SELECT post_id, emoji, COUNT(*) AS count FROM reactions
-       WHERE post_id IN (${placeholders})
-       GROUP BY post_id, emoji`,
+      `SELECT r.post_id, r.emoji, COUNT(*) AS count,
+              SUM(CASE WHEN cs.id IS NOT NULL THEN 1 ELSE 0 END) AS owned,
+              COUNT(DISTINCT cs.image_key) AS stamp_images,
+              MAX(cs.image_key) AS stamp_image_key
+       FROM reactions r
+       LEFT JOIN custom_stamps cs ON cs.name = r.emoji AND cs.user_id = r.user_id
+       WHERE r.post_id IN (${placeholders})
+       GROUP BY r.post_id, r.emoji`,
     )
     .bind(...postIds)
-    .all<{ post_id: string; emoji: string; count: number }>();
+    .all<{
+      post_id: string;
+      emoji: string;
+      count: number;
+      owned: number;
+      stamp_images: number;
+      stamp_image_key: string | null;
+    }>();
 
   const mine = new Set<string>();
   if (currentUserId) {
@@ -97,28 +109,9 @@ export async function enrichPostsWithReactions(
     }
   }
 
-  const stampNames = new Set<string>();
-  for (const row of summaryResult.results || []) {
-    if (/^:.+:$/.test(row.emoji)) {
-      stampNames.add(row.emoji);
-    }
-  }
-
-  const stampUrlMap = new Map<string, string>();
-  if (stampNames.size > 0) {
-    const stampRows = await db
-      .prepare(
-        `SELECT name, image_key FROM custom_stamps WHERE name IN (${Array.from(stampNames)
-          .map(() => '?')
-          .join(',')})`,
-      )
-      .bind(...stampNames)
-      .all<{ name: string; image_key: string }>();
-    for (const s of stampRows.results || []) {
-      stampUrlMap.set(s.name, `/api/images/${s.image_key}`);
-    }
-  }
-
+  // Resolve stamp URLs only when every reaction for the emoji is backed by the
+  // same custom stamp image owned by its reacting user. A legacy/foreign
+  // reaction (or a name collision between owners) must never resolve globally.
   const grouped = new Map<string, Array<{ emoji: string; count: number; reacted: boolean; stamp_url?: string }>>();
   for (const row of summaryResult.results || []) {
     if (!grouped.has(row.post_id)) grouped.set(row.post_id, []);
@@ -127,8 +120,15 @@ export async function enrichPostsWithReactions(
       count: row.count,
       reacted: mine.has(`${row.post_id}:${row.emoji}`),
     };
-    const stampUrl = stampUrlMap.get(row.emoji);
-    if (stampUrl) entry.stamp_url = stampUrl;
+    if (
+      /^:.+:$/.test(row.emoji) &&
+      row.count > 0 &&
+      row.owned === row.count &&
+      row.stamp_images === 1 &&
+      row.stamp_image_key
+    ) {
+      entry.stamp_url = `/api/images/${row.stamp_image_key}`;
+    }
     grouped.get(row.post_id)!.push(entry);
   }
 

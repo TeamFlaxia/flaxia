@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { getMeWithSession, getSessionToken } from '../../lib/auth';
 import { sendPushToAll } from '../../lib/notify';
+import { canSeePollResults, filterPollOptionCounts, isPollExpired } from '../../lib/polls.ts';
 import { checkRateLimit } from '../../lib/rate-limit';
 import { requireAuth } from '../helpers';
 import type { Bindings, Variables } from '../types';
@@ -40,9 +41,8 @@ polls.get('/polls/:postId', async (c) => {
       if (vote) userVote = vote.option_id;
     }
 
-    const now = new Date();
     const endsAt = (poll.ends_at as string | undefined) || null;
-    const expired = endsAt ? new Date(endsAt) <= now : false;
+    const expired = isPollExpired(endsAt);
 
     if (expired && !poll.ended_notified) {
       try {
@@ -65,7 +65,13 @@ polls.get('/polls/:postId', async (c) => {
       }
     }
 
-    return c.json({ poll, options, userVote, expired });
+    // Vote counts are hidden from non-voters until the poll ends; only a
+    // viewer who voted (or an expired poll) sees counts.
+    const visibleOptions = filterPollOptionCounts(
+      options as Array<Record<string, unknown>>,
+      canSeePollResults(Boolean(userVote), expired),
+    );
+    return c.json({ poll, options: visibleOptions, userVote, expired });
   } catch (error: unknown) {
     console.error('Get poll error:', error);
     return c.json({ error: 'Failed to get poll' }, 500);

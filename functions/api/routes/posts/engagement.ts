@@ -15,7 +15,7 @@ import {
   isPublicVisibility,
   type PostsContext,
 } from './engagement-federation.ts';
-import { ensureReactionsTable, visibilityFilter } from './helpers.ts';
+import { ensureReactionsTable, reactionEmojiError, visibilityFilter } from './helpers.ts';
 
 export const engagement = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -193,9 +193,9 @@ engagement.post('/posts/:id/reactions', requireAuth, async (c) => {
       return c.json({ error: 'Invalid emoji' }, 400);
     }
     const cleanEmoji = emoji.trim();
-    if (cleanEmoji.length > 32) {
-      return c.json({ error: 'Emoji too long' }, 400);
-    }
+    if (cleanEmoji.length > 32) return c.json({ error: 'Emoji too long' }, 400);
+    const emojiError = await reactionEmojiError(c.env.DB, userId, cleanEmoji);
+    if (emojiError) return c.json({ error: emojiError.error }, emojiError.status);
 
     const v = visibilityFilter(userId);
     const b = blockedAuthorFilter(userId);

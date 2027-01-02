@@ -18,7 +18,7 @@ import { buildCreateActivity, buildNoteObject } from '../../lib/activitypub/note
 import { waitUntil } from '../../lib/notify.ts';
 import { requireAuth } from '../helpers.ts';
 import { type Bindings, bindingsFromContext, type Variables } from '../types.ts';
-import { isValidPostId } from './posts/helpers.ts';
+import { isValidPostId, postTextEntitlementError } from './posts/helpers.ts';
 
 const federatedActions = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -99,6 +99,8 @@ federatedActions.post('/federated/posts/:id/reply', requireAuth, async (c) => {
   const body = (await c.req.json()) as { text?: unknown; visibility?: unknown; postId?: unknown };
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text || text.length > 200) return c.json({ error: 'Text must be 1-200 characters' }, 422);
+  const textError = await postTextEntitlementError(c, env.DB, user.id, text);
+  if (textError) return textError;
   const visibility = body.visibility === 'unlisted' ? 'unlisted' : 'public';
   const target = await loadFederatedTarget(env, postId, user.id);
   if (!target) return c.json({ error: 'Remote post not found or blocked' }, 404);

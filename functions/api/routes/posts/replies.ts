@@ -1,17 +1,23 @@
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
-import { isVideoMediaKey, type MediaAnchor, normalizeMediaAnchor } from '../../../../shared/media-anchors.ts';
+import {
+  isVideoMediaKey,
+  MAX_VIDEO_COMMENT_LENGTH,
+  type MediaAnchor,
+  normalizeMediaAnchor,
+} from '../../../../shared/media-anchors.ts';
 import type { PostVisibility } from '../../../../shared/types/post.ts';
 import { extractMentionHandles } from '../../../lib/activitypub/text.ts';
 import { buildAttachmentKey, kindFromUpload, parseAttachmentKey } from '../../../lib/attachments.ts';
 import { screenPostImages } from '../../../lib/crowd';
+import { extractHashtags, MAX_HASHTAGS } from '../../../lib/hashtags.ts';
 import { sendPushToAll } from '../../../lib/notify';
 import type { Db } from '../../../lib/ports/index.ts';
 import { blockedAuthorFilter } from '../../../lib/post-visibility-filter.ts';
 import { quoteNotificationDecision } from '../../../lib/quote-notification';
 import { requireAuth, resolveMentions } from '../../helpers';
 import type { Bindings, Variables } from '../../types';
-import { colorEntitlementError, isValidPostId, visibilityFilter } from './helpers.ts';
+import { isValidPostId, postTextEntitlementError, visibilityFilter } from './helpers.ts';
 
 export const replies = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -236,16 +242,21 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
       return c.json({ error: 'Invalid reply ID format' }, 422);
     }
 
+    if (!c.env.DB) {
+      return c.json({ error: 'Database not available' }, 500);
+    }
+
     // Validate text
     if (!text || text.length < 1 || text.length > 200) {
       return c.json({ error: 'Text must be 1-200 characters' }, 422);
     }
-    const colorError = colorEntitlementError(c, text);
-    if (colorError) return colorError;
+    const textError = await postTextEntitlementError(c, c.env.DB, c.get('user')?.id || '', text);
+    if (textError) return textError;
 
-    // Validate hashtags
-    if (!Array.isArray(hashtags) || hashtags.length > 5) {
-      return c.json({ error: 'Maximum 5 hashtags allowed' }, 422);
+    // Validate hashtags: the client submits the tags it derived from the text;
+    // the server derives the stored set itself and rejects tampering / >5 tags.
+    if (!Array.isArray(hashtags) || hashtags.length > MAX_HASHTAGS) {
+      return c.json({ error: `Maximum ${MAX_HASHTAGS} hashtags allowed` }, 422);
     }
 
     for (const tag of hashtags) {
@@ -257,14 +268,19 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
         return c.json({ error: 'Hashtags must be alphanumeric, Japanese characters, and ≤20 chars' }, 422);
       }
     }
+    const extractedHashtags = extractHashtags(text);
+    if (extractedHashtags.length > MAX_HASHTAGS) {
+      return c.json({ error: `Maximum ${MAX_HASHTAGS} hashtags allowed` }, 422);
+    }
+    for (const tag of hashtags) {
+      if (!extractedHashtags.includes(tag)) {
+        return c.json({ error: 'Hashtags must match tags in the text' }, 422);
+      }
+    }
 
     // Extract mentions from text (local and cross-instance handles).
     const mentionedHandles = extractMentionHandles(text);
     const mentionedUsernames = mentionedHandles.map((handle) => handle.username);
-
-    if (!c.env.DB) {
-      return c.json({ error: 'Database not available' }, 500);
-    }
 
     // Validate parent still exists, is published, and is visible to the author
     const visibility = visibilityFilter(c.get('user')?.id);
@@ -287,6 +303,9 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
     if (media !== undefined && media !== null) {
       const normalized = normalizeMediaAnchor(media);
       if (!normalized.ok) return c.json({ error: normalized.error }, 422);
+      if (text.length > MAX_VIDEO_COMMENT_LENGTH) {
+        return c.json({ error: `Comments must be ≤${MAX_VIDEO_COMMENT_LENGTH} characters` }, 422);
+      }
       mediaAnchor = normalized.anchor;
       if (!(await isVideoAttachmentOfPost(c.env.DB, parentPost.id, mediaAnchor.attachmentKey, parentPost.gif_key))) {
         return c.json({ error: 'media.attachmentKey is not a video of this post' }, 422);
@@ -335,7 +354,7 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
       `)
         .bind(
           text,
-          JSON.stringify(hashtags),
+          JSON.stringify(extractedHashtags),
           mentionsJson,
           replyVisibility,
           inheritedVisibilityRootAuthorId(parentPost),
@@ -391,7 +410,7 @@ replies.post('/posts/:id/replies/commit', requireAuth, async (c) => {
           c.get('user')?.id || '',
           replyUsername,
           text,
-          JSON.stringify(hashtags),
+          JSON.stringify(extractedHashtags),
           mentionsJson,
           '',
           '',

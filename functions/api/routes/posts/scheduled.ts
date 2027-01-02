@@ -4,7 +4,7 @@ import { publishScheduledPostNow } from '../../../lib/scheduled-posts.ts';
 import { normalizeScheduledAt } from '../../../lib/scheduled-time.ts';
 import { requireAuth, resolveMentions } from '../../helpers';
 import { type Bindings, bindingsFromContext, type PostRow, type Variables } from '../../types';
-import { colorEntitlementError, enrichFeedPosts, isValidPostId } from './helpers.ts';
+import { enrichFeedPosts, isValidPostId, postTextEntitlementError } from './helpers.ts';
 
 export const scheduled = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -165,8 +165,8 @@ scheduled.patch('/posts/:id/schedule', requireAuth, async (c) => {
       // Keep an already-colored post editable after a lapse, but do not let a
       // non-member add or keep color markers in a *changed* body.
       if (body.text !== existing.text && trimmed !== existing.text) {
-        const colorError = colorEntitlementError(c, trimmed);
-        if (colorError) return colorError;
+        const textError = await postTextEntitlementError(c, env.DB, user.id, trimmed);
+        if (textError) return textError;
       }
       const mentionedHandles = extractMentionHandles(trimmed);
       nextText = trimmed;

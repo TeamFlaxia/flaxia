@@ -214,6 +214,24 @@ SRP-6a を採用し、パスワードはサーバーに送信されません。
 | POST | `/api/posts/:id/replies/prepare` | 返信の添付準備（画像・音声・動画・ドキュメント。ゲーム実行ファイルは不可） |
 | POST | `/api/posts/:id/replies/commit` | 返信確定（任意の `media` で動画コメント） |
 
+### リアクション検証
+
+`POST /api/posts/:id/reactions` の `emoji` は Unicode 絵文字または
+`:shortcode:` 形式（最大 32 文字）のみ受け付けます。任意のテキストは
+400 `{ error: "Invalid emoji" }` で拒否されます。`:name:` が
+`custom_stamps` に行として存在する場合は、反応するユーザー自身のスタンプで
+なければ 403 `{ error: "Custom stamp is not yours" }` になります。行が存在
+しない未知のショートコード（`:blobcat:` など）は連合互換のため許可されます。
+フィードの `reactions[].stamp_url` は、その絵文字の全リアクションが同じ
+カスタムスタンプ画像を持ち、かつ反応者自身の所有である場合にのみ返されます。
+
+投稿・返信・引用・編集・予約投稿編集の本文に含まれる `:name:` は、
+`custom_stamps` に行が存在する場合その投稿者の所有でなければ
+422 `{ error: "Custom stamps must be owned by the author" }` で拒否されます。
+
+攻撃的クライアント向け回帰テストは `npm run test:attack`（CI の
+`security-attack` ジョブ）で実行できます。
+
 ### 動画コメント（タイムスタンプ付き返信）
 
 返信は通常の投稿のまま（スレッド・通知・`reply_count`・削除・通報・ブロック・可視性）で、

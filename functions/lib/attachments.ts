@@ -75,6 +75,17 @@ const EXT_MAP: Record<string, string> = {
 /** Matches multi-media attachment keys: gif|audio|video|docs/{postId}/{1-32}{ext} */
 const ATTACHMENT_KEY_RE = /^(gif|audio|video|docs)\/([^/]+)\/(\d{1,2})(\.[A-Za-z0-9]+)$/;
 
+/**
+ * Legacy single-file post media keys:
+ *   gif|audio|video|payload|swf|zip|html|thumbnail/<postId>[.<ext>]
+ *
+ * Shared by upload ownership checks and edit-time key ownership validation.
+ * Prefixes outside this set (avatar/, header/, stamp/, ad/, bug-reports/, ...)
+ * are never post media keys.
+ */
+export const LEGACY_MEDIA_KEY_RE =
+  /^(?:gif|audio|video|payload|swf|zip|html|thumbnail)\/([A-Za-z0-9_-]{1,64})(?:\..+)?$/;
+
 export function normalizeExt(filename: string): string | null {
   const ext = filename.toLowerCase().match(/\.(\w+)$/)?.[1];
   if (!ext) return 'bin';
