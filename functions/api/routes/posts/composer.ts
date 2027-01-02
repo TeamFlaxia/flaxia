@@ -330,7 +330,11 @@ composer.post('/posts/commit', requireAuth, async (c) => {
     const payloadKey = zipKey;
     const userId = c.get('user')?.id || '';
     const username = c.get('user')?.username || 'anonymous';
-    const maxAttachments = await resolveAttachmentLimit(c.env, userId);
+    let maxAttachmentsCache: number | null = null;
+    const maxAttachments = async (): Promise<number> => {
+      if (maxAttachmentsCache === null) maxAttachmentsCache = await resolveAttachmentLimit(c.env, userId);
+      return maxAttachmentsCache;
+    };
 
     for (const [field, value] of [
       ['gifKey', gifKey],
@@ -345,7 +349,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
 
     // Validate multi-media attachments (image/audio/video, plan-dependent max)
     if (attachmentInputs !== undefined) {
-      const attachmentError = validateAttachmentInputs(attachmentInputs, maxAttachments);
+      const attachmentError = validateAttachmentInputs(attachmentInputs, await maxAttachments());
       if (attachmentError) return c.json({ error: attachmentError }, 422);
       if (gifKey || swfKey || payloadKey || thumbnailKey) {
         return c.json({ error: 'Cannot combine attachments with game payloads' }, 422);
@@ -477,8 +481,11 @@ composer.post('/posts/commit', requireAuth, async (c) => {
     }
 
     // A poll image occupies one attachment slot against the plan ceiling.
-    if (attachments.length + (pollImageKey ? 1 : 0) > maxAttachments) {
-      return c.json({ error: `Maximum ${maxAttachments} attachments allowed` }, 422);
+    if (attachments.length > 0 || pollImageKey) {
+      const limit = await maxAttachments();
+      if (attachments.length + (pollImageKey ? 1 : 0) > limit) {
+        return c.json({ error: `Maximum ${limit} attachments allowed` }, 422);
+      }
     }
 
     // Files must fit the total size budget, verified against R2 metadata.

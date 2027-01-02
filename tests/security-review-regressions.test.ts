@@ -67,6 +67,10 @@ function fixture(authenticated = true) {
     CREATE INDEX idx_ap_pool_instance ON ap_pool_metrics(instance);
     CREATE TABLE post_attachments (post_id TEXT, r2_key TEXT, kind TEXT, position INTEGER);
     CREATE TABLE reactions (post_id TEXT, user_id TEXT, emoji TEXT);
+    CREATE TABLE custom_stamps (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, image_key TEXT NOT NULL,
+      created_at TEXT
+    );
     CREATE TABLE arcade_events (
       id TEXT PRIMARY KEY, user_id TEXT, post_id TEXT, session_id TEXT, position INTEGER,
       event_type TEXT, dwell_ms INTEGER, swipe_velocity REAL, did_skip INTEGER,
