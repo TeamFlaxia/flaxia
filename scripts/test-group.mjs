@@ -17,6 +17,8 @@ const groups = {
     'docs-manifest-build',
     'experiment',
     'export-popup-headers',
+    'file-preview-xss',
+    'blocks',
     'i18n-locale',
     'i18n-scope',
     'lazy-imports',

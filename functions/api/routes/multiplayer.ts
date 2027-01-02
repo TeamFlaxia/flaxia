@@ -230,30 +230,59 @@ multiplayer.post('/rooms/:id/join', requireAuth, async (c) => {
       if (!member) return c.json({ error: 'Forbidden' }, 403);
     }
 
-    const playerCount = (await c.env.DB.prepare(
-      'SELECT COUNT(*) as count FROM multiplayer_room_participants WHERE room_id = ? AND left_at IS NULL',
-    )
-      .bind(roomId)
-      .first()) as { count: number };
-
-    if (playerCount.count >= (room.max_players as number)) {
-      return c.json({ error: 'Room is full' }, 400);
-    }
-
     const now = new Date().toISOString();
-    await c.env.DB.prepare(`
-      INSERT OR REPLACE INTO multiplayer_room_participants (room_id, user_id, username, display_name, avatar_key, joined_at, is_host)
-      VALUES (?, ?, ?, ?, ?, ?, 0)
+    // One statement decides and performs the join. A separate COUNT-then-INSERT
+    // lets two concurrent joins both see `count < max` and overfill the room.
+    // `is_host` is derived from the room row: re-joining the host must not
+    // clear the host flag (the previous `INSERT OR REPLACE ... is_host = 0`
+    // wiped it, leaving an unstartable room).
+    const alreadyMember = await c.env.DB.prepare(
+      'SELECT 1 FROM multiplayer_room_participants WHERE room_id = ? AND user_id = ?',
+    )
+      .bind(roomId, user.id)
+      .first();
+
+    const isHost = room.host_id === user.id;
+    const result = await c.env.DB.prepare(`
+      INSERT OR IGNORE INTO multiplayer_room_participants
+        (room_id, user_id, username, display_name, avatar_key, joined_at, is_host)
+      SELECT ?, ?, ?, ?, ?, ?, ?
+      WHERE ? = 0
+         OR (SELECT COUNT(*) FROM multiplayer_room_participants WHERE room_id = ? AND left_at IS NULL)
+            < COALESCE((SELECT max_players FROM multiplayer_rooms WHERE id = ?), 8)
     `)
-      .bind(roomId, user.id, user.username, user.display_name || null, user.avatar_key || null, now)
+      .bind(
+        roomId,
+        user.id,
+        user.username,
+        user.display_name || null,
+        user.avatar_key || null,
+        now,
+        isHost ? 1 : 0,
+        Number(alreadyMember !== null),
+        roomId,
+        roomId,
+      )
       .run();
 
-    return c.json({
-      success: true,
-      roomId,
-      userId: user.id,
-      wsUrl: `/api/ws/multiplayer?roomId=${roomId}&gameId=${room.game_id as string}`,
-    });
+    if (result.meta?.changes) {
+      if (alreadyMember) {
+        await c.env.DB.prepare(
+          'UPDATE multiplayer_room_participants SET left_at = NULL, joined_at = ?, username = ?, display_name = ?, avatar_key = ? WHERE room_id = ? AND user_id = ?',
+        )
+          .bind(now, user.username, user.display_name || null, user.avatar_key || null, roomId, user.id)
+          .run();
+      }
+      return c.json({
+        success: true,
+        roomId,
+        userId: user.id,
+        wsUrl: `/api/ws/multiplayer?roomId=${roomId}&gameId=${room.game_id as string}`,
+      });
+    }
+
+    if (alreadyMember) return c.json({ error: 'Room is full' }, 400);
+    return c.json({ error: 'Failed to join room' }, 500);
   } catch (error: unknown) {
     console.error('Join room error:', error);
     return c.json({ error: 'Failed to join room' }, 500);

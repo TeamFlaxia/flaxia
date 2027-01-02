@@ -7,6 +7,7 @@ import { buildAttachmentKey, kindFromUpload, parseAttachmentKey } from '../../..
 import { screenPostImages } from '../../../lib/crowd';
 import { sendPushToAll } from '../../../lib/notify';
 import type { Db } from '../../../lib/ports/index.ts';
+import { blockedAuthorFilter } from '../../../lib/post-visibility-filter.ts';
 import { quoteNotificationDecision } from '../../../lib/quote-notification';
 import { requireAuth, resolveMentions } from '../../helpers';
 import type { Bindings, Variables } from '../../types';
@@ -106,9 +107,10 @@ async function replyNotificationDecision(
   text: string,
 ): Promise<{ notify: boolean; pushPreview: string }> {
   const { sql, params } = visibilityFilter(targetUserId);
+  const blocked = blockedAuthorFilter(targetUserId);
   const readable = await db
-    .prepare(`SELECT p.id FROM posts p WHERE p.id = ? ${sql}`)
-    .bind(replyId, ...params)
+    .prepare(`SELECT p.id FROM posts p WHERE p.id = ? ${sql} ${blocked.sql}`)
+    .bind(replyId, ...params, ...blocked.params)
     .first<{ id: string }>();
   return quoteNotificationDecision(visibility, Boolean(readable), text);
 }

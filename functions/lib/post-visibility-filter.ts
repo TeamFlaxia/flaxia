@@ -34,3 +34,22 @@ export function visibilityFilter(currentUserId: string | null | undefined): {
     params: [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId],
   };
 }
+
+/**
+ * SQL predicate excluding posts whose local author has blocked `currentUserId`.
+ *
+ * Apply alongside `visibilityFilter()` on read paths and before allowing
+ * engagement (which creates notifications for the post author). Checking only
+ * the viewer's own block list is not enough: a blocker must also be shielded
+ * from likes/replies by the person they blocked.
+ */
+export function blockedAuthorFilter(currentUserId: string | null | undefined): {
+  sql: string;
+  params: string[];
+} {
+  if (!currentUserId) return { sql: '', params: [] };
+  return {
+    sql: 'AND NOT EXISTS (SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = p.user_id)',
+    params: [currentUserId],
+  };
+}

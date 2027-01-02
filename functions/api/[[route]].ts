@@ -207,7 +207,9 @@ export async function handleApi(request: Request, env: Bindings, context: Execut
     if (!isAllowedWebSocketOrigin(request, env)) {
       return new Response('Forbidden', { status: 403 });
     }
-    const sessionToken = getSessionToken(request) || url.searchParams.get('token');
+    // Cookies only. A long-lived session token in the URL leaks into browser
+    // history, proxies, and any log that records the upgrade request.
+    const sessionToken = getSessionToken(request);
     if (!sessionToken) return new Response('Unauthorized', { status: 401 });
     const session = await getSession(env, sessionToken);
     if (!session) return new Response('Unauthorized', { status: 401 });
@@ -227,10 +229,12 @@ export async function handleApi(request: Request, env: Bindings, context: Execut
     const gameId = url.searchParams.get('gameId');
     if (!roomId || !gameId) return new Response('Missing roomId or gameId', { status: 400 });
 
+    // Cookie first, then the short-lived room-scoped ticket. The ticket is
+    // single-use and expires in ~60s; it exists only because native WebSocket
+    // clients cannot set cookies. A raw session token in the URL is not
+    // accepted: it is long-lived and leaks into logs/history.
     const ticket = url.searchParams.get('ticket');
-    const sessionToken = ticket
-      ? await resolveMultiplayerTicket(env.CACHE, ticket, roomId)
-      : getSessionToken(request) || url.searchParams.get('token');
+    const sessionToken = ticket ? await resolveMultiplayerTicket(env.CACHE, ticket, roomId) : getSessionToken(request);
     if (!sessionToken) return new Response('Unauthorized', { status: 401 });
     const session = await getSession(env, sessionToken);
     if (!session) return new Response('Unauthorized', { status: 401 });

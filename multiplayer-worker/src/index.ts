@@ -233,14 +233,25 @@ export class MultiplayerRoom {
         scores?: Record<string, number>;
       };
 
+      // Host-only admin actions. The DO is reachable from any client, so an
+      // unvalidated POST could end a room or change its capacity/visibility
+      // without the host. Callers must be the recorded host and send typed
+      // values (a bare `state` string is rejected below).
+      const isHost = typeof body.userId === 'string' && body.userId.length > 0 && body.userId === this.hostId;
+      if (!isHost) return new Response('Forbidden', { status: 403 });
+
       switch (body.action) {
         case 'set_public':
-          this.isPublic = body.state as unknown as boolean;
+          if (typeof body.state !== 'boolean') return new Response('Invalid state', { status: 400 });
+          this.isPublic = body.state;
           this.persistMeta();
           return new Response('OK', { status: 200 });
 
         case 'set_max_players':
-          this.maxPlayers = body.state as unknown as number;
+          if (typeof body.state !== 'number' || !Number.isInteger(body.state) || body.state < 1 || body.state > 8) {
+            return new Response('Invalid state', { status: 400 });
+          }
+          this.maxPlayers = body.state;
           this.persistMeta();
           return new Response('OK', { status: 200 });
 
