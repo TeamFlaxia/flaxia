@@ -17,6 +17,7 @@ import {
   validateAttachmentInputs,
 } from '../../../lib/attachments';
 import { embedPost, isImageKey, type PostMediaInput, screenPostImages, tagPost } from '../../../lib/crowd';
+import { extractHashtags, MAX_HASHTAGS } from '../../../lib/hashtags.ts';
 import { validateImageDimensions } from '../../../lib/image-dimensions';
 import { sendPushToAll, waitUntil } from '../../../lib/notify';
 import { quoteNotificationDecision } from '../../../lib/quote-notification';
@@ -31,10 +32,10 @@ import { requireAuth, resolveMentions } from '../../helpers';
 import type { Bindings, PostRow, Variables } from '../../types';
 import { extractGameDescription } from '../post-versions';
 import {
-  colorEntitlementError,
   isOwnedMediaKey,
   isValidPostId,
   parseVisibility,
+  postTextEntitlementError,
   resolveAttachmentLimit,
   visibilityFilter,
 } from './helpers.ts';
@@ -239,12 +240,18 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       postId = (formData.get('postId') as string) || undefined;
       if (postId) {
         // Reject another user's post id before the thumbnail write below:
-        // ownership was only checked after the R2 put.
-        const existingOwner = (await c.env.DB.prepare('SELECT user_id FROM posts WHERE id = ?')
+        // ownership was only checked after the R2 put. Also refuse rewriting
+        // published/scheduled/reply rows, which have their own edit flows.
+        const existing = (await c.env.DB.prepare('SELECT user_id, status, parent_id FROM posts WHERE id = ?')
           .bind(postId)
-          .first()) as { user_id: string } | null;
-        if (existingOwner && existingOwner.user_id !== (c.get('user')?.id || '')) {
-          return c.json({ error: 'Forbidden' }, 403);
+          .first()) as { user_id: string; status: string; parent_id: string | null } | null;
+        if (existing) {
+          if (existing.user_id !== (c.get('user')?.id || '')) {
+            return c.json({ error: 'Forbidden' }, 403);
+          }
+          if (existing.status !== 'pending' || existing.parent_id !== null) {
+            return c.json({ error: 'Cannot overwrite this post' }, 409);
+          }
         }
       }
       gifKey = (formData.get('gifKey') as string) || undefined;
@@ -323,6 +330,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
     const payloadKey = zipKey;
     const userId = c.get('user')?.id || '';
     const username = c.get('user')?.username || 'anonymous';
+    const maxAttachments = await resolveAttachmentLimit(c.env, userId);
 
     for (const [field, value] of [
       ['gifKey', gifKey],
@@ -337,7 +345,6 @@ composer.post('/posts/commit', requireAuth, async (c) => {
 
     // Validate multi-media attachments (image/audio/video, plan-dependent max)
     if (attachmentInputs !== undefined) {
-      const maxAttachments = await resolveAttachmentLimit(c.env, userId);
       const attachmentError = validateAttachmentInputs(attachmentInputs, maxAttachments);
       if (attachmentError) return c.json({ error: attachmentError }, 422);
       if (gifKey || swfKey || payloadKey || thumbnailKey) {
@@ -345,13 +352,23 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       }
     }
 
-    // Reject overwriting another user's post through the upsert path
+    // Reject overwriting another user's post through the upsert path, and
+    // allow commit to finalize only an owned pending post-owner draft created
+    // by /api/posts/prepare. Published, scheduled and reply rows (including
+    // pending replies) have their own edit/reply flows and must never be
+    // rewritten here — otherwise a reply under a private parent could be
+    // flipped public.
     if (postId) {
-      const existingOwner = (await c.env.DB.prepare('SELECT user_id FROM posts WHERE id = ?')
+      const existing = (await c.env.DB.prepare('SELECT user_id, status, parent_id FROM posts WHERE id = ?')
         .bind(postId)
-        .first<{ user_id: string }>()) as { user_id: string } | null;
-      if (existingOwner && existingOwner.user_id !== userId) {
-        return c.json({ error: 'Forbidden' }, 403);
+        .first()) as { user_id: string; status: string; parent_id: string | null } | null;
+      if (existing) {
+        if (existing.user_id !== userId) {
+          return c.json({ error: 'Forbidden' }, 403);
+        }
+        if (existing.status !== 'pending' || existing.parent_id !== null) {
+          return c.json({ error: 'Cannot overwrite this post' }, 409);
+        }
       }
     }
 
@@ -361,12 +378,12 @@ composer.post('/posts/commit', requireAuth, async (c) => {
     if (text.length > 200 || (!hasQuote && text.length < 1)) {
       return c.json({ error: 'Text must be 1-200 characters' }, 422);
     }
-    const colorError = colorEntitlementError(c, text);
-    if (colorError) return colorError;
+    const textError = await postTextEntitlementError(c, c.env.DB, userId, text);
+    if (textError) return textError;
 
     // Validate hashtags
-    if (!Array.isArray(requestHashtags) || requestHashtags.length > 5) {
-      return c.json({ error: 'Maximum 5 hashtags allowed' }, 422);
+    if (!Array.isArray(requestHashtags) || requestHashtags.length > MAX_HASHTAGS) {
+      return c.json({ error: `Maximum ${MAX_HASHTAGS} hashtags allowed` }, 422);
     }
 
     for (const tag of requestHashtags) {
@@ -379,14 +396,12 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       }
     }
 
-    // Extract hashtags from text
-    const hashtagRegex = /#([a-zA-Z0-9_\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー]+)/gu;
-    const hashtagSet = new Set<string>();
-    let match: RegExpExecArray | null;
-    while ((match = hashtagRegex.exec(text)) !== null) {
-      hashtagSet.add(match[1]);
+    // Derive hashtags from text server-side (client-supplied tags are ignored)
+    // and enforce the same cap as the composer.
+    const hashtags = extractHashtags(text);
+    if (hashtags.length > MAX_HASHTAGS) {
+      return c.json({ error: `Maximum ${MAX_HASHTAGS} hashtags allowed` }, 422);
     }
-    const hashtags = Array.from(hashtagSet);
 
     // Extract mentions from text. Handles carry an optional remote domain so
     // `@user@domain` resolves to that actor's URL instead of a local account.
@@ -402,14 +417,20 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       return c.json({ error: 'Database not available' }, 500);
     }
 
-    // Validate quoted post reference if provided
+    // Validate quoted post reference if provided: the target must be published,
+    // unhidden, and readable by the quoting viewer. Without the visibility
+    // predicate an attacker could quote a private/direct/hidden post id.
     let quotedPostAuthorId: string | null = null;
     if (quotedPostId) {
-      const quoted = (await c.env.DB.prepare('SELECT id, user_id, status FROM posts WHERE id = ?')
-        .bind(quotedPostId)
+      const quoteFilter = visibilityFilter(userId);
+      const quoted = (await c.env.DB.prepare(
+        `SELECT p.id, p.user_id, p.status FROM posts p
+         WHERE p.id = ? AND p.status = 'published' AND p.hidden = 0 ${quoteFilter.sql}`,
+      )
+        .bind(quotedPostId, ...quoteFilter.params)
         .first()) as { id: string; user_id: string; status: string } | null;
 
-      if (!quoted || quoted.status !== 'published') {
+      if (!quoted) {
         return c.json({ error: 'Quoted post not found' }, 404);
       }
       quotedPostAuthorId = quoted.user_id;
@@ -417,7 +438,8 @@ composer.post('/posts/commit', requireAuth, async (c) => {
 
     if (!postId) postId = crypto.randomUUID();
 
-    // Attachments must target this post and fit the total size budget
+    // Attachments must target this post. The total size budget (including any
+    // poll image) is checked after the poll image is validated below.
     const attachments = attachmentInputs !== undefined ? sequenceAttachments(attachmentInputs) : [];
     if (attachments.length > 0) {
       for (const att of attachments) {
@@ -425,16 +447,11 @@ composer.post('/posts/commit', requireAuth, async (c) => {
           return c.json({ error: 'Attachment does not belong to this post' }, 422);
         }
       }
-      const budgetError = await attachmentBudget(
-        c.env,
-        userId,
-        attachments.map((a) => a.r2_key),
-      );
-      if (budgetError) return c.json({ error: budgetError }, 413);
     }
 
     // Validate the optional poll image key before writing the post: it must be
-    // an image slot owned by this post and distinct from media attachments.
+    // an image slot owned by this post, distinct from media attachments and not
+    // colliding with any attachment slot (same position, even another ext).
     let pollImageKey: string | null = null;
     if (pollData && pollData.imageKey !== undefined && pollData.imageKey !== null) {
       const key = pollData.imageKey;
@@ -448,7 +465,59 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       if (attachments.some((att) => att.r2_key === key)) {
         return c.json({ error: 'Poll image cannot duplicate an attachment' }, 422);
       }
+      const attachmentPositions = new Set<number>();
+      for (const att of attachments) {
+        const attachmentParsed = parseAttachmentKey(att.r2_key);
+        if (attachmentParsed) attachmentPositions.add(attachmentParsed.position);
+      }
+      if (attachmentPositions.has(parsed.position)) {
+        return c.json({ error: 'Poll image conflicts with an attachment slot' }, 422);
+      }
       pollImageKey = key;
+    }
+
+    // A poll image occupies one attachment slot against the plan ceiling.
+    if (attachments.length + (pollImageKey ? 1 : 0) > maxAttachments) {
+      return c.json({ error: `Maximum ${maxAttachments} attachments allowed` }, 422);
+    }
+
+    // Files must fit the total size budget, verified against R2 metadata.
+    const budgetKeys = [...attachments.map((a) => a.r2_key), ...(pollImageKey ? [pollImageKey] : [])];
+    if (budgetKeys.length > 0) {
+      const budgetError = await attachmentBudget(c.env, userId, budgetKeys);
+      if (budgetError) return c.json({ error: budgetError }, 413);
+    }
+
+    // Validate poll payload before writing the post so a rejected poll never
+    // leaves a published text-only post behind.
+    const pollRequested = Boolean(
+      pollData && pollData.question && Array.isArray(pollData.options) && pollData.options.length >= 2,
+    );
+    let pollEndsAt: string | null = null;
+    if (pollRequested && pollData && Array.isArray(pollData.options)) {
+      if (pollData.options.length > 10) {
+        return c.json({ error: 'Polls support at most 10 options' }, 400);
+      }
+      if (typeof pollData.question !== 'string' || pollData.question.length > 200) {
+        return c.json({ error: 'Poll question must be ≤200 characters' }, 400);
+      }
+      for (const label of pollData.options) {
+        if (typeof label !== 'string' || label.length === 0 || label.length > 100) {
+          return c.json({ error: 'Poll options must be 1–100 characters' }, 400);
+        }
+      }
+      if (pollData.multipleChoice === true) {
+        return c.json({ error: 'Multiple-choice polls are not supported' }, 422);
+      }
+      const normalizedPollEndsAt = normalizeScheduledAt(pollData.endsAt);
+      if (!normalizedPollEndsAt.scheduledAt) {
+        const error = (normalizedPollEndsAt.error ?? 'endsAt must be an ISO 8601 datetime with timezone').replace(
+          /scheduledAt/g,
+          'endsAt',
+        );
+        return c.json({ error }, 422);
+      }
+      pollEndsAt = normalizedPollEndsAt.scheduledAt;
     }
 
     const result = await c.env.DB.prepare(`
@@ -456,7 +525,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, ?, ?
       WHERE ? = 0 OR EXISTS (
         SELECT 1 FROM posts prepared
-        WHERE prepared.id = ? AND prepared.user_id = ? AND prepared.status IN ('pending', 'published', 'scheduled')
+        WHERE prepared.id = ? AND prepared.user_id = ? AND prepared.status = 'pending' AND prepared.parent_id IS NULL
       )
       ON CONFLICT(id) DO UPDATE SET
         text = excluded.text,
@@ -470,7 +539,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
         visibility = excluded.visibility,
         status = excluded.status,
         scheduled_at = excluded.scheduled_at
-      WHERE posts.status != 'reaping'
+      WHERE posts.status != 'reaping' AND posts.status = 'pending' AND posts.parent_id IS NULL
     `)
       .bind(
         postId,
@@ -527,20 +596,8 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       await c.env.DB.batch(attStmts);
     }
 
-    // Create poll if poll data was provided
-    if (pollData && pollData.question && pollData.options && pollData.options.length >= 2) {
-      // Cap the batch fan-out: options become one INSERT each plus one poll row.
-      if (pollData.options.length > 10) {
-        return c.json({ error: 'Polls support at most 10 options' }, 400);
-      }
-      if (typeof pollData.question !== 'string' || pollData.question.length > 200) {
-        return c.json({ error: 'Poll question must be ≤200 characters' }, 400);
-      }
-      for (const label of pollData.options) {
-        if (typeof label !== 'string' || label.length === 0 || label.length > 100) {
-          return c.json({ error: 'Poll options must be 1–100 characters' }, 400);
-        }
-      }
+    // Create poll if poll data was provided (validated above before insert)
+    if (pollRequested && pollData && Array.isArray(pollData.options)) {
       const previousPoll = await c.env.DB.prepare('SELECT image_key FROM polls WHERE post_id = ?')
         .bind(postId)
         .first<{ image_key: string | null }>();
@@ -558,14 +615,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
           c.env.DB.prepare(`
             INSERT INTO polls (id, post_id, question, multiple_choice, ends_at, image_key)
             VALUES (?, ?, ?, ?, ?, ?)
-          `).bind(
-            pollId,
-            postId,
-            pollData.question,
-            pollData.multipleChoice ? 1 : 0,
-            pollData.endsAt || null,
-            pollImageKey,
-          ),
+          `).bind(pollId, postId, pollData.question, pollData.multipleChoice ? 1 : 0, pollEndsAt, pollImageKey),
           ...optionStmts,
         ]);
         if (previousPoll?.image_key && previousPoll.image_key !== pollImageKey && c.env.BUCKET) {
@@ -772,19 +822,7 @@ composer.post('/posts/commit', requireAuth, async (c) => {
       .bind(postId)
       .first()) as PostRow;
 
-    if (pollData && pollData.question && pollData.options && pollData.options.length >= 2) {
-      // Cap the batch fan-out: options become one INSERT each plus one poll row.
-      if (pollData.options.length > 10) {
-        return c.json({ error: 'Polls support at most 10 options' }, 400);
-      }
-      if (typeof pollData.question !== 'string' || pollData.question.length > 200) {
-        return c.json({ error: 'Poll question must be ≤200 characters' }, 400);
-      }
-      for (const label of pollData.options) {
-        if (typeof label !== 'string' || label.length === 0 || label.length > 100) {
-          return c.json({ error: 'Poll options must be 1–100 characters' }, 400);
-        }
-      }
+    if (pollRequested) {
       try {
         await enrichPostsWithPolls([fullPost], c.env.DB, c.get('user')?.id);
       } catch (e) {

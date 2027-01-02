@@ -7,27 +7,36 @@
  * the exact same rules.
  */
 
-// Cache for custom emoji stamps.
+// Cache for custom emoji stamps: name -> owner user_id -> image URL. Several
+// users may own the same stamp name; keeping every owner lets the lookup pick
+// the author's own image instead of whichever row was fetched last.
 interface StampCacheEntry {
   name: string;
   url: string;
   user_id: string;
 }
 
-let stampCachePromise: Promise<Map<string, { url: string; user_id: string }>> | null = null;
+type StampCache = Map<string, Map<string, string>>;
 
-async function getStampCache(): Promise<Map<string, { url: string; user_id: string }>> {
+let stampCachePromise: Promise<StampCache> | null = null;
+
+async function getStampCache(): Promise<StampCache> {
   if (!stampCachePromise) {
     stampCachePromise = fetch('/api/stamps/all', { credentials: 'include' })
       .then((r) => r.json() as Promise<{ stamps: StampCacheEntry[] }>)
       .then((data) => {
-        const map = new Map<string, { url: string; user_id: string }>();
+        const map: StampCache = new Map();
         for (const s of data.stamps) {
-          map.set(s.name, { url: s.url, user_id: s.user_id });
+          let byOwner = map.get(s.name);
+          if (!byOwner) {
+            byOwner = new Map();
+            map.set(s.name, byOwner);
+          }
+          if (!byOwner.has(s.user_id)) byOwner.set(s.user_id, s.url);
         }
         return map;
       })
-      .catch(() => new Map<string, { url: string; user_id: string }>());
+      .catch(() => new Map() as StampCache);
   }
   return stampCachePromise;
 }
@@ -252,13 +261,17 @@ export async function linkifyCustomEmoji(
       }
 
       const stampName = match[0];
-      const stampData = stampCache.get(stampName);
+      const owners = stampCache.get(stampName);
+      let stampUrl: string | undefined;
+      if (owners) {
+        stampUrl = authorId === undefined ? owners.values().next().value : owners.get(authorId);
+      }
 
       // For posts/chat: only render if stamp owner matches authorId.
-      // For reactions (authorId is undefined): always render.
-      if (stampData && (authorId === undefined || stampData.user_id === authorId)) {
+      // For reactions (authorId is undefined): render any owner's image.
+      if (stampUrl) {
         const img = document.createElement('img');
-        img.src = stampData.url;
+        img.src = stampUrl;
         img.alt = stampName;
         img.className = 'custom-emoji';
         img.title = stampName;

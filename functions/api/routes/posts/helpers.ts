@@ -5,17 +5,19 @@ import type { PostVisibility } from '../../../../shared/types/post.ts';
 import type { FederationEnv } from '../../../lib/activitypub/fetch.ts';
 import {
   enrichPostsWithAttachments,
+  LEGACY_MEDIA_KEY_RE,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENTS_PLUS,
   parseAttachmentKey,
 } from '../../../lib/attachments';
 import { getUserPlan } from '../../../lib/billing';
+import { customStampOwnershipError } from '../../../lib/custom-stamps';
 import { visibilityFilter } from '../../../lib/post-visibility-filter.ts';
 import { enrichPostsWithPolls, enrichPostsWithQuotes, enrichPostsWithReactions } from '../../feed-enrichment';
 import { batchGetFreshAndBookmarkStatus } from '../../helpers';
 import type { Bindings, PostRow, Variables } from '../../types';
 
-export { visibilityFilter };
+export { LEGACY_MEDIA_KEY_RE, visibilityFilter };
 
 export const POST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export function isValidPostId(value: unknown): value is string {
@@ -30,8 +32,6 @@ export function parseVisibility(value: unknown): PostVisibility | null {
   return typeof value === 'string' && VISIBILITIES.has(value as PostVisibility) ? (value as PostVisibility) : null;
 }
 
-export const LEGACY_MEDIA_KEY_RE =
-  /^(?:gif|audio|video|payload|swf|zip|html|thumbnail)\/([A-Za-z0-9_-]{1,64})(?:\..+)?$/;
 export const VERSION_MEDIA_KEY_RE = /^versions\/([A-Za-z0-9_-]{1,64})\//;
 
 /**
@@ -71,6 +71,22 @@ export function colorEntitlementError(
   if (canUsePostColors(c.get('user')) || !hasPostColors(text)) return null;
   return c.json({ error: 'flaxia_plus_required', message: 'Text colors and styles require Flaxia+' }, 403);
 }
+
+export async function postTextEntitlementError(
+  c: Context<{ Bindings: Bindings; Variables: Variables }>,
+  db: D1Database,
+  userId: string,
+  text: string,
+): Promise<Response | null> {
+  const colorError = colorEntitlementError(c, text);
+  if (colorError) return colorError;
+  if (await customStampOwnershipError(db, userId, text)) {
+    return c.json({ error: 'Custom stamps must be owned by the author' }, 422);
+  }
+  return null;
+}
+
+export { reactionEmojiError } from '../../../lib/custom-stamps';
 
 export async function ensureReactionsTable(db: D1Database): Promise<void> {
   try {

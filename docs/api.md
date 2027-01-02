@@ -65,6 +65,13 @@ automatically after a successful legacy login, or on password change)
   (`equipped_title_id`, `title_name`, `title_name_ja`, `title_description`,
   `title_description_ja`, `title_icon`) resolved from the title catalog
 
+## Security regression tests
+
+Tests for attacking clients live in `tests/attack-*.test.ts`
+and run with `npm run test:attack` (CI job `security-attack` in
+`.github/workflows/ci.yml`); they assert the custom-stamp ownership rules,
+reaction validation, and existing Flaxia+ entitlements stay server-enforced.
+
 ---
 
 ## Personal Vault (E2EE)
@@ -179,6 +186,29 @@ handoff blob — never the shared secret (see `docs/e2ee.md`).
 `POST /api/posts/:id/bookmark`
 `DELETE /api/posts/:id/bookmark`
 
+### Custom stamp ownership in text
+`:name:` tokens in post, reply, quote, edit, and scheduled-edit text must refer
+to custom stamps owned by the author. A token that matches only another user's
+`custom_stamps` row is rejected with **422** `{ error: "Custom stamps must be
+owned by the author" }`; tokens with no matching custom stamp row stay plain
+text. The server checks this on `POST /api/posts`, `POST /api/posts/commit`
+(JSON and multipart), `POST /api/posts/:id/replies/commit`,
+`PUT /api/posts/:id`, and `PATCH /api/posts/:id/schedule`.
+
+### Reactions
+`POST /api/posts/:id/reactions`
+- Body: `{ emoji }` — Unicode emoji or a Misskey-style `:shortcode:` (≤32 chars)
+- Arbitrary text (not an emoji or colon shortcode) returns **400**
+  `{ error: "Invalid emoji" }`
+- If a `:name:` matches a `custom_stamps` row, the reacting user must own a
+  stamp with that name; otherwise **403** `{ error: "Custom stamp is not
+  yours" }`. Unknown shortcodes with no `custom_stamps` row (`:blobcat:`) stay
+  accepted for federation compatibility
+- Enriched reaction entries include `stamp_url` only when every reaction for
+  that emoji is backed by the same custom stamp image owned by its reacting
+  user; unauthorized legacy reactions and name collisions never resolve a
+  stamp URL globally
+
 ### Recommended Feed
 `GET /api/posts/recommended?limit=20&cursor=...`
 - Server-side ranking (following / trending / recent)
@@ -234,16 +264,35 @@ handoff blob — never the shared secret (see `docs/e2ee.md`).
 
 ### Commit Post
 `POST /api/posts/commit`
-- Body: `{ postId, text, gifKey?, zipKey?, swfKey?, attachments?: [{ key, kind }], scheduledAt?, poll?: { question, options, multipleChoice?, endsAt?, imageKey? } }`
+- Body: `{ postId, text, gifKey?, zipKey?, swfKey?, attachments?: [{ key, kind }], scheduledAt?, poll?: { question, options, multipleChoice?: false, endsAt, imageKey? } }`
 - `scheduledAt` (JSON or multipart field) must be a strict ISO 8601 datetime with timezone,
   in the future and at most one year ahead (invalid → 422). It is stored normalized to UTC
   with `status = 'scheduled'`; delayed publish side effects run when the due publisher fires.
   Immediate posts stay `status = 'published'` with `scheduled_at = NULL`.
+- `poll` is single-choice only: `poll.multipleChoice: true` is rejected with 422. When `poll` is
+  present, `poll.endsAt` is required: a strict ISO 8601 datetime with timezone, in the future
+  and at most one year ahead (invalid/missing → 422), stored normalized to UTC. Question ≤200
+  chars; 2–10 options, each 1–100 chars.
 - `poll.imageKey` must be an image attachment slot owned by this post and must not duplicate
-  an entry in `attachments` (invalid → 422). It is stored as `polls.image_key` and returned as
-  `poll.imageKey` on every enriched post read.
+  an entry in `attachments` or share its attachment position slot (e.g. `.../1.jpg` and
+  `.../1.png` conflict). The poll image counts as one attachment toward your plan's attachment
+  limit and total media budget (invalid → 422 / 413). It is stored as `polls.image_key` and
+  returned as `poll.imageKey` on every enriched post read; deleting the post removes it.
 - `attachments` is the full list (max 4, or 32 for Flaxia+, 25MB each / 50MB total free;
   128MB each / 256MB total for Flaxia+); combining it with legacy game keys returns 422
+- Hashtags are derived server-side from the post text and capped at 5 (422 `Maximum 5
+  hashtags allowed`); client-supplied hashtags cannot exceed or disagree with that cap.
+
+### Polls
+`GET /api/polls/:postId` (visibility-filtered, public)
+- Returns `{ poll, options, userVote, expired }`.
+- `options[].votes_count` is omitted unless the viewer has voted or the poll has ended; the
+  same rule applies to poll options embedded in enriched post responses (timeline, post
+  detail, profiles). Counts become visible to a voter in the vote response and after expiry.
+
+`POST /api/polls/:pollId/vote` (auth)
+- Body `{ optionId }`; one vote per user (choosing another option replaces the previous vote).
+  Ended polls → 400, duplicate vote for the same option → 409, rate-limited per user.
 
 ### Scheduled Posts
 `GET /api/posts/scheduled` (auth)

@@ -396,6 +396,48 @@ jobs:
           name: coverage-${{ matrix.group }}
           path: coverage/
 
+  security-attack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run migrate:local
+      - name: Run attacking-client regression tests
+        run: |
+          set -euo pipefail
+          # The pages dev server binds Durable Objects hosted by these two
+          # workers; start them first so the bindings connect.
+          npm run dev:do > /tmp/attack-do.log 2>&1 &
+          DO_PID=$!
+          npm run dev:multiplayer > /tmp/attack-mp.log 2>&1 &
+          MP_PID=$!
+          npm run dev:test > /tmp/attack-app.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID $MP_PID $DO_PID 2>/dev/null || true' EXIT
+          SERVER_READY=false
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8788/home > /dev/null 2>&1; then
+              echo "Server ready after ${i}s"
+              SERVER_READY=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$SERVER_READY" = false ]; then
+            echo "Server failed to start within 60s"
+            exit 1
+          fi
+          npm run test:attack
+      - name: kill services (always)
+        if: always()
+        run: pkill -f 'wrangler' 2>/dev/null || true
+
   build:
     runs-on: ubuntu-latest
     steps:

@@ -8,7 +8,13 @@ import {
 } from '../../shared/upload-limits.ts';
 import { detectMimeType, isAllowedImageMime } from '../api/helpers';
 import type { Bindings, Variables } from '../api/types.ts';
-import { type AttachmentKind, MAX_ATTACHMENTS, MAX_ATTACHMENTS_PLUS, parseAttachmentKey } from './attachments';
+import {
+  type AttachmentKind,
+  LEGACY_MEDIA_KEY_RE,
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENTS_PLUS,
+  parseAttachmentKey,
+} from './attachments';
 import { getUserPlan } from './billing';
 import { assembleChunks, chunkTempKey, isValidUploadId } from './chunked-upload.ts';
 import { validateImageDimensions } from './image-dimensions';
@@ -152,24 +158,22 @@ export async function handleMediaUpload(c: UploadContext, env: Bindings, service
           return c.json({ error: 'No published post found for this key' }, 403);
         }
       } else {
-        // Check if user owns a published post (for editing attachments)
-        const slashIndex = key.indexOf('/');
-        if (slashIndex !== -1) {
-          const afterSlash = key.substring(slashIndex + 1);
-          const keyPostId = afterSlash.split('.')[0];
-          if (keyPostId) {
-            const publishedPost = (await services.db
-              .prepare('SELECT id FROM posts WHERE id = ? AND user_id = ? AND status = ?')
-              .bind(keyPostId, user.id, 'published')
-              .first()) as { id: string } | null;
-            if (!publishedPost) {
-              return c.json({ error: 'No pending post found for this key' }, 403);
-            }
-          } else {
-            return c.json({ error: 'Invalid key' }, 400);
-          }
-        } else {
+        // Legacy single-file post media keys only:
+        // gif|audio|video|payload|swf|zip|html|thumbnail/<postId>[.ext].
+        // Anything else (avatar/, header/, stamp/, ad/, bug-reports/, ...) is
+        // not a post media key and must never be writable here — otherwise an
+        // attacker could clobber another user's profile object by creating a
+        // post whose id matches the victim's content hash.
+        const keyPostId = key.match(LEGACY_MEDIA_KEY_RE)?.[1];
+        if (!keyPostId) {
           return c.json({ error: 'Invalid key' }, 400);
+        }
+        const publishedPost = (await services.db
+          .prepare('SELECT id FROM posts WHERE id = ? AND user_id = ? AND status = ?')
+          .bind(keyPostId, user.id, 'published')
+          .first()) as { id: string } | null;
+        if (!publishedPost) {
+          return c.json({ error: 'No pending post found for this key' }, 403);
         }
       }
     }
