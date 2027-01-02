@@ -17,6 +17,7 @@ import {
   validateAttachmentInputs,
 } from '../../../lib/attachments';
 import { embedPost, isImageKey, screenPostImages } from '../../../lib/crowd';
+import { deletePollImageObjects, pollForViewer } from '../../../lib/polls.ts';
 import { runInBackground } from '../../../lib/scan/index';
 import { deleteGameTitlesForPosts } from '../../../lib/titles';
 import { refreshUserTrustSafe } from '../../../lib/trust';
@@ -25,8 +26,8 @@ import { batchGetFreshAndBookmarkStatus, requireAuth, resolveMentions } from '..
 import type { Bindings, PostRow, Variables } from '../../types';
 import {
   autoRestoreIfEligible,
-  colorEntitlementError,
   isOwnedMediaKey,
+  postTextEntitlementError,
   resolveAttachmentLimit,
   visibilityFilter,
 } from './helpers.ts';
@@ -174,6 +175,12 @@ manage.delete('/posts/:id', requireAuth, async (c) => {
     }
 
     const descendantIds = descendants.map((r) => r.id);
+
+    // Poll images live in their own column (not post_attachments), so remove
+    // their R2 objects explicitly with the posts that reference them.
+    if (c.env.BUCKET) {
+      await deletePollImageObjects(c.env.DB, c.env.BUCKET, [post.id, ...descendantIds]);
+    }
 
     // Game achievements are scoped to their game post. Remove them with the
     // post so the public title catalog cannot retain orphaned definitions.
@@ -378,8 +385,8 @@ manage.put('/posts/:id', async (c) => {
       // Keep an already-colored post editable after a lapse, but do not let a
       // non-member add or keep color markers in a *changed* body.
       if (body.text !== post.text && trimmed !== post.text) {
-        const colorError = colorEntitlementError(c, trimmed);
-        if (colorError) return colorError;
+        const textError = await postTextEntitlementError(c, c.env.DB, userId, trimmed);
+        if (textError) return textError;
       }
       textChanged = true;
 
@@ -627,15 +634,7 @@ manage.get('/posts/:id', async (c) => {
           .first()) as { option_id: string } | null;
         if (vote) userVote = vote.option_id;
       }
-      post.poll = {
-        id: poll.id as string,
-        question: poll.question as string,
-        multipleChoice: !!poll.multiple_choice,
-        endsAt: poll.ends_at as string | undefined,
-        imageKey: (poll.image_key as string | null) ?? null,
-        options,
-        userVote,
-      };
+      post.poll = pollForViewer(poll, options, userVote);
     }
 
     await enrichPostsWithQuotes([post as PostRow], c.env.DB, c.get('user')?.id);

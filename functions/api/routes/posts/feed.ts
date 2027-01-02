@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { stripPostColors } from '../../../../shared/post-colors.ts';
 import { embedPost } from '../../../lib/crowd';
+import { extractHashtags, MAX_HASHTAGS } from '../../../lib/hashtags.ts';
 import { clampLimit } from '../../../lib/pagination';
 import { EXACT_DUPLICATE_FILTER } from '../../../lib/post-visibility';
 import { runInBackground } from '../../../lib/scan/index';
@@ -11,10 +12,10 @@ import { enrichPostsForFeed } from '../../feed-enrichment';
 import { kvCacheGet, kvCacheSet, makeCacheKey, requireAuth, resolveRequestUser } from '../../helpers';
 import type { Bindings, PostRow, Variables } from '../../types';
 import {
-  colorEntitlementError,
   enrichFeedPosts,
   filterVisiblePosts,
   isOwnedMediaKey,
+  postTextEntitlementError,
   visibilityFilter,
 } from './helpers.ts';
 
@@ -63,11 +64,10 @@ feed.post('/posts', requireAuth, async (c) => {
     if (typeof text !== 'string' || text.length < 1 || text.length > 200) {
       return c.json({ error: 'Text must be 1-200 characters' }, 400);
     }
-    const colorError = colorEntitlementError(c, text);
-    if (colorError) return colorError;
-
     const userId = c.get('user')?.id || '';
     const username = c.get('user')?.username || 'anonymous';
+    const textError = await postTextEntitlementError(c, c.env.DB, userId, text);
+    if (textError) return textError;
     const postId = crypto.randomUUID();
 
     for (const key of [gifKey, payloadKey]) {
@@ -75,8 +75,10 @@ feed.post('/posts', requireAuth, async (c) => {
         return c.json({ error: 'Media key does not belong to this account' }, 422);
       }
     }
-    const hashtagRegex = /#([a-zA-Z0-9_\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー]+)/gu;
-    const hashtags = Array.from(text.matchAll(hashtagRegex), (m) => m[1]);
+    const hashtags = extractHashtags(text);
+    if (hashtags.length > MAX_HASHTAGS) {
+      return c.json({ error: `Maximum ${MAX_HASHTAGS} hashtags allowed` }, 422);
+    }
     const now = new Date().toISOString();
 
     const result = await c.env.DB.prepare(

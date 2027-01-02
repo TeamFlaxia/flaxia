@@ -41,6 +41,7 @@
     "migrate:prod": "wrangler d1 migrations apply flaxia --remote",
     "test": "node --test --experimental-strip-types --test-concurrency=1 \"tests/*.test.ts\" \"tests/!(federation)/**/*.test.ts\"",
     "test:group": "node scripts/test-group.mjs",
+    "test:attack": "node --test --experimental-strip-types --test-concurrency=1 tests/attack-*.test.ts",
     "test:auth": "node --test --experimental-strip-types tests/auth.test.ts",
     "test:posts": "node --test --experimental-strip-types tests/posts.test.ts",
     "test:users": "node --test --experimental-strip-types tests/users.test.ts",

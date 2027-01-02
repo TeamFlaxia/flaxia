@@ -157,7 +157,7 @@ export type PostRow = {
     imageKey?: string | null;
     ended_notified?: number;
     expired: boolean;
-    options: Array<{ id: string; label: string; votes_count: number }>;
+    options: Array<{ id: string; label: string; votes_count?: number }>;
     userVote: string | null;
   };
 };
